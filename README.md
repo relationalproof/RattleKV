@@ -46,6 +46,10 @@ RATTLEKV_POLL_BUDGET=0 ./bazel-bin/rattlekv 6380
 
 - RESP2 arrays of bulk strings, binary keys and values, pipelining and partial reads.
 - `PING [message]`, `ECHO message`, `SET key value [NX | XX]`, `GET key`, `DEL key [key ...]`.
+- `EXPIRE key seconds` and `TTL key` use wall-clock deadlines. Successful
+  SET and MSET discard the deadline. Failed conditional writes and INCR/DECR
+  preserve it. The event loop wakes for the next deadline and removes due
+  entries before dispatch. Large simultaneous expiry batches can delay clients.
 - INCR and DECR operate on signed 64-bit decimal strings. A missing key starts at zero.
 - `EXISTS key [key ...]` counts each occurrence of an existing key.
 - `MSET key value [key value ...]` validates the whole request before writing.
@@ -64,7 +68,7 @@ RATTLEKV_POLL_BUDGET=0 ./bazel-bin/rattlekv 6380
   Partial writes resume on writable events before more input is read. Output
   allocations above 1 MiB are released once drained. Connection count and
   total memory are unbounded.
-- No inline protocol, RESP3, expiration, authentication, persistence,
+- No inline protocol, RESP3, authentication, persistence,
   replication, scripting or cluster support. Clients requiring other commands may fail.
 
 ## Verification

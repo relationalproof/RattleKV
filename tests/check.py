@@ -32,6 +32,15 @@ def commands():
         yield (b"MGET", b"neighbor", b"row")
     yield (b"DEL", b"row")
     yield (b"MGET", b"row", b"neighbor")
+    yield from [(b"TTL",), (b"TTL", b"x", b"extra"), (b"EXPIRE",), (b"EXPIRE", b"x"),
+                (b"ttl", b"timed"), (b"EXPIRE", b"timed", b"1")]
+    for seconds in (b"0", b"-1", b"01", b"+3", b"3\x00", b"9223372036854775808",
+                    b"9223372036854775807", b"9223372036854775", b"-9223372036854776",
+                    b"-9223372036854775"):
+        yield (b"SET", b"timed", b"old")
+        yield (b"exPire", b"timed", seconds)
+        yield (b"TTL", b"timed")
+        yield (b"GET", b"timed")
     for options in [(b"NX",), (b"XX",), (b"nx", b"NX"), (b"XX", b"xx"),
                     (b"NX", b"XX"), (b"xx", b"nx"), (b"bad",), (b"NX", b"bad")]:
         yield (b"DEL", b"cond")
@@ -245,6 +254,37 @@ def idle_after_burst(port, pid):
         assert read_reply(s) == b"+PONG\r\n"
 
 
+def expiration(ref, port, pid):
+    setup = []
+    for key in (b"vanish", b"retry", b"n", b"overwrite", b"pair", b"renew", b"reuse"):
+        setup.extend([(b"SET", key, b"5"), (b"EXPIRE", key, b"1")])
+    setup.extend([(b"SET", b"retry", b"x", b"nx"), (b"INCR", b"n"), (b"DECR", b"n"),
+                  (b"SET", b"overwrite", b"x", b"XX"), (b"MSET", b"pair", b"y"),
+                  (b"EXPIRE", b"renew", b"3600"), (b"DEL", b"reuse"),
+                  (b"SET", b"reuse", b"new"), (b"TTL", b"n"), (b"TTL", b"retry"),
+                  (b"TTL", b"overwrite"), (b"TTL", b"pair"), (b"TTL", b"renew")])
+    expected = list(check_stream(ref, setup))
+    assert list(check_stream(port, setup)) == expected
+    assert expected[-5:] == [b":1\r\n"] * 2 + [b":-1\r\n"] * 2 + [b":3600\r\n"]
+
+    def sleeps():
+        lines = Path(f"/proc/{pid}/status").read_text().splitlines()
+        return int(next(line for line in lines if line.startswith("voluntary_ctxt_switches:")).split()[1])
+
+    # An idle epoll wait must wake for the deadline and sleep again before
+    # any new connection can trigger lazy expiration.
+    time.sleep(0.05)
+    before = sleeps()
+    time.sleep(1.1)
+    assert sleeps() > before
+    after = [(b"TTL", b"vanish"), (b"GET", b"vanish"), (b"EXISTS", b"vanish", b"n"),
+             (b"MGET", b"vanish", b"retry", b"n", b"overwrite", b"pair", b"renew", b"reuse"),
+             (b"SET", b"retry", b"ok", b"NX"), (b"INCR", b"n"), (b"DEL", b"renew")]
+    expected = list(check_stream(ref, after))
+    assert expected[:3] == [b":-2\r\n", b"$-1\r\n", b":0\r\n"]
+    assert list(check_stream(port, after)) == expected
+
+
 def conditional_race(port):
     gate = Barrier(12, timeout=5)
 
@@ -285,6 +325,8 @@ def main():
         print("PASS 16,384 replies with changing binary values at depth 128")
         conditional_race(port)
         print("PASS exactly one winner across 12 SET NX clients")
+        expiration(ref, port, pid)
+        print("PASS idle expiry, renewal, cancellation and TTL preservation")
         boundaries(port)
         print("PASS 1 MiB frame limit and failed SET NX leaves data intact")
         for bad in [b"*\r\n", b"*33\r\n", b"*1\r\n$999999999999999999999",
