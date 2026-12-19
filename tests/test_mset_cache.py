@@ -36,6 +36,15 @@ class CacheProbe(unittest.TestCase):
         self.assertIn("64 cycles 2.000 1.000 -50.0% 4/4", output.getvalue())
         self.assertIn("64 L2-misses 0.000 0.000 n/a", output.getvalue())
 
+    def test_locality_uses_one_probe(self):
+        data = dict(dataset(True), sha256="a", strides={"before": 7919, "after": 1})
+        with redirect_stdout(StringIO()) as output:
+            report(data)
+        self.assertIn("insertion order", output.getvalue())
+        for change in (dict(sha256={"before": "a", "after": "b"}), dict(strides={"before": 2, "after": 1})):
+            with self.assertRaisesRegex(ValueError, "both strides"):
+                report(dict(data, **change))
+
     def test_reject_partial_sweeps_and_bad_counts(self):
         data = dataset(True)
         rows = data["samples"]

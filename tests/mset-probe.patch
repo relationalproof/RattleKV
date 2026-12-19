@@ -1,6 +1,6 @@
 --- a/src/main.rt
 +++ b/src/main.rt
-@@ -503,7 +503,114 @@
+@@ -503,7 +503,117 @@
      e.kind() == io::ErrorKind::WouldBlock || e.kind() == io::ErrorKind::Interrupted
  }
 
@@ -34,15 +34,16 @@
 +
 +// Block outside the measured interval so perf can attach after seeding
 +// and detach before verification and teardown.
-+fn probe_barrier() {
-+    io::stdout().write_all(b"ready\n").unwrap();
++fn probe_barrier(ordered: bool) {
++    let marker: &[u8] = if ordered { b"ordered\n" } else { b"ready\n" };
++    io::stdout().write_all(marker).unwrap();
 +    io::stdout().flush().unwrap();
 +    let mut signal = [0u8; 1];
 +    io::stdin().read_exact(&mut signal).unwrap();
 +    assert!(signal[0] == b'+');
 +}
 +
-+fn mset_probe(stage: usize, iterations: usize, working_set: usize) {
++fn mset_probe(stage: usize, iterations: usize, working_set: usize, ordered: bool) {
 +    use std::hint::black_box;
 +    assert!(stage <= 3 && iterations >= 64 && iterations % 64 == 0);
 +    let mut probe = MsetProbe { db: Store::new(), stage };
@@ -61,6 +62,7 @@
 +        probe.db.put(key.as_bytes(), &[0u8; 64]);
 +        keys.push(key);
 +    }
++    let stride = if ordered { 1 } else { 7919 };
 +    let batches = if streaming { count / 64 } else { 4 };
 +    for batch in 0..batches {
 +        let mut input = Vec::new();
@@ -68,7 +70,7 @@
 +            input.extend_from_slice(b"*9\r\n$4\r\nMSET\r\n");
 +            for slot in 0..4 {
 +                // An odd stride visits every key once per power-of-two sweep.
-+                let index = if streaming { ((batch * 16 + cmd) * 4 + slot) * 7919 % count }
++                let index = if streaming { ((batch * 16 + cmd) * 4 + slot) * stride % count }
 +                    else { batch * 4 + slot };
 +                bulk(&mut input, keys[index].as_bytes());
 +                bulk(&mut input, &[b'A' + ((index / 4) % 26) as u8; 64]);
@@ -81,7 +83,7 @@
 +    for _ in 0..16 { expected.extend_from_slice(b"+OK\r\n"); }
 +    let warmup = if streaming { batches } else { 0 };
 +    for i in 0..warmup + iterations / 16 {
-+        if streaming && i == warmup { probe_barrier(); }
++        if streaming && i == warmup { probe_barrier(ordered); }
 +        let data = black_box(&inputs[i % batches]);
 +        out.clear();
 +        let result = if stage == 3 {
@@ -93,7 +95,7 @@
 +        if i < warmup { assert!(out == expected); }
 +        black_box(&out);
 +    }
-+    if streaming { probe_barrier(); }
++    if streaming { probe_barrier(ordered); }
 +    assert!(probe.db.rows.len() == count);
 +    for i in 0..count {
 +        let byte = if stage >= 2 { b'A' + ((i / 4) % 26) as u8 } else { 0 };
@@ -109,7 +111,8 @@
 +        let stage = std::env::args().nth(2).unwrap().parse::<usize>().unwrap();
 +        let iterations = std::env::args().nth(3).unwrap().parse::<usize>().unwrap();
 +        let keys = std::env::args().nth(4).map(|s| s.parse::<usize>().unwrap()).unwrap_or(0);
-+        mset_probe(stage, iterations, keys);
++        let ordered = std::env::args().nth(5).as_deref() == Some("ordered");
++        mset_probe(stage, iterations, keys, ordered);
 +        return Ok(());
 +    }
      let port = std::env::args().nth(1).unwrap_or_else(|| "6380".to_string());

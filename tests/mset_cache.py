@@ -27,21 +27,25 @@ def order(rounds, paired=False):
                     yield i + 1, keys, STAGES[(i + j) % len(STAGES)], None
 
 
-def barrier(proc):
-    if not select.select([proc.stdout], [], [], 60)[0] or proc.stdout.readline() != b"ready\n":
+def barrier(proc, marker):
+    if not select.select([proc.stdout], [], [], 60)[0] or proc.stdout.readline() != marker:
         raise RuntimeError("MSET probe did not reach the measurement barrier")
 
 
-def measure(binary, cpu, stage, keys, calls):
+def measure(binary, cpu, stage, keys, calls, *, ordered=False):
     cmd = ["taskset", "-c", str(cpu), binary, "probe", str(STAGES.index(stage)), str(calls), str(keys)]
+    marker = b"ready\n"
+    if ordered:
+        cmd.append("ordered")
+        marker = b"ordered\n"
     counts = {}
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         try:
-            barrier(proc)
+            barrier(proc, marker)
             with counting(proc.pid, counts, CACHE_EVENTS):
                 proc.stdin.write(b"+")
                 proc.stdin.flush()
-                barrier(proc)
+                barrier(proc, marker)
             proc.stdin.write(b"+")
             proc.stdin.flush()
             if proc.wait(timeout=60):
@@ -61,8 +65,11 @@ def report(data):
     if calls <= 0 or calls % (max(KEYS) // 4):
         raise ValueError("use whole sweeps of all four working sets")
     rows = data["samples"]
-    paired = isinstance(data["sha256"], dict)
-    if paired and (set(data["sha256"]) != {"before", "after"}
+    locality = "strides" in data
+    if locality and (data["strides"] != {"before": 7919, "after": 1} or not isinstance(data["sha256"], str)):
+        raise ValueError("expected one probe and both strides")
+    paired = locality or isinstance(data["sha256"], dict)
+    if paired and not locality and (set(data["sha256"]) != {"before", "after"}
                    or len(set(data["sha256"].values())) != 2):
         raise ValueError("expected distinct probes")
     for row, expected in zip(rows, order(data["rounds"], paired), strict=True):
@@ -72,6 +79,8 @@ def report(data):
                 or row["instructions"] == 0 or row["cycles"] == 0 or row[HITS] > row[L2]):
             raise ValueError("invalid cache counters")
     if paired:
+        if locality:
+            print("Same binary, stride 7919 before and insertion order after")
         print("keys metric before after paired change wins")
         for keys in KEYS:
             for field in ("instructions", "cycles", L1, "L2-misses"):
@@ -98,26 +107,31 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--binary", type=Path)
+    mode.add_argument("--locality", type=Path, help="compare a stride of 7919 with insertion order on one probe")
     mode.add_argument("--compare", nargs=2, type=Path, metavar=("BEFORE", "AFTER"))
     parser.add_argument("--cpu", type=int)
     parser.add_argument("--rounds", type=int, default=8)
     parser.add_argument("--commands", type=int, default=262144)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if args.binary is None and args.compare is None:
+    if not (args.binary or args.compare or args.locality):
         report(json.loads(args.output.read_text()))
         return
     if args.cpu not in os.sched_getaffinity(0) or args.commands <= 0 or args.commands % (max(KEYS) // 4):
         parser.error("choose an available CPU and a positive multiple of 65536 commands")
-    binaries = dict(zip(("before", "after"), args.compare, strict=True)) if args.compare else {None: args.binary}
+    binaries = dict(zip(("before", "after"), args.compare, strict=True)) if args.compare else {None: args.binary or args.locality}
     hashes = {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in binaries.items()}
     if len(set(hashes.values())) != len(binaries):
         parser.error("expected distinct probes")
     samples = []
     data = dict(commands=args.commands, rounds=args.rounds, cpu=args.cpu, samples=samples,
                 sha256=hashes if args.compare else hashes[None])
-    for i, keys, stage, name in order(args.rounds, bool(args.compare)):
-        row = measure(binaries[name].resolve(), args.cpu, stage, keys, args.commands)
+    if args.locality:
+        data["strides"] = {"before": 7919, "after": 1}
+    for i, keys, stage, name in order(args.rounds, bool(args.compare or args.locality)):
+        binary = args.locality or binaries[name]
+        row = measure(binary.resolve(), args.cpu, stage, keys, args.commands,
+                      ordered=bool(args.locality and name == "after"))
         if name:
             row["build"] = name
         samples.append(dict(round=i, keys=keys, stage=stage, **row))
