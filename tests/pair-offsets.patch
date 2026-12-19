@@ -1,0 +1,70 @@
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -351,7 +351,7 @@
+                              wide: &mut Option<[&'a [u8]; resp::MAX_ARGS]>,
+                              out: &mut Vec<u8>) -> Result<usize, resp::Failure> {
+         if resp::short_pair(input) {
+-            let (start, end) = resp::pair_item(input)?;
++            let (start, end) = resp::argument(input, 13)?;
+             db.command(&[&input[8..11], &input[start..end]], out);
+             return Ok(end + 2);
+         }
+--- a/src/resp.rt
++++ b/src/resp.rt
+@@ -84,41 +84,27 @@
+         && input[11] == b'\r' && input[12] == b'\n'
+ }
+
+-// A two-digit bulk takes 17..106 bytes. The caller checks frame headroom.
+-// Return an end relative to this bulk so the caller can borrow from rest.
+-#[inline(always)]
+-fn two_digit_end(rest: &[u8]) -> Option<usize> {
+-    if rest.len() < 17 || rest[0] != b'$' || rest[3] != b'\r' || rest[4] != b'\n' {
+-        return None;
+-    }
+-    let end = 5 + bounds::two_digits(rest[1], rest[2])?;
+-    if end + 2 > rest.len() || rest[end] != b'\r' || rest[end + 1] != b'\n' {
+-        return None;
+-    }
+-    Some(end)
+-}
+-
+-// short_pair has already checked the 13-byte prefix, leaving ample room
+-// for the short bulk under the frame limit.
++// A two-digit bulk occupies 17..106 bytes including its framing.
++// Both the short pair and the argument loop use frame-relative offsets.
++// Leave fragments, other widths and near-limit frames to the general parser.
+ #[inline]
+-pub fn pair_item(input: &[u8]) -> Result<(usize, usize), Failure> {
+-    if let Some(end) = two_digit_end(&input[13..]) {
+-        return Ok((18, 13 + end));
++pub fn argument(input: &[u8], pos: usize) -> Result<(usize, usize), Failure> {
++    let rest = &input[pos..];
++    if rest.len() >= 17 && pos <= LIMIT - 106 && rest[0] == b'$'
++        && rest[3] == b'\r' && rest[4] == b'\n' {
++        if let Some(size) = bounds::two_digits(rest[1], rest[2]) {
++            let end = 5 + size;
++            if end + 2 <= rest.len() && rest[end] == b'\r' && rest[end + 1] == b'\n' {
++                return Ok((pos + 5, pos + end));
++            }
++        }
+     }
+-    item(input, 13)
++    item(input, pos)
+ }
+
+ pub fn items<'a>(input: &'a [u8], mut pos: usize, args: &mut [&'a [u8]]) -> Result<usize, Failure> {
+     for i in 0..args.len() {
+-        let rest = &input[pos..];
+-        if pos <= LIMIT - 106 {
+-            if let Some(end) = two_digit_end(rest) {
+-                args[i] = &rest[5..end];
+-                pos += end + 2;
+-                continue;
+-            }
+-        }
+-        let (start, end) = item(input, pos)?;
++        let (start, end) = argument(input, pos)?;
+         args[i] = &input[start..end];
+         pos = end + 2;
+     }

@@ -1,0 +1,2688 @@
+{
+  "server_cpus": [
+    10,
+    11,
+    8,
+    9
+  ],
+  "client_cpus": [
+    12,
+    13,
+    14,
+    15
+  ],
+  "kernel": "7.2.15-1-omarchy",
+  "sha256": {
+    "mset-fast": "abfea680b5d4725327badd0ae5f0191752f5dd9614d96070377fa9260825de7d",
+    "pair-bulk": "81c71d58f0b4cdefb2a41962da07811e411ab3bfba3cc6f1f755b23cca3e2afe"
+  },
+  "clients_per_generator": 16,
+  "random_keys": 10000,
+  "value_bytes": 64,
+  "samples": [
+    {
+      "round": 1,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "GET",
+      "pipeline": 1,
+      "requests": 64000,
+      "instructions": [
+        40267695
+      ],
+      "cycles": [
+        157362010
+      ],
+      "branches": [
+        9155834
+      ],
+      "branch-misses": [
+        158231
+      ],
+      "thread_ms": [
+        142.43
+      ],
+      "host_busy_fraction": 0.9122
+    },
+    {
+      "round": 1,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "GET",
+      "pipeline": 1,
+      "requests": 64000,
+      "instructions": [
+        38604270
+      ],
+      "cycles": [
+        139675829
+      ],
+      "branches": [
+        8538946
+      ],
+      "branch-misses": [
+        143362
+      ],
+      "thread_ms": [
+        120.56
+      ],
+      "host_busy_fraction": 0.8801
+    },
+    {
+      "round": 1,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "SET",
+      "pipeline": 1,
+      "requests": 320000,
+      "instructions": [
+        215416768
+      ],
+      "cycles": [
+        674405842
+      ],
+      "branches": [
+        50452682
+      ],
+      "branch-misses": [
+        728837
+      ],
+      "thread_ms": [
+        613.83
+      ],
+      "host_busy_fraction": 0.9266
+    },
+    {
+      "round": 1,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "SET",
+      "pipeline": 1,
+      "requests": 320000,
+      "instructions": [
+        238992028
+      ],
+      "cycles": [
+        745633904
+      ],
+      "branches": [
+        57281509
+      ],
+      "branch-misses": [
+        800378
+      ],
+      "thread_ms": [
+        708.7
+      ],
+      "host_busy_fraction": 0.9739
+    },
+    {
+      "round": 1,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "hot",
+      "pipeline": 1,
+      "requests": 64000,
+      "instructions": [
+        109702968
+      ],
+      "cycles": [
+        61409178
+      ],
+      "branches": [
+        23981297
+      ],
+      "branch-misses": [
+        169113
+      ],
+      "thread_ms": [
+        117.45
+      ],
+      "host_busy_fraction": 0.9606
+    },
+    {
+      "round": 1,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "hot",
+      "pipeline": 1,
+      "requests": 64000,
+      "instructions": [
+        117319844
+      ],
+      "cycles": [
+        63701197
+      ],
+      "branches": [
+        26325945
+      ],
+      "branch-misses": [
+        151288
+      ],
+      "thread_ms": [
+        116.82
+      ],
+      "host_busy_fraction": 0.9839
+    },
+    {
+      "round": 1,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "GET",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        272111931
+      ],
+      "cycles": [
+        928221686
+      ],
+      "branches": [
+        59660722
+      ],
+      "branch-misses": [
+        147397
+      ],
+      "thread_ms": [
+        276.04
+      ],
+      "host_busy_fraction": 0.9826
+    },
+    {
+      "round": 1,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "GET",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        259969295
+      ],
+      "cycles": [
+        959862063
+      ],
+      "branches": [
+        54544389
+      ],
+      "branch-misses": [
+        151422
+      ],
+      "thread_ms": [
+        287.67
+      ],
+      "host_busy_fraction": 0.9799
+    },
+    {
+      "round": 1,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "SET",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        304111975
+      ],
+      "cycles": [
+        674915572
+      ],
+      "branches": [
+        69900690
+      ],
+      "branch-misses": [
+        154138
+      ],
+      "thread_ms": [
+        230.0
+      ],
+      "host_busy_fraction": 0.9814
+    },
+    {
+      "round": 1,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "SET",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        347607118
+      ],
+      "cycles": [
+        665003843
+      ],
+      "branches": [
+        82694782
+      ],
+      "branch-misses": [
+        145159
+      ],
+      "thread_ms": [
+        216.77
+      ],
+      "host_busy_fraction": 0.9504
+    },
+    {
+      "round": 1,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "hot",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        897037080
+      ],
+      "cycles": [
+        286077548
+      ],
+      "branches": [
+        203957383
+      ],
+      "branch-misses": [
+        148066
+      ],
+      "thread_ms": [
+        152.96
+      ],
+      "host_busy_fraction": 0.9847
+    },
+    {
+      "round": 1,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "hot",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        979402577
+      ],
+      "cycles": [
+        309500846
+      ],
+      "branches": [
+        228871468
+      ],
+      "branch-misses": [
+        140888
+      ],
+      "thread_ms": [
+        156.18
+      ],
+      "host_busy_fraction": 0.9876
+    },
+    {
+      "round": 1,
+      "server": "mset-fast",
+      "cores": 4,
+      "layout": "hot",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        904611308,
+        23288766,
+        20029566,
+        15303825
+      ],
+      "cycles": [
+        397162218,
+        86049674,
+        81254168,
+        67182071
+      ],
+      "branches": [
+        205696554,
+        4196840,
+        3680644,
+        2855740
+      ],
+      "branch-misses": [
+        118462,
+        78373,
+        67652,
+        55942
+      ],
+      "thread_ms": [
+        109.77,
+        68.4,
+        61.24,
+        51.35
+      ],
+      "host_busy_fraction": 0.9615
+    },
+    {
+      "round": 1,
+      "server": "pair-bulk",
+      "cores": 4,
+      "layout": "hot",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        987540125,
+        21793884,
+        11358765,
+        25799043
+      ],
+      "cycles": [
+        419375629,
+        82379802,
+        75338965,
+        84554791
+      ],
+      "branches": [
+        230754559,
+        3923788,
+        2378298,
+        4518166
+      ],
+      "branch-misses": [
+        119892,
+        75836,
+        48736,
+        79905
+      ],
+      "thread_ms": [
+        117.58,
+        66.72,
+        47.06,
+        75.81
+      ],
+      "host_busy_fraction": 0.9912
+    },
+    {
+      "round": 1,
+      "server": "mset-fast",
+      "cores": 4,
+      "layout": "split",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        907307044,
+        19663219,
+        22157873,
+        18157160
+      ],
+      "cycles": [
+        441587200,
+        89475627,
+        97119815,
+        79109749
+      ],
+      "branches": [
+        206383556,
+        3656796,
+        4094667,
+        3310484
+      ],
+      "branch-misses": [
+        138154,
+        78805,
+        85919,
+        74387
+      ],
+      "thread_ms": [
+        128.54,
+        70.6,
+        78.59,
+        67.9
+      ],
+      "host_busy_fraction": 0.9897
+    },
+    {
+      "round": 1,
+      "server": "pair-bulk",
+      "cores": 4,
+      "layout": "split",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        986565231,
+        24362863,
+        22739110,
+        9587380
+      ],
+      "cycles": [
+        420826353,
+        88261225,
+        91911496,
+        48070019
+      ],
+      "branches": [
+        230526221,
+        4326858,
+        4128486,
+        1826183
+      ],
+      "branch-misses": [
+        127938,
+        82163,
+        82270,
+        40829
+      ],
+      "thread_ms": [
+        118.37,
+        77.05,
+        75.43,
+        36.07
+      ],
+      "host_busy_fraction": 0.9693
+    },
+    {
+      "round": 2,
+      "server": "pair-bulk",
+      "cores": 4,
+      "layout": "split",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        987186841,
+        9757894,
+        19397056,
+        26867240
+      ],
+      "cycles": [
+        437863262,
+        68293804,
+        67523092,
+        98314781
+      ],
+      "branches": [
+        230691201,
+        2056527,
+        3297412,
+        4764936
+      ],
+      "branch-misses": [
+        145298,
+        50967,
+        76102,
+        91199
+      ],
+      "thread_ms": [
+        125.59,
+        45.11,
+        77.42,
+        89.82
+      ],
+      "host_busy_fraction": 0.982
+    },
+    {
+      "round": 2,
+      "server": "mset-fast",
+      "cores": 4,
+      "layout": "split",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        902865846,
+        20087797,
+        19489518,
+        15891372
+      ],
+      "cycles": [
+        388552082,
+        72614451,
+        68727175,
+        70306516
+      ],
+      "branches": [
+        205278106,
+        3569725,
+        3465457,
+        2946500
+      ],
+      "branch-misses": [
+        115879,
+        71468,
+        67659,
+        61688
+      ],
+      "thread_ms": [
+        106.66,
+        63.83,
+        59.97,
+        54.61
+      ],
+      "host_busy_fraction": 0.986
+    },
+    {
+      "round": 2,
+      "server": "pair-bulk",
+      "cores": 4,
+      "layout": "hot",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        987929892,
+        11248065,
+        24578199,
+        21706895
+      ],
+      "cycles": [
+        428548005,
+        60721414,
+        83151566,
+        85995500
+      ],
+      "branches": [
+        230869252,
+        2201704,
+        4318283,
+        3962473
+      ],
+      "branch-misses": [
+        122126,
+        49095,
+        82890,
+        73471
+      ],
+      "thread_ms": [
+        119.17,
+        41.79,
+        77.4,
+        65.61
+      ],
+      "host_busy_fraction": 0.985
+    },
+    {
+      "round": 2,
+      "server": "mset-fast",
+      "cores": 4,
+      "layout": "hot",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        904278770,
+        17733732,
+        21385803,
+        17586666
+      ],
+      "cycles": [
+        396530004,
+        70375642,
+        86703082,
+        67289215
+      ],
+      "branches": [
+        205629211,
+        3220294,
+        3905392,
+        3149046
+      ],
+      "branch-misses": [
+        119161,
+        63674,
+        77092,
+        67624
+      ],
+      "thread_ms": [
+        111.02,
+        55.56,
+        68.65,
+        59.05
+      ],
+      "host_busy_fraction": 0.9837
+    },
+    {
+      "round": 2,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "hot",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        979340276
+      ],
+      "cycles": [
+        300181873
+      ],
+      "branches": [
+        228856875
+      ],
+      "branch-misses": [
+        142693
+      ],
+      "thread_ms": [
+        145.94
+      ],
+      "host_busy_fraction": 0.9745
+    },
+    {
+      "round": 2,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "hot",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        896740842
+      ],
+      "cycles": [
+        286990513
+      ],
+      "branches": [
+        203887757
+      ],
+      "branch-misses": [
+        137456
+      ],
+      "thread_ms": [
+        148.41
+      ],
+      "host_busy_fraction": 0.9908
+    },
+    {
+      "round": 2,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "SET",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        347667177
+      ],
+      "cycles": [
+        649626892
+      ],
+      "branches": [
+        82708428
+      ],
+      "branch-misses": [
+        150756
+      ],
+      "thread_ms": [
+        218.34
+      ],
+      "host_busy_fraction": 0.9907
+    },
+    {
+      "round": 2,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "SET",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        304137005
+      ],
+      "cycles": [
+        763283272
+      ],
+      "branches": [
+        69906627
+      ],
+      "branch-misses": [
+        155064
+      ],
+      "thread_ms": [
+        254.58
+      ],
+      "host_busy_fraction": 0.981
+    },
+    {
+      "round": 2,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "GET",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        259972386
+      ],
+      "cycles": [
+        821189651
+      ],
+      "branches": [
+        54544614
+      ],
+      "branch-misses": [
+        157694
+      ],
+      "thread_ms": [
+        261.02
+      ],
+      "host_busy_fraction": 0.9931
+    },
+    {
+      "round": 2,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "GET",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        272132233
+      ],
+      "cycles": [
+        771046435
+      ],
+      "branches": [
+        59664454
+      ],
+      "branch-misses": [
+        150975
+      ],
+      "thread_ms": [
+        240.73
+      ],
+      "host_busy_fraction": 0.9944
+    },
+    {
+      "round": 2,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "hot",
+      "pipeline": 1,
+      "requests": 64000,
+      "instructions": [
+        117084971
+      ],
+      "cycles": [
+        63258429
+      ],
+      "branches": [
+        26270684
+      ],
+      "branch-misses": [
+        144656
+      ],
+      "thread_ms": [
+        109.92
+      ],
+      "host_busy_fraction": 0.9919
+    },
+    {
+      "round": 2,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "hot",
+      "pipeline": 1,
+      "requests": 64000,
+      "instructions": [
+        109068508
+      ],
+      "cycles": [
+        61282611
+      ],
+      "branches": [
+        23831220
+      ],
+      "branch-misses": [
+        150389
+      ],
+      "thread_ms": [
+        111.26
+      ],
+      "host_busy_fraction": 0.9847
+    },
+    {
+      "round": 2,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "SET",
+      "pipeline": 1,
+      "requests": 320000,
+      "instructions": [
+        236390605
+      ],
+      "cycles": [
+        670939030
+      ],
+      "branches": [
+        56667380
+      ],
+      "branch-misses": [
+        699555
+      ],
+      "thread_ms": [
+        624.97
+      ],
+      "host_busy_fraction": 0.9623
+    },
+    {
+      "round": 2,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "SET",
+      "pipeline": 1,
+      "requests": 320000,
+      "instructions": [
+        215475455
+      ],
+      "cycles": [
+        654654099
+      ],
+      "branches": [
+        50467174
+      ],
+      "branch-misses": [
+        731537
+      ],
+      "thread_ms": [
+        613.07
+      ],
+      "host_busy_fraction": 0.9586
+    },
+    {
+      "round": 2,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "GET",
+      "pipeline": 1,
+      "requests": 64000,
+      "instructions": [
+        38573911
+      ],
+      "cycles": [
+        135916133
+      ],
+      "branches": [
+        8531494
+      ],
+      "branch-misses": [
+        141761
+      ],
+      "thread_ms": [
+        129.2
+      ],
+      "host_busy_fraction": 0.9784
+    },
+    {
+      "round": 2,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "GET",
+      "pipeline": 1,
+      "requests": 64000,
+      "instructions": [
+        39778552
+      ],
+      "cycles": [
+        134238564
+      ],
+      "branches": [
+        9041122
+      ],
+      "branch-misses": [
+        139657
+      ],
+      "thread_ms": [
+        127.7
+      ],
+      "host_busy_fraction": 0.9815
+    },
+    {
+      "round": 3,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "GET",
+      "pipeline": 1,
+      "requests": 64000,
+      "instructions": [
+        39647557
+      ],
+      "cycles": [
+        142787989
+      ],
+      "branches": [
+        9009943
+      ],
+      "branch-misses": [
+        138155
+      ],
+      "thread_ms": [
+        134.32
+      ],
+      "host_busy_fraction": 0.9886
+    },
+    {
+      "round": 3,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "GET",
+      "pipeline": 1,
+      "requests": 64000,
+      "instructions": [
+        38629654
+      ],
+      "cycles": [
+        137184450
+      ],
+      "branches": [
+        8544373
+      ],
+      "branch-misses": [
+        144227
+      ],
+      "thread_ms": [
+        125.94
+      ],
+      "host_busy_fraction": 0.9738
+    },
+    {
+      "round": 3,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "SET",
+      "pipeline": 1,
+      "requests": 320000,
+      "instructions": [
+        214701462
+      ],
+      "cycles": [
+        660612899
+      ],
+      "branches": [
+        50284583
+      ],
+      "branch-misses": [
+        706996
+      ],
+      "thread_ms": [
+        627.54
+      ],
+      "host_busy_fraction": 0.9749
+    },
+    {
+      "round": 3,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "SET",
+      "pipeline": 1,
+      "requests": 320000,
+      "instructions": [
+        237626939
+      ],
+      "cycles": [
+        688543505
+      ],
+      "branches": [
+        56957698
+      ],
+      "branch-misses": [
+        745615
+      ],
+      "thread_ms": [
+        634.38
+      ],
+      "host_busy_fraction": 0.9641
+    },
+    {
+      "round": 3,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "hot",
+      "pipeline": 1,
+      "requests": 64000,
+      "instructions": [
+        109281358
+      ],
+      "cycles": [
+        63107433
+      ],
+      "branches": [
+        23882219
+      ],
+      "branch-misses": [
+        160253
+      ],
+      "thread_ms": [
+        120.85
+      ],
+      "host_busy_fraction": 0.9789
+    },
+    {
+      "round": 3,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "hot",
+      "pipeline": 1,
+      "requests": 64000,
+      "instructions": [
+        117365432
+      ],
+      "cycles": [
+        65737775
+      ],
+      "branches": [
+        26337413
+      ],
+      "branch-misses": [
+        154624
+      ],
+      "thread_ms": [
+        124.75
+      ],
+      "host_busy_fraction": 0.99
+    },
+    {
+      "round": 3,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "GET",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        272129866
+      ],
+      "cycles": [
+        802586206
+      ],
+      "branches": [
+        59664227
+      ],
+      "branch-misses": [
+        149608
+      ],
+      "thread_ms": [
+        256.79
+      ],
+      "host_busy_fraction": 0.9533
+    },
+    {
+      "round": 3,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "GET",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        259954913
+      ],
+      "cycles": [
+        908877753
+      ],
+      "branches": [
+        54542144
+      ],
+      "branch-misses": [
+        156841
+      ],
+      "thread_ms": [
+        285.53
+      ],
+      "host_busy_fraction": 0.9621
+    },
+    {
+      "round": 3,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "SET",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        304102661
+      ],
+      "cycles": [
+        797913367
+      ],
+      "branches": [
+        69898298
+      ],
+      "branch-misses": [
+        155446
+      ],
+      "thread_ms": [
+        271.95
+      ],
+      "host_busy_fraction": 0.9808
+    },
+    {
+      "round": 3,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "SET",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        347696846
+      ],
+      "cycles": [
+        797229816
+      ],
+      "branches": [
+        82715511
+      ],
+      "branch-misses": [
+        162513
+      ],
+      "thread_ms": [
+        267.31
+      ],
+      "host_busy_fraction": 0.982
+    },
+    {
+      "round": 3,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "hot",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        896913826
+      ],
+      "cycles": [
+        288989800
+      ],
+      "branches": [
+        203928205
+      ],
+      "branch-misses": [
+        145202
+      ],
+      "thread_ms": [
+        159.8
+      ],
+      "host_busy_fraction": 0.9831
+    },
+    {
+      "round": 3,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "hot",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        979389068
+      ],
+      "cycles": [
+        310877788
+      ],
+      "branches": [
+        228868334
+      ],
+      "branch-misses": [
+        152792
+      ],
+      "thread_ms": [
+        172.93
+      ],
+      "host_busy_fraction": 0.9962
+    },
+    {
+      "round": 3,
+      "server": "mset-fast",
+      "cores": 4,
+      "layout": "hot",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        907641493,
+        25336628,
+        12642865,
+        22471402
+      ],
+      "cycles": [
+        445888184,
+        90019782,
+        76551998,
+        102833664
+      ],
+      "branches": [
+        206469812,
+        4416411,
+        2561967,
+        4204441
+      ],
+      "branch-misses": [
+        139203,
+        88477,
+        51353,
+        86943
+      ],
+      "thread_ms": [
+        130.48,
+        89.26,
+        48.72,
+        79.67
+      ],
+      "host_busy_fraction": 0.9922
+    },
+    {
+      "round": 3,
+      "server": "pair-bulk",
+      "cores": 4,
+      "layout": "hot",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        989639521,
+        12798796,
+        25833936,
+        20273160
+      ],
+      "cycles": [
+        447754777,
+        62394797,
+        106441807,
+        82671614
+      ],
+      "branches": [
+        231301511,
+        2425822,
+        4710157,
+        3678206
+      ],
+      "branch-misses": [
+        127055,
+        53404,
+        94098,
+        70676
+      ],
+      "thread_ms": [
+        128.14,
+        46.96,
+        84.91,
+        67.7
+      ],
+      "host_busy_fraction": 0.9841
+    },
+    {
+      "round": 3,
+      "server": "mset-fast",
+      "cores": 4,
+      "layout": "split",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        902278946,
+        17732198,
+        12827597,
+        23802267
+      ],
+      "cycles": [
+        376335994,
+        64310981,
+        62569417,
+        65637860
+      ],
+      "branches": [
+        205141065,
+        3182218,
+        2476126,
+        4065325
+      ],
+      "branch-misses": [
+        104427,
+        63188,
+        44838,
+        70429
+      ],
+      "thread_ms": [
+        99.33,
+        51.85,
+        40.1,
+        64.51
+      ],
+      "host_busy_fraction": 0.9781
+    },
+    {
+      "round": 3,
+      "server": "pair-bulk",
+      "cores": 4,
+      "layout": "split",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        982597815,
+        16126632,
+        18688693,
+        17187873
+      ],
+      "cycles": [
+        399225201,
+        67253795,
+        70958139,
+        67107894
+      ],
+      "branches": [
+        229531980,
+        2864044,
+        3266076,
+        3009286
+      ],
+      "branch-misses": [
+        104826,
+        71732,
+        69303,
+        76043
+      ],
+      "thread_ms": [
+        107.83,
+        66.4,
+        72.01,
+        70.24
+      ],
+      "host_busy_fraction": 0.9974
+    },
+    {
+      "round": 4,
+      "server": "pair-bulk",
+      "cores": 4,
+      "layout": "split",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        990161397,
+        22919091,
+        26100153,
+        12155963
+      ],
+      "cycles": [
+        449883792,
+        101338028,
+        97818862,
+        61900321
+      ],
+      "branches": [
+        231409957,
+        4301570,
+        4711889,
+        2337367
+      ],
+      "branch-misses": [
+        117749,
+        81742,
+        81924,
+        49855
+      ],
+      "thread_ms": [
+        126.25,
+        69.97,
+        76.31,
+        44.49
+      ],
+      "host_busy_fraction": 0.9979
+    },
+    {
+      "round": 4,
+      "server": "mset-fast",
+      "cores": 4,
+      "layout": "split",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        907014201,
+        21881760,
+        15516662,
+        19833721
+      ],
+      "cycles": [
+        432415456,
+        90556427,
+        70926393,
+        71628611
+      ],
+      "branches": [
+        206344112,
+        3980593,
+        2935307,
+        3504058
+      ],
+      "branch-misses": [
+        124698,
+        79360,
+        52258,
+        68246
+      ],
+      "thread_ms": [
+        125.44,
+        75.7,
+        49.45,
+        64.37
+      ],
+      "host_busy_fraction": 0.9981
+    },
+    {
+      "round": 4,
+      "server": "pair-bulk",
+      "cores": 4,
+      "layout": "hot",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        991270458,
+        14376079,
+        26272165,
+        20639435
+      ],
+      "cycles": [
+        472805600,
+        70658371,
+        115260591,
+        98407466
+      ],
+      "branches": [
+        231701153,
+        2685288,
+        4855093,
+        3845764
+      ],
+      "branch-misses": [
+        149291,
+        67255,
+        96339,
+        85406
+      ],
+      "thread_ms": [
+        139.93,
+        59.37,
+        91.52,
+        80.43
+      ],
+      "host_busy_fraction": 0.9963
+    },
+    {
+      "round": 4,
+      "server": "mset-fast",
+      "cores": 4,
+      "layout": "hot",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        904771943,
+        17952565,
+        25200492,
+        12625755
+      ],
+      "cycles": [
+        423879502,
+        72628767,
+        92230034,
+        66046169
+      ],
+      "branches": [
+        205768982,
+        3211413,
+        4439757,
+        2408020
+      ],
+      "branch-misses": [
+        137635,
+        68368,
+        90702,
+        55488
+      ],
+      "thread_ms": [
+        121.5,
+        65.86,
+        89.82,
+        51.07
+      ],
+      "host_busy_fraction": 0.9982
+    },
+    {
+      "round": 4,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "hot",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        979458864
+      ],
+      "cycles": [
+        306356701
+      ],
+      "branches": [
+        228884559
+      ],
+      "branch-misses": [
+        145976
+      ],
+      "thread_ms": [
+        159.15
+      ],
+      "host_busy_fraction": 0.9967
+    },
+    {
+      "round": 4,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "hot",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        896987698
+      ],
+      "cycles": [
+        285220127
+      ],
+      "branches": [
+        203945345
+      ],
+      "branch-misses": [
+        143984
+      ],
+      "thread_ms": [
+        145.75
+      ],
+      "host_busy_fraction": 0.9971
+    },
+    {
+      "round": 4,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "SET",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        347665032
+      ],
+      "cycles": [
+        722884384
+      ],
+      "branches": [
+        82707893
+      ],
+      "branch-misses": [
+        157225
+      ],
+      "thread_ms": [
+        244.17
+      ],
+      "host_busy_fraction": 0.9975
+    },
+    {
+      "round": 4,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "SET",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        304164558
+      ],
+      "cycles": [
+        805287479
+      ],
+      "branches": [
+        69912389
+      ],
+      "branch-misses": [
+        153770
+      ],
+      "thread_ms": [
+        256.79
+      ],
+      "host_busy_fraction": 0.9985
+    },
+    {
+      "round": 4,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "GET",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        259982038
+      ],
+      "cycles": [
+        927579999
+      ],
+      "branches": [
+        54546693
+      ],
+      "branch-misses": [
+        155963
+      ],
+      "thread_ms": [
+        284.72
+      ],
+      "host_busy_fraction": 0.9957
+    },
+    {
+      "round": 4,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "GET",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        272148207
+      ],
+      "cycles": [
+        862005738
+      ],
+      "branches": [
+        59668026
+      ],
+      "branch-misses": [
+        137430
+      ],
+      "thread_ms": [
+        265.79
+      ],
+      "host_busy_fraction": 0.9962
+    },
+    {
+      "round": 4,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "hot",
+      "pipeline": 1,
+      "requests": 64000,
+      "instructions": [
+        117549437
+      ],
+      "cycles": [
+        66397159
+      ],
+      "branches": [
+        26380758
+      ],
+      "branch-misses": [
+        153340
+      ],
+      "thread_ms": [
+        117.8
+      ],
+      "host_busy_fraction": 0.9992
+    },
+    {
+      "round": 4,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "hot",
+      "pipeline": 1,
+      "requests": 64000,
+      "instructions": [
+        109313236
+      ],
+      "cycles": [
+        61649853
+      ],
+      "branches": [
+        23890317
+      ],
+      "branch-misses": [
+        155343
+      ],
+      "thread_ms": [
+        114.13
+      ],
+      "host_busy_fraction": 0.9946
+    },
+    {
+      "round": 4,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "SET",
+      "pipeline": 1,
+      "requests": 320000,
+      "instructions": [
+        237847057
+      ],
+      "cycles": [
+        622415823
+      ],
+      "branches": [
+        57012404
+      ],
+      "branch-misses": [
+        737657
+      ],
+      "thread_ms": [
+        629.21
+      ],
+      "host_busy_fraction": 0.9962
+    },
+    {
+      "round": 4,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "SET",
+      "pipeline": 1,
+      "requests": 320000,
+      "instructions": [
+        214905383
+      ],
+      "cycles": [
+        622601473
+      ],
+      "branches": [
+        50332042
+      ],
+      "branch-misses": [
+        704253
+      ],
+      "thread_ms": [
+        595.6
+      ],
+      "host_busy_fraction": 0.9783
+    },
+    {
+      "round": 4,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "GET",
+      "pipeline": 1,
+      "requests": 64000,
+      "instructions": [
+        39112062
+      ],
+      "cycles": [
+        149257098
+      ],
+      "branches": [
+        8658737
+      ],
+      "branch-misses": [
+        159509
+      ],
+      "thread_ms": [
+        147.63
+      ],
+      "host_busy_fraction": 0.9929
+    },
+    {
+      "round": 4,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "GET",
+      "pipeline": 1,
+      "requests": 64000,
+      "instructions": [
+        40014475
+      ],
+      "cycles": [
+        153579357
+      ],
+      "branches": [
+        9096087
+      ],
+      "branch-misses": [
+        149927
+      ],
+      "thread_ms": [
+        141.43
+      ],
+      "host_busy_fraction": 0.9884
+    },
+    {
+      "round": 5,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "GET",
+      "pipeline": 1,
+      "requests": 64000,
+      "instructions": [
+        39948426
+      ],
+      "cycles": [
+        131463314
+      ],
+      "branches": [
+        9080892
+      ],
+      "branch-misses": [
+        145207
+      ],
+      "thread_ms": [
+        119.18
+      ],
+      "host_busy_fraction": 0.9522
+    },
+    {
+      "round": 5,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "GET",
+      "pipeline": 1,
+      "requests": 64000,
+      "instructions": [
+        38676712
+      ],
+      "cycles": [
+        142148183
+      ],
+      "branches": [
+        8555894
+      ],
+      "branch-misses": [
+        145795
+      ],
+      "thread_ms": [
+        130.48
+      ],
+      "host_busy_fraction": 0.979
+    },
+    {
+      "round": 5,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "SET",
+      "pipeline": 1,
+      "requests": 320000,
+      "instructions": [
+        214092247
+      ],
+      "cycles": [
+        619224434
+      ],
+      "branches": [
+        50140369
+      ],
+      "branch-misses": [
+        684709
+      ],
+      "thread_ms": [
+        578.55
+      ],
+      "host_busy_fraction": 0.9132
+    },
+    {
+      "round": 5,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "SET",
+      "pipeline": 1,
+      "requests": 320000,
+      "instructions": [
+        236183105
+      ],
+      "cycles": [
+        648840794
+      ],
+      "branches": [
+        56618186
+      ],
+      "branch-misses": [
+        701928
+      ],
+      "thread_ms": [
+        588.18
+      ],
+      "host_busy_fraction": 0.9012
+    },
+    {
+      "round": 5,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "hot",
+      "pipeline": 1,
+      "requests": 64000,
+      "instructions": [
+        108892965
+      ],
+      "cycles": [
+        57390425
+      ],
+      "branches": [
+        23788982
+      ],
+      "branch-misses": [
+        145524
+      ],
+      "thread_ms": [
+        104.18
+      ],
+      "host_busy_fraction": 0.9092
+    },
+    {
+      "round": 5,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "hot",
+      "pipeline": 1,
+      "requests": 64000,
+      "instructions": [
+        117111429
+      ],
+      "cycles": [
+        63206442
+      ],
+      "branches": [
+        26276554
+      ],
+      "branch-misses": [
+        144488
+      ],
+      "thread_ms": [
+        113.29
+      ],
+      "host_busy_fraction": 0.9219
+    },
+    {
+      "round": 5,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "GET",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        272103742
+      ],
+      "cycles": [
+        745934000
+      ],
+      "branches": [
+        59657847
+      ],
+      "branch-misses": [
+        151732
+      ],
+      "thread_ms": [
+        229.84
+      ],
+      "host_busy_fraction": 0.9538
+    },
+    {
+      "round": 5,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "GET",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        259978898
+      ],
+      "cycles": [
+        849747343
+      ],
+      "branches": [
+        54545942
+      ],
+      "branch-misses": [
+        162486
+      ],
+      "thread_ms": [
+        264.11
+      ],
+      "host_busy_fraction": 0.97
+    },
+    {
+      "round": 5,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "SET",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        304096421
+      ],
+      "cycles": [
+        767271355
+      ],
+      "branches": [
+        69896678
+      ],
+      "branch-misses": [
+        153536
+      ],
+      "thread_ms": [
+        263.25
+      ],
+      "host_busy_fraction": 0.9925
+    },
+    {
+      "round": 5,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "SET",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        347634633
+      ],
+      "cycles": [
+        814132850
+      ],
+      "branches": [
+        82700795
+      ],
+      "branch-misses": [
+        156073
+      ],
+      "thread_ms": [
+        264.76
+      ],
+      "host_busy_fraction": 0.9929
+    },
+    {
+      "round": 5,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "hot",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        896941798
+      ],
+      "cycles": [
+        281899819
+      ],
+      "branches": [
+        203934757
+      ],
+      "branch-misses": [
+        151349
+      ],
+      "thread_ms": [
+        152.98
+      ],
+      "host_busy_fraction": 0.9812
+    },
+    {
+      "round": 5,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "hot",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        979321586
+      ],
+      "cycles": [
+        301105181
+      ],
+      "branches": [
+        228852581
+      ],
+      "branch-misses": [
+        140106
+      ],
+      "thread_ms": [
+        152.73
+      ],
+      "host_busy_fraction": 0.975
+    },
+    {
+      "round": 5,
+      "server": "mset-fast",
+      "cores": 4,
+      "layout": "hot",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        902266008,
+        14605841,
+        19856028,
+        20858496
+      ],
+      "cycles": [
+        380349752,
+        68568628,
+        67862553,
+        66610569
+      ],
+      "branches": [
+        205125081,
+        2778288,
+        3524157,
+        3645083
+      ],
+      "branch-misses": [
+        102799,
+        54930,
+        59175,
+        66093
+      ],
+      "thread_ms": [
+        102.11,
+        48.07,
+        55.87,
+        59.76
+      ],
+      "host_busy_fraction": 0.9914
+    },
+    {
+      "round": 5,
+      "server": "pair-bulk",
+      "cores": 4,
+      "layout": "hot",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        985851369,
+        18223131,
+        19544008,
+        19011631
+      ],
+      "cycles": [
+        407786394,
+        80921727,
+        75822220,
+        67920147
+      ],
+      "branches": [
+        230334262,
+        3396248,
+        3528787,
+        3367827
+      ],
+      "branch-misses": [
+        111227,
+        70666,
+        67450,
+        64074
+      ],
+      "thread_ms": [
+        110.76,
+        60.36,
+        61.74,
+        59.43
+      ],
+      "host_busy_fraction": 0.9867
+    },
+    {
+      "round": 5,
+      "server": "mset-fast",
+      "cores": 4,
+      "layout": "split",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        903584415,
+        21306529,
+        14661984,
+        20986080
+      ],
+      "cycles": [
+        385246823,
+        81257905,
+        59597357,
+        73770213
+      ],
+      "branches": [
+        205444107,
+        3885068,
+        2697674,
+        3746912
+      ],
+      "branch-misses": [
+        100484,
+        67326,
+        48842,
+        66557
+      ],
+      "thread_ms": [
+        100.83,
+        58.85,
+        43.3,
+        57.41
+      ],
+      "host_busy_fraction": 0.9449
+    },
+    {
+      "round": 5,
+      "server": "pair-bulk",
+      "cores": 4,
+      "layout": "split",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        988600852,
+        19888776,
+        27403204,
+        12373396
+      ],
+      "cycles": [
+        437512977,
+        81117979,
+        93896339,
+        72476786
+      ],
+      "branches": [
+        231020642,
+        3641352,
+        4853602,
+        2494661
+      ],
+      "branch-misses": [
+        109149,
+        72274,
+        83853,
+        49416
+      ],
+      "thread_ms": [
+        117.29,
+        60.84,
+        77.18,
+        44.12
+      ],
+      "host_busy_fraction": 0.942
+    },
+    {
+      "round": 6,
+      "server": "pair-bulk",
+      "cores": 4,
+      "layout": "split",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        980810623,
+        19265456,
+        17827338,
+        14155307
+      ],
+      "cycles": [
+        321857161,
+        48842819,
+        44470660,
+        59082381
+      ],
+      "branches": [
+        229088938,
+        3288524,
+        3041530,
+        2645703
+      ],
+      "branch-misses": [
+        94328,
+        55172,
+        46008,
+        43102
+      ],
+      "thread_ms": [
+        76.94,
+        45.89,
+        40.18,
+        36.93
+      ],
+      "host_busy_fraction": 0.9027
+    },
+    {
+      "round": 6,
+      "server": "mset-fast",
+      "cores": 4,
+      "layout": "split",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        901710264,
+        20032578,
+        10242511,
+        24740816
+      ],
+      "cycles": [
+        339605782,
+        66027241,
+        52529723,
+        68487501
+      ],
+      "branches": [
+        204981038,
+        3574595,
+        2006851,
+        4290344
+      ],
+      "branch-misses": [
+        85382,
+        55118,
+        34025,
+        65593
+      ],
+      "thread_ms": [
+        82.28,
+        45.97,
+        30.94,
+        54.52
+      ],
+      "host_busy_fraction": 0.8668
+    },
+    {
+      "round": 6,
+      "server": "pair-bulk",
+      "cores": 4,
+      "layout": "hot",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        980815521,
+        18802627,
+        21423014,
+        11042490
+      ],
+      "cycles": [
+        346188609,
+        50216308,
+        54326959,
+        48688508
+      ],
+      "branches": [
+        229087824,
+        3235835,
+        3651774,
+        2091000
+      ],
+      "branch-misses": [
+        81246,
+        51616,
+        58532,
+        32462
+      ],
+      "thread_ms": [
+        82.41,
+        44.42,
+        50.55,
+        30.39
+      ],
+      "host_busy_fraction": 0.8954
+    },
+    {
+      "round": 6,
+      "server": "mset-fast",
+      "cores": 4,
+      "layout": "hot",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        901868620,
+        16313050,
+        20179760,
+        19379558
+      ],
+      "cycles": [
+        362464156,
+        54277787,
+        74073849,
+        70171016
+      ],
+      "branches": [
+        205011459,
+        2895716,
+        3663012,
+        3511766
+      ],
+      "branch-misses": [
+        94919,
+        50901,
+        60401,
+        57752
+      ],
+      "thread_ms": [
+        90.43,
+        42.61,
+        50.85,
+        48.57
+      ],
+      "host_busy_fraction": 0.9022
+    },
+    {
+      "round": 6,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "hot",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        979217572
+      ],
+      "cycles": [
+        284971111
+      ],
+      "branches": [
+        228828403
+      ],
+      "branch-misses": [
+        134687
+      ],
+      "thread_ms": [
+        130.46
+      ],
+      "host_busy_fraction": 0.8972
+    },
+    {
+      "round": 6,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "hot",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        896642985
+      ],
+      "cycles": [
+        273837599
+      ],
+      "branches": [
+        203865416
+      ],
+      "branch-misses": [
+        134989
+      ],
+      "thread_ms": [
+        126.55
+      ],
+      "host_busy_fraction": 0.8571
+    },
+    {
+      "round": 6,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "SET",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        347693420
+      ],
+      "cycles": [
+        493457631
+      ],
+      "branches": [
+        82715069
+      ],
+      "branch-misses": [
+        144288
+      ],
+      "thread_ms": [
+        169.59
+      ],
+      "host_busy_fraction": 0.8744
+    },
+    {
+      "round": 6,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "SET",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        304102244
+      ],
+      "cycles": [
+        555112665
+      ],
+      "branches": [
+        69898397
+      ],
+      "branch-misses": [
+        143669
+      ],
+      "thread_ms": [
+        185.27
+      ],
+      "host_busy_fraction": 0.8589
+    },
+    {
+      "round": 6,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "GET",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        259949922
+      ],
+      "cycles": [
+        789444761
+      ],
+      "branches": [
+        54539688
+      ],
+      "branch-misses": [
+        134757
+      ],
+      "thread_ms": [
+        240.94
+      ],
+      "host_busy_fraction": 0.7845
+    },
+    {
+      "round": 6,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "GET",
+      "pipeline": 16,
+      "requests": 640000,
+      "instructions": [
+        272122547
+      ],
+      "cycles": [
+        455820158
+      ],
+      "branches": [
+        59662257
+      ],
+      "branch-misses": [
+        140101
+      ],
+      "thread_ms": [
+        158.85
+      ],
+      "host_busy_fraction": 0.8116
+    },
+    {
+      "round": 6,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "hot",
+      "pipeline": 1,
+      "requests": 64000,
+      "instructions": [
+        117307404
+      ],
+      "cycles": [
+        63520500
+      ],
+      "branches": [
+        26323017
+      ],
+      "branch-misses": [
+        150224
+      ],
+      "thread_ms": [
+        113.72
+      ],
+      "host_busy_fraction": 0.9492
+    },
+    {
+      "round": 6,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "hot",
+      "pipeline": 1,
+      "requests": 64000,
+      "instructions": [
+        109480319
+      ],
+      "cycles": [
+        61670398
+      ],
+      "branches": [
+        23928848
+      ],
+      "branch-misses": [
+        162982
+      ],
+      "thread_ms": [
+        116.28
+      ],
+      "host_busy_fraction": 0.913
+    },
+    {
+      "round": 6,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "SET",
+      "pipeline": 1,
+      "requests": 320000,
+      "instructions": [
+        236847627
+      ],
+      "cycles": [
+        652756378
+      ],
+      "branches": [
+        56774946
+      ],
+      "branch-misses": [
+        713234
+      ],
+      "thread_ms": [
+        595.1
+      ],
+      "host_busy_fraction": 0.9281
+    },
+    {
+      "round": 6,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "SET",
+      "pipeline": 1,
+      "requests": 320000,
+      "instructions": [
+        215909930
+      ],
+      "cycles": [
+        680526012
+      ],
+      "branches": [
+        50568251
+      ],
+      "branch-misses": [
+        741042
+      ],
+      "thread_ms": [
+        618.47
+      ],
+      "host_busy_fraction": 0.9488
+    },
+    {
+      "round": 6,
+      "server": "pair-bulk",
+      "cores": 1,
+      "layout": "GET",
+      "pipeline": 1,
+      "requests": 64000,
+      "instructions": [
+        39624157
+      ],
+      "cycles": [
+        134216804
+      ],
+      "branches": [
+        8779506
+      ],
+      "branch-misses": [
+        171877
+      ],
+      "thread_ms": [
+        130.46
+      ],
+      "host_busy_fraction": 0.9354
+    },
+    {
+      "round": 6,
+      "server": "mset-fast",
+      "cores": 1,
+      "layout": "GET",
+      "pipeline": 1,
+      "requests": 64000,
+      "instructions": [
+        40071204
+      ],
+      "cycles": [
+        138778389
+      ],
+      "branches": [
+        9109183
+      ],
+      "branch-misses": [
+        149156
+      ],
+      "thread_ms": [
+        127.73
+      ],
+      "host_busy_fraction": 0.9295
+    }
+  ]
+}
