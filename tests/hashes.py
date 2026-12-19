@@ -48,3 +48,43 @@ def hash_commands():
         yield (b"GET", key)
         yield (b"TTL", key)
     yield (b"DEL", key)
+    yield from [(b"HDEL",), (b"HDEL", key), (b"HDEL", key, field),
+                (b"HGETALL",), (b"hgetall", key), (b"HGETALL", key, b"x"),
+                (b"SET", key, b"string"), (b"HGETALL", key), (b"HDEL", key, field),
+                (b"GET", key), (b"DEL", key),
+                (b"HSET", key, field, b"\x00", b"", b"x", b"dup", b"1"),
+                (b"EXPIREAT", key, b"4102444800"), (b"HGETALL", key),
+                (b"HDEL", key, b"missing", field, field), (b"EXPIRETIME", key),
+                (b"HGETALL", key), (b"hdel", key, b"", b"dup", b"dup"),
+                (b"TYPE", key), (b"PTTL", key), (b"HGETALL", key),
+                (b"SET", key, b"new", b"NX"), (b"PTTL", key), (b"DEL", key)]
+    # Cross Redis's compact-hash threshold, then resize by deleting fields.
+    for i in range(640):
+        yield (b"HSET", key, i.to_bytes(2, "big"), bytes([i % 256]) * 128)
+    yield (b"HGETALL", key)
+    for i in range(0, 640, 2):
+        yield (b"HDEL", key, i.to_bytes(2, "big"))
+    yield (b"HGETALL", key)
+    yield (b"DEL", key)
+
+
+def hash_pairs(reply):
+    # HGETALL guarantees field/value adjacency, but field order can vary.
+    # Keep duplicates visible and check every RESP length and delimiter.
+    header, data = reply.split(b"\r\n", 1)
+    count = int(header[1:])
+    assert header == b"*%d" % count and count >= 0 and count % 2 == 0
+    parts = []
+    pos = 0
+    for _ in range(count):
+        end = data.index(b"\r\n", pos)
+        length = int(data[pos + 1:end])
+        assert length >= 0 and data[pos:end] == b"$%d" % length
+        pos = end + 2
+        parts.append(data[pos:pos + length])
+        pos += length
+        assert data[pos:pos + 2] == b"\r\n"
+        pos += 2
+    assert pos == len(data)
+    assert len(set(parts[::2])) == count // 2
+    return sorted(zip(parts[::2], parts[1::2], strict=True))

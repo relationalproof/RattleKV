@@ -139,6 +139,10 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         hashes::set(db, args, out);
     } else if cmd.eq_ignore_ascii_case(b"HGET") || cmd.eq_ignore_ascii_case(b"HMGET") {
         hashes::read(db, args, out, cmd.len() == 5);
+    } else if cmd.eq_ignore_ascii_case(b"HDEL") {
+        hashes::delete(db, args, out);
+    } else if cmd.eq_ignore_ascii_case(b"HGETALL") {
+        hashes::all(db, args, out);
     } else if cmd.eq_ignore_ascii_case(b"TYPE") {
         if n != 2 { return wrong(out, "type"); }
         match kv::get(&db.rows, args[1]) {

@@ -47,3 +47,36 @@ pub fn read(db: &Store, args: &[&[u8]], out: &mut Vec<u8>, multi: bool) {
         }
     }
 }
+
+pub fn delete(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
+    if args.len() < 3 { return wrong(out, "hdel"); }
+    let key = args[1];
+    let mut deleted = 0;
+    match db.rows.get_mut(key) {
+        Some(Value::Bytes(_)) => return out.extend_from_slice(WRONG_TYPE),
+        Some(Value::Hash(fields)) => {
+            for i in 2..args.len() {
+                if kv::remove(fields, args[i]).is_some() { deleted += 1; }
+            }
+            // An empty hash has no key and no deadline in Redis.
+            if fields.is_empty() { db.remove(key); }
+        }
+        None => {}
+    }
+    write!(out, ":{}\r\n", deleted).unwrap();
+}
+
+pub fn all(db: &Store, args: &[&[u8]], out: &mut Vec<u8>) {
+    if args.len() != 2 { return wrong(out, "hgetall"); }
+    match kv::get(&db.rows, args[1]) {
+        Some(Value::Bytes(_)) => out.extend_from_slice(WRONG_TYPE),
+        None => out.extend_from_slice(b"*0\r\n"),
+        Some(Value::Hash(fields)) => {
+            write!(out, "*{}\r\n", fields.len() * 2).unwrap();
+            for (name, value) in fields.iter() {
+                bulk(out, name);
+                bulk(out, value);
+            }
+        }
+    }
+}
