@@ -14,11 +14,18 @@ def backlog(port, pid, count):
     # Only the dedicated child created by running_server is stopped. Queue
     # work during the pause so the first reply includes any synchronous sweep.
     keys = [b"wave:%08d" % i for i in range(count)]
-    wire = b"".join(frame(b"SET", k, b"5") + frame(b"EXPIRE", k, b"1") for k in keys)
+    # Drain replies between batches so the client and server cannot both
+    # get stuck waiting for space in the peer's socket receive buffer.
+    batch = 512
+    wires = [b"".join(frame(b"SET", k, b"5") + frame(b"EXPIRE", k, b"1")
+                      for k in keys[i:i + batch]) for i in range(0, count, batch)]
     with connect(port) as s:
         start = time.monotonic()
-        s.sendall(wire)
-        assert receive(s, 9 * count) == b"+OK\r\n:1\r\n" * count
+        for i, wire in enumerate(wires):
+            s.sendall(wire)
+            expected = b"+OK\r\n:1\r\n" * min(batch, count - i * batch)
+            if receive(s, len(expected)) != expected:
+                raise ValueError("failed to create expiration backlog")
         if time.monotonic() - start >= 1:
             raise RuntimeError("setup took longer than the expiry interval")
         a, b, c, d, e, f, g, h, i = keys[-9:]
