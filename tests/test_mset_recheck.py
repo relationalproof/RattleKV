@@ -5,10 +5,16 @@ from unittest.mock import patch
 from owner_bench import schedule
 from parse_instructions import CACHE_EVENTS, CYCLE_EVENTS, HITS, L1
 from recheck import LONG_SPLIT, MSET, SPREAD, background_ttl, requests
-from recheck_report import paired_time, validate
+from recheck_report import paired_time, throughput_pairs, validate
 
 
 class MsetRecheck(unittest.TestCase):
+    def test_matched_pairs_include_middle_build(self):
+        self.assertEqual(list(throughput_pairs(["a", "b", "c"], True)),
+                         [("c", ["a", "b", "Redis"]), ("b", ["a", "Redis"])])
+        self.assertEqual(list(throughput_pairs(["a", "b"], False)), [("b", ["a"])])
+        self.assertEqual(list(throughput_pairs(["a"], True)), [("a", ["Redis"])])
+
     def test_deadline_survives(self):
         with patch("recheck.connect") as connect:
             sock = connect.return_value.__enter__.return_value

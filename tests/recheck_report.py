@@ -119,6 +119,15 @@ def paired_time(rows, before, after):
             yield label, len(values), tuple(map(mean, zip(*values, strict=True)))
 
 
+def throughput_pairs(builds, redis):
+    # Report each RattleKV pair once. The first build has its own
+    # Redis section when at least two RattleKV builds participated.
+    if len(builds) == 1 and redis:
+        yield builds[0], ["Redis"]
+    for i in range(len(builds) - 1, 0, -1):
+        yield builds[i], builds[:i] + (["Redis"] if redis else [])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
@@ -170,12 +179,12 @@ def main():
         before = "Redis"
     if args.matched and not counted:
         from balance_report import paired_rate
-        print(f"\n### {after} throughput by matched round\n")
-        for case, cores, depth in cases:
-            group = [r for r in rows if (r["layout"], r["cores"], r["pipeline"]) == (case, cores, depth)]
-            for base in names:
-                if base != after:
-                    ratio, wins = paired_rate(group, base, after)
+        for trial, bases in throughput_pairs(list(report["sha256"]), "Redis" in names):
+            print(f"\n### {trial} throughput by matched round\n")
+            for case, cores, depth in cases:
+                group = [r for r in rows if (r["layout"], r["cores"], r["pipeline"]) == (case, cores, depth)]
+                for base in bases:
+                    ratio, wins = paired_rate(group, base, trial)
                     print(case, cores, depth, "vs", base, f"{ratio:.3f}x", f"{wins}/{rounds}")
         if "Redis" in names and before != "Redis":
             print(f"\n### {before} throughput against Redis by matched round\n")
