@@ -1,0 +1,94 @@
+"""Rotate shared epoll, two owner thresholds and two Redis configurations."""
+import argparse
+import hashlib
+import json
+import os
+import platform
+import statistics
+import subprocess
+from pathlib import Path
+
+import shard_bench
+import shard_writes
+from bench import CLIENTS, KEYS, SIZE, preload, verify_writes
+from support import REDIS, ROOT, running_server
+
+MODES = [
+    ("Redis", "Redis", 1, {}),
+    ("Shared", "RattleKV", 4, {"workers": 4}),
+    ("Immediate", "RattleKV", 4, {"owners": 4, "owner_streak": 1}),
+    ("RedisIO4", "RedisIO4", 4, {}),
+    ("Adaptive", "RattleKV", 4, {"owners": 4, "owner_streak": 4}),
+]
+CASES = [(case, depth, count if case in ("hot", "split", "cross") else 320000)
+         for depth, count in ((1, 160000), (16, 480000))
+         for case in ("hot", "split", "cross", "GET", "SET")]
+
+
+def check_layouts():
+    for layout, owners, unique in [("hot", 1, 4), ("split", 1, 16), ("cross", 4, 4)]:
+        groups = shard_writes.groups(layout)
+        assert len({key for group in groups for key in group}) == unique
+        for keys in groups:
+            shards = {shard_writes.shard(k) for k in keys}
+            assert len(shards) == 4 and len({i % 4 for i in shards}) == owners
+        if layout == "split":
+            assert len({shard_writes.shard(group[0]) % 4 for group in groups}) == 4
+
+
+def run(port, pid, cpus, case, depth, count):
+    if case not in ("GET", "SET"):
+        shard_writes.measure(port, pid, cpus, case, depth, count // 10)
+        return shard_writes.measure(port, pid, cpus, case, depth, count)
+    preload(port)
+    shard_bench.measure(port, pid, cpus, case, depth, count // 10)
+    if case == "SET":
+        preload(port)
+    row = shard_bench.measure(port, pid, cpus, case, depth, count)
+    if case == "SET":
+        verify_writes(port)
+    else:
+        preload(port, check_only=True)
+    return dict(layout=case, **row)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--server-cpus", type=int, nargs=4, required=True)
+    parser.add_argument("--client-cpus", type=int, nargs=4, required=True)
+    parser.add_argument("--rounds", type=int, default=len(MODES))
+    parser.add_argument("--output", type=Path, default=Path("build/owners.json"))
+    args = parser.parse_args()
+    cpus = {*args.server_cpus, *args.client_cpus}
+    if len(cpus) != 8 or not cpus <= os.sched_getaffinity(0) or args.rounds < 1:
+        parser.error("choose eight distinct available CPUs and at least one round")
+    if "RATTLEKV_POLL_BUDGET" in os.environ:
+        parser.error("unset RATTLEKV_POLL_BUDGET")
+    check_layouts()
+    samples = []
+    info = Path("/proc/cpuinfo").read_text().splitlines()
+    report = dict(cpu=next(line.split(":")[1].strip() for line in info if line.startswith("model name")),
+                  kernel=platform.release(), server_cpus=args.server_cpus, client_cpus=args.client_cpus,
+                  clients_per_generator=CLIENTS, random_keys=KEYS, value_bytes=SIZE,
+                  redis=subprocess.check_output([REDIS / "redis-server", "--version"], text=True).strip(),
+                  rattlekv_sha256=hashlib.sha256((ROOT / "bazel-bin/rattlekv").read_bytes()).hexdigest(),
+                  modes=MODES, samples=samples)
+    for i in range(args.rounds):
+        shift = i % len(MODES)
+        for name, kind, cores, options in MODES[shift:] + MODES[:shift]:
+            cpus = args.server_cpus[:cores]
+            with running_server(kind, ",".join(map(str, cpus)), **options) as (port, pid):
+                shard_bench.pin_threads(pid, cpus, kind)
+                for case, depth, count in CASES if i % 2 == 0 else reversed(CASES):
+                    row = run(port, pid, args.client_cpus, case, depth, count)
+                    samples.append(dict(round=i + 1, server=name, **row))
+                    print(i + 1, name, case, depth, round(row["rps"]), flush=True)
+            args.output.write_text(json.dumps(report, indent=2) + "\n")
+    for case, depth, _ in CASES:
+        print(case, depth, {name: round(statistics.median(
+            s["rps"] for s in samples if s["server"] == name and s["layout"] == case
+            and s["pipeline"] == depth)) for name, *_ in MODES})
+
+
+if __name__ == "__main__":
+    main()

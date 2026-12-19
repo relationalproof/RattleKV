@@ -42,6 +42,9 @@ def groups(layout):
         return split
     if layout == "hot":
         return [split[0]] * 4
+    if layout == "cross":
+        # Same number of hot keys, but each maps to a different owner.
+        return [[pool[j][0] for j in range(4)]] * 4
     raise ValueError(layout)
 
 
@@ -74,7 +77,7 @@ def measure(port, pid, cpus, layout, depth, count):
     sample = measure_load(pid, cpus, "MSET", depth, count, load)
     with connect(port) as conn:
         for i, group in enumerate(keys):
-            allowed = values if layout == "hot" else [values[i]]
+            allowed = values if layout in ("hot", "cross") else [values[i]]
             expected = [b"*4\r\n" + bulk(v) * 4 for v in allowed]
             conn.sendall(frame(b"MGET", *group))
             if receive(conn, len(expected[0])) not in expected:
