@@ -4,11 +4,14 @@ import csv
 import hashlib
 import io
 import json
+import os
 import platform
 import statistics
 import subprocess
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from support import REDIS, bulk, connect, frame, receive, server
+from support import REDIS, bulk, connect, frame, receive, running_server
 
 KEYS = 10000
 SIZE = 64
@@ -29,26 +32,57 @@ def preload(port):
             assert receive(s, len(expect)) == expect
 
 
-def measure(port, pipeline, count, cpu):
-    command = ["taskset", "-c", str(cpu), REDIS / "redis-benchmark", "--csv",
-               "-p", str(port), "-t", "set,get", "-c", str(CLIENTS), "-d", str(SIZE),
+def cpu_seconds(pid):
+    # Linux /proc/<pid>/stat, fields 14 and 15 following the command name.
+    fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+
+
+def run_client(port, pipeline, count, cpu, clients, commands, extra_cpu=None):
+    command = ["taskset", "-c", str(cpu) if extra_cpu is None else f"{cpu},{extra_cpu}",
+               REDIS / "redis-benchmark", "--csv",
+               "-p", str(port), "-t", ",".join(commands), "-c", str(clients), "-d", str(SIZE),
                "-r", str(KEYS), "-P", str(pipeline), "-n", str(count)]
+    if extra_cpu is not None:
+        command.extend(["--threads", "2"])
     text = subprocess.check_output(command, text=True, timeout=60)
     rows = list(csv.DictReader(io.StringIO(text)))
-    if [row["test"] for row in rows] != ["SET", "GET"]:
+    if [row["test"] for row in rows] != commands:
         raise ValueError(text)
     return {r["test"]: {k: float(v) for k, v in r.items() if k != "test"} for r in rows}
+
+
+def measure(port, pipeline, count, args):
+    commands = ["SET", "GET"]
+    if not args.split_clients:
+        return run_client(port, pipeline, count, args.client_cpu, CLIENTS, commands, args.extra_client_cpu)
+    # redis-benchmark --threads can wait for its 250 ms timer on shutdown.
+    # Use two standalone clients and time both through the last exit.
+    results = {}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for cmd in commands:
+            start = time.perf_counter()
+            futures = [pool.submit(run_client, port, pipeline, count // 2, cpu, CLIENTS // 2, [cmd])
+                       for cpu in (args.client_cpu, args.extra_client_cpu)]
+            workers = [job.result()[cmd] for job in futures]
+            elapsed = time.perf_counter() - start
+            results[cmd] = dict(rps=count / elapsed, elapsed=elapsed, workers=workers)
+    return results
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--server-cpu", type=int, default=10)
     parser.add_argument("--client-cpu", type=int, default=12)
+    parser.add_argument("--extra-client-cpu", type=int, help="use two benchmark threads on distinct client CPUs")
+    parser.add_argument("--split-clients", action="store_true", help="run two independent benchmark processes")
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--baseline", type=Path, help="include an older RattleKV binary")
     parser.add_argument("--output", type=Path, default=Path("build/bench.json"))
     args = parser.parse_args()
-    if args.server_cpu == args.client_cpu or args.rounds < 1:
+    if args.split_clients and args.extra_client_cpu is None:
+        parser.error("--split-clients requires --extra-client-cpu")
+    if len({args.server_cpu, args.client_cpu, args.extra_client_cpu}) < 3 or args.rounds < 1:
         parser.error("choose distinct CPUs and at least one round")
     servers = ["Redis", "RattleKV"]
     if args.baseline:
@@ -60,27 +94,45 @@ def main():
                   client_cpu=args.client_cpu, clients=CLIENTS, keys=KEYS, value_bytes=SIZE,
                   redis=subprocess.check_output([REDIS / "redis-server", "--version"], text=True).strip(),
                   samples=samples)
+    report["extra_client_cpu"] = args.extra_client_cpu
+    report["poll_budget_override"] = os.environ.get("RATTLEKV_POLL_BUDGET")
+    if args.split_clients:
+        report["split_clients"] = True
     if args.baseline:
         report["baseline_sha256"] = hashlib.sha256(args.baseline.read_bytes()).hexdigest()
     for i in range(args.rounds):
         # Rotate all candidates through the starting position.
         start = i % len(servers)
         for name in servers[start:] + servers[:start]:
-            with server(name, args.server_cpu, args.baseline) as port:
+            with running_server(name, args.server_cpu, args.baseline) as (port, pid):
                 preload(port)
                 for depth, count in CASES:
-                    measure(port, depth, count // 5, args.client_cpu)
-                    rows = measure(port, depth, count, args.client_cpu)
-                    samples.append(dict(round=i + 1, server=name, pipeline=depth, requests=count, **rows))
+                    measure(port, depth, count // 5, args)
+                    before = cpu_seconds(pid)
+                    rows = measure(port, depth, count, args)
+                    cpu_time = cpu_seconds(pid) - before
+                    samples.append(dict(round=i + 1, server=name, pipeline=depth, requests=count,
+                                        server_cpu_seconds=round(cpu_time, 3), **rows))
                     print(i + 1, name, depth, *(round(r["rps"]) for r in rows.values()), flush=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
-    print("Medians: pipeline command server requests/s p50_ms p99_ms")
+    for depth, count in CASES:
+        per_server = {name: [s for s in samples if s["server"] == name and s["pipeline"] == depth]
+                      for name in servers}
+        for name, runs in per_server.items():
+            micros = statistics.median(r["server_cpu_seconds"] for r in runs) * 1e6 / (2 * count)
+            print(f"Pipeline {depth} {name} server CPU per command (SET + GET) {micros:.3f} us")
+        for cmd in ("SET", "GET"):
+            wins = sum(a[cmd]["rps"] > b[cmd]["rps"]
+                       for a, b in zip(per_server["RattleKV"], per_server["Redis"], strict=True))
+            print(f"Pipeline {depth} {cmd} RattleKV faster in {wins}/{args.rounds} rounds")
+    fields = ["rps"] if args.split_clients else ["rps", "p50_latency_ms", "p99_latency_ms"]
+    print("Medians: pipeline command server", *fields)
     for depth, _ in CASES:
         for cmd in ("SET", "GET"):
             for name in servers:
                 data = [s[cmd] for s in samples if s["server"] == name and s["pipeline"] == depth]
                 print(depth, cmd, name, *(statistics.median(r[k] for r in data)
-                                          for k in ("rps", "p50_latency_ms", "p99_latency_ms")))
+                                          for k in fields))
 
 
 if __name__ == "__main__":

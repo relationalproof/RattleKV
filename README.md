@@ -25,6 +25,21 @@ build/redis-7.2.4/src/redis-cli -p 6380 SET greeting hello
 build/redis-7.2.4/src/redis-cli -p 6380 GET greeting
 ```
 
+## Polling and CPU usage
+
+The event loop probes for ready sockets once before sleeping. When a probe
+finds work or a wakeup returns multiple sockets, the next wait allows up
+to 128 nonblocking epoll calls before sleeping. This can avoid a sleep and
+wakeup between adjacent requests at the cost of CPU time under load.
+
+Set `RATTLEKV_POLL_BUDGET=0` for blocking waits, or use a decimal count up to
+65535. This is a count of attempts, so its duration depends on the host.
+For example, on a shared machine you can start the server with
+
+```sh
+RATTLEKV_POLL_BUDGET=0 ./bazel-bin/rattlekv 6380
+```
+
 ## Scope
 
 - RESP2 arrays of bulk strings, binary keys and values, pipelining and partial reads.
@@ -68,5 +83,11 @@ python3 tests/bench.py --server-cpu 10 --client-cpu 12
 
 Choose two available logical CPUs on separate physical cores. The benchmark
 writes raw data to `build/bench.json`. Use `--output PATH` to save another run.
-To include the original threaded server, pass `--baseline PATH` to the benchmark.
+Pass `--baseline PATH` to include an earlier binary. The optional
+`--extra-client-cpu 14` runs two load-generator threads on two CPUs and
+keeps the server on its original single CPU. Add `--split-clients` to
+use two independent client processes with eight connections each. This
+avoids the Redis 7.2.4 threaded client's 250 ms timer during shutdown.
+The benchmark also reports
+server CPU time per command and the number of rounds won against Redis.
 The [benchmark report](results/README.md) includes the build and comparison commands.

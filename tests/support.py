@@ -34,7 +34,7 @@ def receive(sock, n):
 
 
 @contextlib.contextmanager
-def server(name, cpu=None, baseline=None):
+def running_server(name, cpu=None, baseline=None):
     with socket.socket() as s:
         s.bind((HOST, 0))
         port = s.getsockname()[1]
@@ -65,7 +65,7 @@ def server(name, cpu=None, baseline=None):
                     time.sleep(0.01)
             else:
                 raise TimeoutError(name)
-            yield port
+            yield port, proc.pid
             if proc.poll() is not None:
                 raise RuntimeError(f"{name} exited with {proc.returncode}")
         finally:
@@ -75,3 +75,9 @@ def server(name, cpu=None, baseline=None):
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
+
+
+@contextlib.contextmanager
+def server(name, cpu=None, baseline=None):
+    with running_server(name, cpu, baseline) as (port, _):
+        yield port

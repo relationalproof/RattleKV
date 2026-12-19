@@ -2,8 +2,10 @@
 import random
 import socket
 import subprocess
+import time
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
-from support import REDIS, bulk, connect, frame, receive, server
+from support import REDIS, bulk, connect, frame, receive, running_server, server
 
 
 def commands():
@@ -111,9 +113,24 @@ def boundaries(port):
         assert read_reply(s) == bulk(b"v")
 
 
+def idle_after_burst(port, pid):
+    # A stalled client must not keep the event loop spinning. With no
+    # other clients, wait for Linux to report interruptible sleep.
+    with connect(port) as s:
+        s.sendall(frame(b"PING") * 4096)
+        assert receive(s, 4096 * 7) == b"+PONG\r\n" * 4096
+        deadline = time.monotonic() + 2
+        while Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "S":
+            if time.monotonic() > deadline:
+                raise AssertionError("server did not sleep after the burst")
+            time.sleep(0.005)
+        s.sendall(frame(b"PING"))
+        assert read_reply(s) == b"+PONG\r\n"
+
+
 def main():
     requests = list(commands())
-    with server("Redis") as ref, server("RattleKV") as port:
+    with server("Redis") as ref, running_server("RattleKV") as (port, pid):
         for i, (expected, actual) in enumerate(zip(check_stream(ref, requests),
                                                   check_stream(port, requests), strict=True)):
             assert expected == actual, (i, requests[i], expected, actual)
@@ -135,6 +152,8 @@ def main():
         cli = [REDIS / "redis-cli", "-p", str(port), "--raw"]
         assert subprocess.check_output(cli + ["PING"]) == b"PONG\n"
         print("PASS malformed requests and redis-cli")
+        idle_after_burst(port, pid)
+        print("PASS server sleeps after a burst and wakes for the next request")
 
 
 if __name__ == "__main__":

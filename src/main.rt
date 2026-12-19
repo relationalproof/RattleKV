@@ -168,7 +168,11 @@ fn main() -> io::Result<()> {
     let port = std::env::args().nth(1).unwrap_or_else(|| "6380".to_string());
     let listener = TcpListener::bind(("127.0.0.1", port.parse::<u16>().expect("invalid port")))?;
     listener.set_nonblocking(true)?;
-    let mut poll = epoll::Poll::new()?;
+    let poll_budget = match std::env::var("RATTLEKV_POLL_BUDGET") {
+        Ok(value) => value.parse::<u16>().expect("invalid poll budget") as usize,
+        Err(_) => 128,
+    };
+    let mut poll = epoll::Poll::new(poll_budget)?;
     let listen_fd = listener.as_raw_fd() as u32;
     poll.add(listen_fd)?;
     println!("RattleKV listening on {}", listener.local_addr()?);

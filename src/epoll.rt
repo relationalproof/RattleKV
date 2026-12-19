@@ -11,6 +11,8 @@ const BATCH: usize = 128;
 
 pub struct Poll {
     fd: OwnedFd,
+    poll_budget: usize,
+    active: bool,
     events: [u8; EVENT_SIZE * BATCH],
 }
 
@@ -27,11 +29,11 @@ fn event(fd: u32, interest: u8) -> [u8; 12] {
 }
 
 impl Poll {
-    pub fn new() -> io::Result<Poll> {
+    pub fn new(poll_budget: usize) -> io::Result<Poll> {
         let fd = check(linux::epoll_create1(0x80000))?;
         // The successful epoll_create1 call gives us sole ownership.
         let owned = unsafe { OwnedFd::from_raw_fd(fd as i32) };
-        Ok(Poll { fd: owned, events: [0; EVENT_SIZE * BATCH] })
+        Ok(Poll { fd: owned, poll_budget, active: false, events: [0; EVENT_SIZE * BATCH] })
     }
 
     pub fn add(&self, fd: u32) -> io::Result<()> {
@@ -47,9 +49,19 @@ impl Poll {
     }
 
     pub fn wait(&mut self) -> io::Result<usize> {
+        // A cold loop probes once. Only consecutive ready batches justify
+        // polling longer. After a quiet gap sleep until the next event.
+        let mut remaining = if self.active { self.poll_budget } else { self.poll_budget.min(1) };
         loop {
-            let count = linux::epoll_wait(self.fd.as_raw_fd() as u32, &mut self.events, BATCH as u32, u32::MAX);
-            if count != -4 { return check(count); }
+            let timeout = if remaining == 0 { u32::MAX } else { 0 };
+            let count = linux::epoll_wait(self.fd.as_raw_fd() as u32, &mut self.events, BATCH as u32, timeout);
+            if count == -4 { continue; } // EINTR
+            if count == 0 && remaining > 0 {
+                remaining -= 1;
+                continue;
+            }
+            self.active = remaining > 0 || count > 1;
+            return check(count);
         }
     }
 
