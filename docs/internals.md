@@ -132,8 +132,8 @@ python3 tests/dispatch.py
 
 Use `RATTLEKV_DISPATCH_BUFFERS=2` with `RATTLEKV_DISPATCH=N` to allow
 two batches per loop. Omit the buffer setting or set it to `1` for the
-original behavior. Other values and a buffer setting without Dispatch
-are rejected.
+original behavior. The optional `rolling` policy also uses two buffers.
+Other values and a buffer setting without Dispatch are rejected.
 
 For a list of at least eight ready events, the frontend sends the
 first half to the owner before reading the second half. A turn with
@@ -161,10 +161,41 @@ python3 tests/check.py --dispatch 4 --buffers 2
 python3 tests/dispatch.py
 ```
 
+### Rolling dispatch
+
+Set `RATTLEKV_DISPATCH_BUFFERS=rolling` to overlap two consecutive
+epoll ready lists. The loop keeps the same two buffers and FIFO reply
+channel as double-buffered dispatch. The store owner still executes all
+commands. Each loop can hold at most one outstanding batch when entering
+epoll.
+
+- With both buffers available, the loop can block on epoll and split a
+  ready list of at least eight events as before.
+- With one batch away, the loop polls once with zero timeout. It can
+  submit the newly ready clients as one batch. It must then receive and
+  flush the oldest reply before polling again.
+- With no new work, the loop receives the outstanding reply before
+  returning to a blocking poll. An idle server can sleep.
+
+A client leaves the loop's descriptor array until the owner returns
+the batch and the loop delivers its reply. Level-triggered readiness
+can recur during this time. An empty slot prevents a second read from
+the same socket. A pipeline tail becomes eligible again after the client
+returns. The [test](../tests/dispatch.py) queues 24 half-closed pipelines
+with large replies, counters and binary tags to check resumption and
+reply order.
+
+```sh
+RATTLEKV_DISPATCH=4 RATTLEKV_DISPATCH_BUFFERS=rolling ./bazel-bin/rattlekv 6380
+python3 tests/check.py --dispatch 4 --buffers rolling
+python3 tests/check.py --dispatch 4 --buffers rolling --parse io --accept balanced
+python3 tests/dispatch.py
+```
+
 ### Parsing on I/O threads
 
 Set `RATTLEKV_DISPATCH_PARSE=io` with `RATTLEKV_DISPATCH=N` to parse
-requests on the accepting loop. This works with either one or two buffers.
+requests on the assigned loop. This works with either one or two buffers.
 The default is `owner`. Each batch gets its own reusable [index](../src/parsed.rt).
 The loop records offsets into the client's existing input allocation,
 using the [same RESP checks](../src/resp.rt) as the owner. It never sends
