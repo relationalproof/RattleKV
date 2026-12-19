@@ -7,6 +7,7 @@ mod hashes;
 mod integer;
 mod kv;
 mod lists;
+mod owners;
 mod resp;
 mod shards;
 mod sets;
@@ -298,6 +299,10 @@ struct Client {
 trait Database {
     fn command(&mut self, args: &[&[u8]], out: &mut Vec<u8>);
     fn timeout(&mut self) -> u32;
+    // A routed command stays in the input buffer until the destination
+    // executes it. Release any batch guard before socket I/O or handoff.
+    fn moving(&self) -> bool { false }
+    fn finish(&mut self) -> Option<usize> { None }
 }
 
 impl Database for Store {
@@ -309,6 +314,8 @@ impl Database for Store {
         Store::timeout(self)
     }
 }
+
+enum Action { Keep, Close, Move(usize) }
 
 impl Client {
     fn new(stream: TcpStream) -> io::Result<Client> {
@@ -346,7 +353,10 @@ impl Client {
         let mut pos = 0;
         while pos < input.len() && out.len() < 65536 {
             match Client::one(db, &input[pos..], out) {
-                Ok(used) => pos += used,
+                Ok(used) => {
+                    if db.moving() { break; }
+                    pos += used;
+                }
                 Err(resp::Failure::Incomplete) if input.len() - pos < resp::LIMIT => break,
                 Err(_) => {
                     out.extend_from_slice(b"-ERR Protocol error\r\n");
@@ -402,27 +412,28 @@ impl Client {
 
     // Only read when no response is queued. A slow reader must never stall
     // unrelated sockets or cause the server to buffer unlimited output.
-    fn ready<D: Database>(&mut self, db: &mut D, chunk: &mut [u8], poll: &epoll::Poll) -> io::Result<bool> {
+    fn ready<D: Database>(&mut self, db: &mut D, chunk: &mut [u8], poll: &epoll::Poll) -> io::Result<Action> {
         let read = if self.writing {
-            if !self.flush()? { return Ok(true); }
-            if self.closing { return Ok(false); }
+            if !self.flush()? { return Ok(Action::Keep); }
+            if self.closing { return Ok(Action::Close); }
             0
         } else {
             match self.stream.read(chunk) {
-                Ok(0) => return Ok(false),
+                Ok(0) => return Ok(Action::Close),
                 Ok(n) => n,
-                Err(e) if retry(&e) => return Ok(true),
+                Err(e) if retry(&e) => return Ok(Action::Keep),
                 Err(e) => return Err(e),
             }
         };
         let more = self.consume(db, &chunk[..read]);
+        if let Some(id) = db.finish() { return Ok(Action::Move(id)); }
         let writing = !self.flush()? || more;
-        if self.closing && !writing { return Ok(false); }
+        if self.closing && !writing { return Ok(Action::Close); }
         if self.writing != writing {
             poll.set_writing(self.stream.as_raw_fd() as u32, writing)?;
             self.writing = writing;
         }
-        Ok(true)
+        Ok(Action::Keep)
     }
 }
 
@@ -439,6 +450,12 @@ fn main() -> io::Result<()> {
         Ok(value) => epoll::Budget::Fixed(value.parse::<u16>().expect("invalid poll budget") as usize),
         Err(_) => epoll::Budget::Fixed(4),
     };
+    if let Ok(value) = std::env::var("RATTLEKV_OWNERS") {
+        assert!(std::env::var("RATTLEKV_WORKERS").is_err(), "choose either owners or workers");
+        let count = value.parse::<usize>().expect("invalid owner count");
+        assert!(count > 0 && count <= 64, "expected 1..64 owners");
+        return owners::serve(listener, poll_budget, count);
+    }
     if let Ok(value) = std::env::var("RATTLEKV_WORKERS") {
         let count = value.parse::<usize>().expect("invalid worker count");
         assert!(count > 0 && count <= 64, "expected 1..64 workers");
@@ -451,9 +468,13 @@ fn serve_epoll(listener: TcpListener, poll_budget: epoll::Budget) -> io::Result<
     worker_loop(listener, poll_budget, Store::new())
 }
 
-fn worker_loop<D: Database>(listener: TcpListener, poll_budget: epoll::Budget, mut db: D) -> io::Result<()> {
+fn worker_loop<D: Database>(listener: TcpListener, poll_budget: epoll::Budget, db: D) -> io::Result<()> {
+    event_loop(listener, epoll::Poll::new(poll_budget)?, db, None)
+}
+
+fn event_loop<D: Database>(listener: TcpListener, mut poll: epoll::Poll, mut db: D,
+                            transport: Option<owners::Transport>) -> io::Result<()> {
     listener.set_nonblocking(true)?;
-    let mut poll = epoll::Poll::new(poll_budget)?;
     let listen_fd = listener.as_raw_fd() as u32;
     poll.add(listen_fd)?;
     println!("RattleKV listening on {}", listener.local_addr()?);
@@ -479,10 +500,24 @@ fn worker_loop<D: Database>(listener: TcpListener, poll_budget: epoll::Budget, m
                     Err(e) if retry(&e) || e.kind() == io::ErrorKind::ConnectionAborted => {}
                     Err(e) => return Err(e),
                 }
-            } else if let Some(Some(client)) = clients.get_mut(fd as usize) {
-                if !client.ready(&mut db, &mut chunk, &poll).unwrap_or(false) {
-                    // Dropping the sole descriptor also removes it from epoll.
-                    clients[fd as usize] = None;
+            } else {
+                let index = fd as usize;
+                if index >= clients.len() || clients[index].is_none() {
+                    if let Some(link) = &transport {
+                        while clients.len() <= index { clients.push(None); }
+                        clients[index] = link.receive(fd);
+                    }
+                }
+                if let Some(Some(client)) = clients.get_mut(index) {
+                    match client.ready(&mut db, &mut chunk, &poll).unwrap_or(Action::Close) {
+                        Action::Keep => {}
+                        Action::Close => clients[index] = None,
+                        Action::Move(dest) => {
+                            poll.remove(fd)?;
+                            let client = clients[index].take().unwrap();
+                            transport.as_ref().unwrap().send(dest, fd, client)?;
+                        }
+                    }
                 }
             }
         }

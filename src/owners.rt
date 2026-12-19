@@ -1,0 +1,121 @@
+// Each loop owns one partition. Route a whole connection to its next
+// single-owner command, keeping pipelined commands and responses in order.
+use crate::{Client, Database, Store, epoll, event_loop, execute, shards};
+use std::collections::HashMap;
+use std::io;
+use std::net::TcpListener;
+use std::os::fd::OwnedFd;
+use std::sync::{Arc, Mutex, RwLock, RwLockWriteGuard};
+use std::thread;
+
+struct Inbox {
+    poll: Arc<OwnedFd>,
+    pending: Mutex<HashMap<u32, Client>>,
+}
+
+pub struct Transport {
+    id: usize,
+    inboxes: Arc<Vec<Inbox>>,
+}
+
+impl Transport {
+    pub fn send(&self, dest: usize, fd: u32, mut client: Client) -> io::Result<()> {
+        // The sender removed the fd from its epoll instance. Publish the
+        // socket before adding it to the destination, which may wake at once.
+        let target = &self.inboxes[dest];
+        client.writing = true;
+        let old = target.pending.lock().unwrap().insert(fd, client);
+        assert!(old.is_none());
+        epoll::Poll::resume(&target.poll, fd)
+    }
+
+    pub fn receive(&self, fd: u32) -> Option<Client> {
+        self.inboxes[self.id].pending.lock().unwrap().remove(&fd)
+    }
+}
+
+struct Owner<'a> {
+    id: usize,
+    stores: &'a [RwLock<Store>],
+    local: Option<RwLockWriteGuard<'a, Store>>,
+    dest: Option<usize>,
+    armed: bool,
+}
+
+impl Database for Owner<'_> {
+    fn command(&mut self, args: &[&[u8]], out: &mut Vec<u8>) {
+        let cmd = args[0];
+        let mask = if cmd.eq_ignore_ascii_case(b"PING") || cmd.eq_ignore_ascii_case(b"ECHO")
+            || cmd.eq_ignore_ascii_case(b"CONFIG") { 0 }
+            else { shards::route(args, self.stores.len()) };
+        if mask != 0 && !mask.is_power_of_two() {
+            // Never enter ordered locking while holding an out-of-order guard.
+            self.release();
+            if !shards::read(self.stores, mask, args, out) {
+                shards::write_many(self.stores, mask, args, out);
+            }
+            return;
+        }
+        if mask != 0 {
+            let dest = mask.trailing_zeros() as usize;
+            if dest != self.id {
+                self.dest = Some(dest);
+                return;
+            }
+        }
+        if self.local.is_none() {
+            self.local = Some(self.stores[self.id].write().unwrap());
+        }
+        execute(self.local.as_mut().unwrap(), args, out);
+    }
+
+    fn moving(&self) -> bool { self.dest.is_some() }
+
+    fn finish(&mut self) -> Option<usize> {
+        self.release();
+        self.dest.take()
+    }
+
+    fn timeout(&mut self) -> u32 {
+        if !self.armed { return u32::MAX; }
+        let delay = self.stores[self.id].write().unwrap().timeout();
+        self.armed = delay != u32::MAX;
+        delay
+    }
+}
+
+impl Owner<'_> {
+    fn release(&mut self) {
+        if let Some(store) = self.local.take() { self.armed = store.has_timers(); }
+    }
+}
+
+fn run(socket: TcpListener, poll: epoll::Poll, link: Transport, stores: &[RwLock<Store>]) -> io::Result<()> {
+    let owner = Owner { id: link.id, stores, local: None, dest: None, armed: false };
+    event_loop(socket, poll, owner, Some(link))
+}
+
+pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize) -> io::Result<()> {
+    listener.set_nonblocking(true)?;
+    let mut stores = Vec::new();
+    let mut polls = Vec::new();
+    let mut inboxes = Vec::new();
+    for _ in 0..count {
+        let poll = epoll::Poll::new(budget)?;
+        inboxes.push(Inbox { poll: poll.registration(), pending: Mutex::new(HashMap::new()) });
+        polls.push(poll);
+        stores.push(RwLock::new(Store::new()));
+    }
+    let stores = Arc::new(stores);
+    let inboxes = Arc::new(inboxes);
+    while polls.len() > 1 {
+        let socket = listener.try_clone()?;
+        let poll = polls.pop().unwrap();
+        let link = Transport { id: polls.len(), inboxes: inboxes.clone() };
+        let shared = stores.clone();
+        thread::spawn(move || {
+            run(socket, poll, link, &shared).expect("owner loop failed");
+        });
+    }
+    run(listener, polls.pop().unwrap(), Transport { id: 0, inboxes }, &stores)
+}

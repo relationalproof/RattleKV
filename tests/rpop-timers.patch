@@ -1,23 +1,23 @@
 --- a/src/epoll.rt
 +++ b/src/epoll.rt
-@@ -19,6 +19,7 @@
-     fd: OwnedFd,
+@@ -21,6 +21,7 @@
+     fd: Arc<OwnedFd>,
      poll_budget: Budget,
      window: usize,
 +    pub calls: usize,
      events: [u8; EVENT_SIZE * BATCH],
  }
 
-@@ -40,7 +41,7 @@
+@@ -42,7 +43,7 @@
          // The successful epoll_create1 call gives us sole ownership.
          let owned = unsafe { OwnedFd::from_raw_fd(fd as i32) };
          let window = match poll_budget { Budget::Fixed(0) => 0, _ => 1 };
--        Ok(Poll { fd: owned, poll_budget, window, events: [0; EVENT_SIZE * BATCH] })
-+        Ok(Poll { calls: 0, fd: owned, poll_budget, window, events: [0; EVENT_SIZE * BATCH] })
+-        Ok(Poll { fd: Arc::new(owned), poll_budget, window, events: [0; EVENT_SIZE * BATCH] })
++        Ok(Poll { calls: 0, fd: Arc::new(owned), poll_budget, window, events: [0; EVENT_SIZE * BATCH] })
      }
 
      pub fn add(&self, fd: u32) -> io::Result<()> {
-@@ -61,6 +62,7 @@
+@@ -77,6 +78,7 @@
          let mut remaining = if sleep_ms == 0 { 0 } else { self.window };
          loop {
              let timeout = if remaining == 0 { sleep_ms } else { 0 };
@@ -27,7 +27,7 @@
              if count == 0 && remaining > 0 {
 --- a/src/main.rt
 +++ b/src/main.rt
-@@ -12,6 +12,7 @@
+@@ -14,6 +14,7 @@
  mod strings;
 
  use std::io::{self, Read, Write};
@@ -35,22 +35,23 @@
  use std::net::{TcpListener, TcpStream};
  use std::os::fd::AsRawFd;
 
-@@ -343,7 +344,8 @@
+@@ -412,7 +413,8 @@
 
      // Only read when no response is queued. A slow reader must never stall
      // unrelated sockets or cause the server to buffer unlimited output.
--    fn ready<D: Database>(&mut self, db: &mut D, chunk: &mut [u8], poll: &epoll::Poll) -> io::Result<bool> {
-+    fn ready<D: Database>(&mut self, db: &mut D, chunk: &mut [u8], poll: &epoll::Poll, sample: bool) -> io::Result<bool> {
+-    fn ready<D: Database>(&mut self, db: &mut D, chunk: &mut [u8], poll: &epoll::Poll) -> io::Result<Action> {
++    fn ready<D: Database>(&mut self, db: &mut D, chunk: &mut [u8], poll: &epoll::Poll, sample: bool) -> io::Result<Action> {
 +        let start = if sample { Some(Instant::now()) } else { None };
          let read = if self.writing {
-             if !self.flush()? { return Ok(true); }
-             if self.closing { return Ok(false); }
-@@ -356,8 +358,16 @@
+             if !self.flush()? { return Ok(Action::Keep); }
+             if self.closing { return Ok(Action::Close); }
+@@ -425,9 +427,17 @@
                  Err(e) => return Err(e),
              }
          };
 +        let received = if sample { Some(Instant::now()) } else { None };
          let more = self.consume(db, &chunk[..read]);
+         if let Some(id) = db.finish() { return Ok(Action::Move(id)); }
 +        let consumed = if sample { Some(Instant::now()) } else { None };
          let writing = !self.flush()? || more;
 +        if let (Some(t0), Some(t1), Some(t2)) = (start, received, consumed) {
@@ -59,10 +60,10 @@
 +            println!("io {} {} {} {} {}", read, (t1-t0).as_nanos(), (t2-t1).as_nanos(),
 +                     (t3-t2).as_nanos(), (t4-t3).as_nanos());
 +        }
-         if self.closing && !writing { return Ok(false); }
+         if self.closing && !writing { return Ok(Action::Close); }
          if self.writing != writing {
              poll.set_writing(self.stream.as_raw_fd() as u32, writing)?;
-@@ -389,9 +399,15 @@
+@@ -481,9 +491,15 @@
      // Linux assigns the lowest free descriptor on accept. Keep one slot
      // per descriptor so an epoll notification needs no hash lookup.
      let mut clients: Vec<Option<Client>> = Vec::new();
@@ -78,14 +79,16 @@
          for i in 0..count {
              let fd = poll.socket(i);
              if fd == listen_fd {
-@@ -409,11 +425,18 @@
-                     Err(e) => return Err(e),
+@@ -509,7 +525,7 @@
+                     }
                  }
-             } else if let Some(Some(client)) = clients.get_mut(fd as usize) {
--                if !client.ready(&mut db, &mut chunk, &poll).unwrap_or(false) {
-+                if !client.ready(&mut db, &mut chunk, &poll, sample && i == 0).unwrap_or(false) {
-                     // Dropping the sole descriptor also removes it from epoll.
-                     clients[fd as usize] = None;
+                 if let Some(Some(client)) = clients.get_mut(index) {
+-                    match client.ready(&mut db, &mut chunk, &poll).unwrap_or(Action::Close) {
++                    match client.ready(&mut db, &mut chunk, &poll, sample && i == 0).unwrap_or(Action::Close) {
+                         Action::Keep => {}
+                         Action::Close => clients[index] = None,
+                         Action::Move(dest) => {
+@@ -521,5 +537,12 @@
                  }
              }
          }

@@ -1,6 +1,7 @@
 // Linux x86-64 packs epoll_event as a u32 mask and a u64 user token.
 // Use the low 32 bits of the token for the socket descriptor.
 use std::io;
+use std::sync::Arc;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::linux;
 
@@ -17,7 +18,7 @@ pub enum Budget {
 }
 
 pub struct Poll {
-    fd: OwnedFd,
+    fd: Arc<OwnedFd>,
     poll_budget: Budget,
     window: usize,
     events: [u8; EVENT_SIZE * BATCH],
@@ -41,12 +42,26 @@ impl Poll {
         // The successful epoll_create1 call gives us sole ownership.
         let owned = unsafe { OwnedFd::from_raw_fd(fd as i32) };
         let window = match poll_budget { Budget::Fixed(0) => 0, _ => 1 };
-        Ok(Poll { fd: owned, poll_budget, window, events: [0; EVENT_SIZE * BATCH] })
+        Ok(Poll { fd: Arc::new(owned), poll_budget, window, events: [0; EVENT_SIZE * BATCH] })
     }
 
     pub fn add(&self, fd: u32) -> io::Result<()> {
         let bytes = event(fd, READ);
         check(linux::epoll_ctl_add(self.fd.as_raw_fd() as u32, 1, fd, Some(&bytes)))?;
+        Ok(())
+    }
+
+    pub fn registration(&self) -> Arc<OwnedFd> { self.fd.clone() }
+
+    pub fn remove(&self, fd: u32) -> io::Result<()> {
+        check(linux::epoll_ctl_del(self.fd.as_raw_fd() as u32, 2, fd))?;
+        Ok(())
+    }
+
+    // Resume a buffered command without waiting for more input.
+    pub fn resume(target: &OwnedFd, fd: u32) -> io::Result<()> {
+        let bytes = event(fd, WRITE);
+        check(linux::epoll_ctl_add(target.as_raw_fd() as u32, 1, fd, Some(&bytes)))?;
         Ok(())
     }
 

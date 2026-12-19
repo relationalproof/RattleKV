@@ -36,7 +36,7 @@ def receive(sock, n):
 
 
 @contextlib.contextmanager
-def running_server(name, cpu=None, baseline=None, *, poll_budget=None, workers=None, stdout=subprocess.DEVNULL):
+def running_server(name, cpu=None, baseline=None, *, poll_budget=None, workers=None, owners=None, stdout=subprocess.DEVNULL):
     with socket.socket() as s:
         s.bind((HOST, 0))
         port = s.getsockname()[1]
@@ -65,6 +65,11 @@ def running_server(name, cpu=None, baseline=None, *, poll_budget=None, workers=N
             poll_budget = "auto"
         env = os.environ.copy()
         env.pop("RATTLEKV_WORKERS", None)
+        env.pop("RATTLEKV_OWNERS", None)
+        if owners is not None:
+            if workers is not None or name != "RattleKV" or not 1 <= owners <= 64:
+                raise ValueError((name, workers, owners))
+            env["RATTLEKV_OWNERS"] = str(owners)
         if poll_budget is not None:
             env["RATTLEKV_POLL_BUDGET"] = poll_budget
         if workers is not None:
