@@ -972,6 +972,40 @@ def pair_frames(port):
         assert read_reply(s) == b"-ERR Protocol error\r\n"
 
 
+def two_digit_frames(port):
+    # Exercise all valid widths with embedded CRLF, high bytes and NUL.
+    key = b"opaque\0mset\xff"
+    values = [(b"\r\n\xff$\0" * 20)[:n] for n in range(10, 100)]
+    commands = [(verb, key, v) if verb == b"MSET" else (verb, key)
+                for v in values for verb in (b"MSET", b"GET")]
+    assert list(check_stream(port, commands)) == [reply for v in values for reply in (b"+OK\r\n", bulk(v))]
+
+    # Fail the last value only. No earlier key in the command may change.
+    prefix = b"*5\r\n" + bulk(b"MSET") + bulk(key) + bulk(b"modified") + bulk(b"other-key")
+    for bad in (b"$09\r\n", b"$:0\r\n", b"$1/\r\n", b"$1:\r\n", b"$10\rX", b"$10X\n",
+                b"!10\r\n", b"$10\r\n0123456789X\n", b"$10\r\n0123456789\rX"):
+        with connect(port) as peer:
+            peer.sendall(frame(b"PING") + prefix + bad + b"x" * 110)
+            assert read_reply(peer) == b"+PONG\r\n"
+            assert read_reply(peer) == b"-ERR Protocol error\r\n", bad
+            assert peer.recv(1) == b""
+    assert list(check_stream(port, [(b"GET", key), (b"DEL", key)])) == [bulk(values[-1]), b":1\r\n"]
+
+    # The largest short bulk ends exactly at the frame limit. One byte
+    # further must hit the regular parser's size check.
+    for v in (values[-1], values[0]):
+        size = 1048576 - len(frame(b"MSET", b"", v)) - 6
+        large = b"x" * size
+        exact = frame(b"MSET", large, v)
+        assert len(exact) == 1048576
+        with connect(port) as peer:
+            peer.sendall(exact + frame(b"PING"))
+            assert read_reply(peer) == b"+OK\r\n"
+            assert read_reply(peer) == b"+PONG\r\n"
+            peer.sendall(frame(b"MSET", large + b"x", v))
+            assert read_reply(peer) == b"-ERR Protocol error\r\n"
+
+
 def mixed_frames(port):
     # A reply to the leading PING ensures the server saw the prefix
     # before the rest of the next command arrives.
@@ -1096,6 +1130,8 @@ def main():
         print("PASS all argument counts and short RESP header boundaries")
         pair_frames(port)
         print("PASS two-argument frame delimiters, binary keys, command effects and limits")
+        two_digit_frames(port)
+        print("PASS two-digit bulks, rejected partial writes and exact frame limits")
         mixed_frames(port)
         print("PASS mixed command widths fragmented at every byte boundary")
         for bad in [b"*01\r\n", b"*1\r\n$04\r\nPING\r\n", b"*4\r\n$\r\n",
