@@ -169,6 +169,8 @@ Stored strings also have a 1 MiB limit, including after APPEND or SETRANGE.
 Collections can grow across many requests. Large ranges, counted pops,
 HGETALL and set operations can buffer a full reply and delay other clients.
 Invalid frames close the connection. Error text can differ from Redis.
+Command names must match in full, ignoring ASCII case. RattleKV rejects
+a trailing NUL byte even when Redis 7.2.4 accepts the command.
 
 Only `CONFIG GET save` and `CONFIG GET appendonly` are implemented for
 `redis-benchmark`. Blocking list commands, inline commands, RESP3, other

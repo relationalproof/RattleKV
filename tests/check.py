@@ -713,7 +713,10 @@ def move_race(port):
     assert list(check_stream(port, checks)) == replies + [b":0\r\n"]
 
 
-def command_names(port):
+# Redis 7.2.4 can accept a valid command followed by a NUL byte. Keep
+# strict length and state preservation checks for these frames on every
+# RattleKV transport. Compare the other spellings against both servers.
+def command_names(port, *, strict_length=True):
     # Only ASCII case can vary. Probe every possible byte at each position
     # and lengths on both sides of three without matching error text.
     key = b"command:sentinel"
@@ -725,7 +728,9 @@ def command_names(port):
                 cmd = verb[:i] + bytes([byte]) + verb[i + 1:]
                 if cmd.upper() not in (b"GET", b"SET"):
                     requests.append((cmd, *args))
-        for cmd in (b"", verb[:1], verb[:2], verb + b"\0", b" " + verb, verb + b" "):
+        if strict_length:
+            requests.append((verb + b"\0", *args))
+        for cmd in (b"", verb[:1], verb[:2], b" " + verb, verb + b" "):
             requests.append((cmd, *args))
     requests.append((b"GET", key))
     replies = list(check_stream(port, requests))
@@ -735,7 +740,7 @@ def command_names(port):
         assert reply.startswith(b"-ERR unknown command"), (request, reply)
 
 
-def pop_names(port):
+def pop_names(port, *, strict_length=True):
     key = b"pop:sentinel"
     invalid = set()
     for verb in (b"LPOP", b"RPOP"):
@@ -749,7 +754,9 @@ def pop_names(port):
                 cmd = verb[:i] + bytes([byte]) + verb[i + 1:]
                 if cmd.upper() not in (b"LPOP", b"RPOP"):
                     invalid.add(cmd)
-        invalid.update([verb[:-1], verb + b"\0", b" " + verb, verb + b" "])
+        if strict_length:
+            invalid.add(verb + b"\0")
+        invalid.update([verb[:-1], b" " + verb, verb + b" "])
     requests = [(b"RPUSH", key, b"head", b"tail")]
     requests.extend((cmd, key) for cmd in sorted(invalid))
     requests.append((b"LRANGE", key, b"0", b"-1"))
@@ -854,8 +861,8 @@ def main():
         print("PASS split writes, large pipelines, concurrent clients and reconnects")
         for name, target in (("Redis", ref), (args.server, port)):
             try:
-                command_names(target)
-                pop_names(target)
+                command_names(target, strict_length=name != "Redis")
+                pop_names(target, strict_length=name != "Redis")
             except AssertionError as error:
                 raise AssertionError(f"{name} command name check failed: {error}") from error
         print("PASS all LPOP/RPOP casings and single-byte lookalikes preserve list semantics")

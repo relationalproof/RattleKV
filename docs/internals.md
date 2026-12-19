@@ -350,6 +350,12 @@ and SET, invalid command names with single-byte substitutions, and 160
 clients holding partial requests across three waves of reconnects. These
 checks exercise behavior without measuring line or branch coverage.
 
+Redis 7.2.4 accepted GET with a trailing NUL in one run and rejected it
+in others. The extra length checks for NUL-suffixed GET, SET, LPOP and
+RPOP therefore run against every RattleKV transport independently. They
+require an error and an unchanged value. These cases are separate from
+the 44,099 differential replies.
+
 Run `python3 tests/proofs.py` to check the proofs against deliberate
 implementation mistakes. This builds a temporary Bazel package under
 `build/` and checks that each mutation fails the intended obligation.
