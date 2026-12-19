@@ -40,9 +40,11 @@ def running_server(name, cpu=None, baseline=None, *, poll_budget=None, workers=N
     with socket.socket() as s:
         s.bind((HOST, 0))
         port = s.getsockname()[1]
-    if name == "Redis":
+    if name in ("Redis", "RedisIO4"):
         cmd = [REDIS / "redis-server", "--port", str(port), "--bind", HOST,
                "--save", "", "--appendonly", "no"]
+        if name == "RedisIO4":
+            cmd.extend(["--io-threads", "4", "--io-threads-do-reads", "yes"])
     elif name in ("Uring", "JoinedEpoll", "Multishot"):
         cmd = [URING, str(port)]
         if name == "JoinedEpoll":
