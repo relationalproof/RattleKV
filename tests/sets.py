@@ -103,3 +103,24 @@ def algebra_commands():
             yield (b"SMEMBERS", target)
             yield (b"TTL", target)
     yield (b"DEL", a, b, c, dest, bad)
+
+
+def move_commands():
+    a, b, bad = b"from", b"to", b"bad:set"
+    x, y = b"\xff\0", b"\r\n"
+    for n in (0, 1, 2, 4):
+        yield (b"SMOVE", *[a] * n)
+    yield (b"SET", bad, b"string")
+    yield (b"SMOVE", a, bad, x)
+    yield (b"SMOVE", bad, bad, x)
+    yield (b"SADD", a, x, y)
+    yield (b"SADD", b, y)
+    yield (b"EXPIREAT", a, b"4102444800")
+    yield (b"EXPIREAT", b, b"4102444900")
+    for src, dest, member in [(a, bad, x), (a, bad, b"missing"), (a, a, x),
+                              (a, a, b"missing"), (a, b, x), (a, b, y), (b, a, x)]:
+        yield (b"smove", src, dest, member)
+        for key in (a, b):
+            yield (b"SMEMBERS", key)
+            yield (b"EXPIRETIME", key)
+    yield (b"DEL", a, b, bad)

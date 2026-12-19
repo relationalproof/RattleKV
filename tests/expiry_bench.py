@@ -44,7 +44,7 @@ def backlog(port, pid, count, *, check_strings=False, check_sets=False):
             commands.extend([(b"SADD", live, b"x"), (b"SUNION", live, keys[-14]),
                              (b"SINTER", live, keys[-15]), (b"SDIFF", live, keys[-16]),
                              (b"SUNIONSTORE", keys[-17], live, keys[-18]),
-                             (b"SMEMBERS", keys[-17])])
+                             (b"SMEMBERS", keys[-17]), (b"SMOVE", live, keys[-19], b"x")])
         try:
             os.kill(pid, signal.SIGSTOP)
             _, status = os.waitpid(pid, os.WUNTRACED)
@@ -61,7 +61,7 @@ def backlog(port, pid, count, *, check_strings=False, check_sets=False):
             expected += b":1\r\n*2\r\n" + bulk(b"x") + bulk(b"y") + b"$-1\r\n:1\r\n" + bulk(b"x")
         if check_sets:
             one = b"*1\r\n" + bulk(b"x")
-            expected += b":1\r\n" + one + b"*0\r\n" + one + b":1\r\n" + one
+            expected += b":1\r\n" + one + b"*0\r\n" + one + b":1\r\n" + one + b":1\r\n"
         assert receive(s, len(expected)) == expected
         # Recreated values must survive collection of the old timers.
         s.sendall(frame(b"MGET", g, h, i))

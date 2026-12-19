@@ -82,7 +82,9 @@ impl Store {
             || cmd.eq_ignore_ascii_case(b"SDIFF") || cmd.eq_ignore_ascii_case(b"SDIFFSTORE")
             || cmd.eq_ignore_ascii_case(b"SINTER") || cmd.eq_ignore_ascii_case(b"SINTERSTORE");
         let pairs = cmd.eq_ignore_ascii_case(b"MSETNX");
-        let end = if multi || pairs { args.len() } else { args.len().min(2) };
+        let end = if multi || pairs { args.len() }
+            else if cmd.eq_ignore_ascii_case(b"SMOVE") { args.len().min(3) }
+            else { args.len().min(2) };
         let mut i = 1;
         while i < end {
             if let Some(t) = self.deadlines.get(args[i]) {

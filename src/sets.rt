@@ -46,6 +46,21 @@ fn remove(db: &mut Store, key: &[u8], names: &[&[u8]]) -> Result<usize, ()> {
     Ok(count)
 }
 
+fn move_member(db: &mut Store, args: &[&[u8]]) -> Result<bool, ()> {
+    let (source, dest) = (args[1], args[2]);
+    let members = match lookup(db, source)? {
+        Some(m) => m,
+        None => return Ok(false),
+    };
+    if source == dest { return Ok(kv::exists(members, args[3])); }
+    // Reject a bad destination before removing anything, even if this
+    // member is absent. Only a missing source bypasses that type check.
+    lookup(db, dest)?;
+    if remove(db, source, &args[3..])? == 0 { return Ok(false); }
+    add(db, dest, &args[3..])?;
+    Ok(true)
+}
+
 fn emit(members: &Members, out: &mut Vec<u8>) {
     write!(out, "*{}\r\n", members.len()).unwrap();
     for (name, _) in members.iter() { bulk(out, name); }
@@ -127,6 +142,14 @@ fn algebra(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
 pub fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
     let cmd = args[0];
     let n = args.len();
+    if cmd.eq_ignore_ascii_case(b"SMOVE") {
+        if n != 4 { return wrong(out, "smove"); }
+        return match move_member(db, args) {
+            Ok(true) => out.extend_from_slice(b":1\r\n"),
+            Ok(false) => out.extend_from_slice(b":0\r\n"),
+            Err(()) => out.extend_from_slice(WRONG_TYPE),
+        };
+    }
     let add_names = cmd.eq_ignore_ascii_case(b"SADD");
     if add_names || cmd.eq_ignore_ascii_case(b"SREM") {
         if n < 3 { return wrong(out, if add_names { "sadd" } else { "srem" }); }

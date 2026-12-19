@@ -9,7 +9,7 @@ from pathlib import Path
 from threading import Barrier
 from expiry_bench import backlog
 from hashes import hash_commands, hash_pairs, mixed_hashes
-from sets import UNORDERED, algebra_commands, member_set, set_commands
+from sets import UNORDERED, algebra_commands, member_set, move_commands, set_commands
 from support import REDIS, bulk, connect, frame, receive, running_server, server
 
 
@@ -628,6 +628,25 @@ def hash_race(port):
         bulk(winner), b":1\r\n"]
 
 
+def move_race(port):
+    source = b"move:one"
+    targets = [b"move:%d" % i for i in range(12)]
+    assert list(check_stream(port, [(b"SADD", source, b"token")])) == [b":1\r\n"]
+    gate = Barrier(len(targets), timeout=5)
+
+    def move(target):
+        with connect(port) as s:
+            gate.wait()
+            s.sendall(frame(b"SMOVE", source, target, b"token"))
+            return read_reply(s)
+
+    with ThreadPoolExecutor(max_workers=len(targets)) as pool:
+        replies = list(pool.map(move, targets))
+    assert replies.count(b":1\r\n") == 1 and replies.count(b":0\r\n") == len(targets) - 1
+    checks = [(b"SISMEMBER", key, b"token") for key in targets] + [(b"EXISTS", source)]
+    assert list(check_stream(port, checks)) == replies + [b":0\r\n"]
+
+
 def command_names(port):
     # Only ASCII case can vary. Probe every possible byte at each position
     # and lengths on both sides of three without matching error text.
@@ -691,7 +710,7 @@ def main():
     requests = (list(commands()) + list(deadline_commands()) + list(string_options())
                 + list(byte_ranges()) + list(mixed_commands()) + list(mixed_strings())
                 + list(hash_commands()) + list(mixed_hashes()) + list(set_commands())
-                + list(algebra_commands()))
+                + list(algebra_commands()) + list(move_commands()))
     with server("Redis") as ref, running_server("RattleKV") as (port, pid):
         for i, (expected, actual) in enumerate(zip(check_stream(ref, requests),
                                                   check_stream(port, requests), strict=True)):
@@ -725,6 +744,8 @@ def main():
         print("PASS 4,096 distinct INCR results across eight clients")
         multikey_race(port)
         print("PASS one MSETNX winner and no partial writes from 11 losing clients")
+        move_race(port)
+        print("PASS exactly one SMOVE destination across 12 competing clients")
         hash_race(port)
         print("PASS one HSETNX winner across 12 clients")
         conditional_race(port)
