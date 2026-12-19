@@ -84,7 +84,7 @@ impl WriteView for Store {
     fn store_mut(&mut self, _key: &[u8]) -> &mut Store { self }
 }
 
-// Return false on a type error so GETSET and GETDEL leave the key intact.
+// Return false on a type error so GETDEL leaves the key intact.
 fn get(value: Option<&Value>, out: &mut Vec<u8>) -> bool {
     match value {
         Some(Value::Bytes(value)) => bulk(out, value),
