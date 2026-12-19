@@ -7,7 +7,7 @@ from statistics import median
 from owner_bench import (BALANCE_CASES, DISPATCH_CASES, DISPATCH_HOT_CASES, DISPATCH_MODES,
                          DOUBLE_MODES, DOUBLE_PAIR, EXECUTION_CASES, EXECUTION_MODES, EXECUTION_PAIR,
                          EXECUTION_LONG, EXECUTION_SINGLE, LOCK_CASES, LOCK_GET_CASES, LOCK_GET_MODES, LOCK_MODES,
-                         PARSE_MODES, PARSE_PAIR, schedule)
+                         PARSE_MODES, PARSE_PAIR, PLACEMENT_CASES, PLACEMENT_MODES, schedule)
 
 
 def validate(report):
@@ -21,6 +21,8 @@ def validate(report):
         workloads = DISPATCH_CASES
     elif modes in ([list(m) for m in DOUBLE_PAIR], [list(m) for m in PARSE_PAIR]):
         workloads = DISPATCH_HOT_CASES
+    elif modes == [list(m) for m in PLACEMENT_MODES]:
+        workloads = PLACEMENT_CASES
     elif modes == [list(m) for m in EXECUTION_MODES]:
         workloads = EXECUTION_CASES
     elif modes == [list(m) for m in EXECUTION_SINGLE]:
@@ -40,6 +42,8 @@ def validate(report):
     rounds, partial = divmod(len(samples), len(workloads) * len(modes))
     if not rounds or partial:
         raise ValueError("expected complete rounds")
+    if workloads == PLACEMENT_CASES and rounds % len(modes):
+        raise ValueError("expected full placement rotations")
     rows = iter(samples)
     for i in range(rounds):
         for (name, _, cores, _), cases in schedule(modes, i, True, workloads):
@@ -48,6 +52,11 @@ def validate(report):
             actual = tuple(sample[k] for k in ("round", "server", "layout", "pipeline", "requests"))
             if actual != (i + 1, name, case, depth, count):
                 raise ValueError(f"unexpected order or workload {actual}")
+            if workloads == PLACEMENT_CASES and name in ("Double", "Least"):
+                counts = sample.get("loop_clients", [])
+                if (len(counts) != 3 or any(type(n) is not int or n < 0 for n in counts)
+                        or counts != sorted(counts)):
+                    raise ValueError(f"invalid connection snapshot {actual}")
             if (len(sample["generators"]) != 4 or len(sample["thread_ms"]) < cores
                     or sum(sample["thread_ms"]) <= 0 or sample["rps"] != count / sample["seconds"]):
                 raise ValueError(f"inconsistent counters {actual}")
@@ -72,7 +81,16 @@ def main():
     if "Parsed" in names or "OldDouble" in names:
         metrics.append(("Main thread CPU in nanoseconds per command",
                         lambda s: s["thread_ms"][0] * 1e6 / s["requests"], ".1f", False))
-    for mode in ("Dispatch", "OldDouble", "Double", "Parsed"):
+    if "Least" in names:
+        print("\n### Connections per loop when all generators are present\n")
+        print("| Mode | Full snapshots | Median busiest loop | Maximum on one loop |")
+        print("|---|---:|---:|---:|")
+        for name in ("Double", "Least"):
+            snapshots = [s["loop_clients"] for s in rows if s["server"] == name]
+            peak = [max(v) for v in snapshots if sum(v) == 4 * report["clients_per_generator"]]
+            mid = median(peak) if peak else "—"
+            print(f"| {name} | {len(peak)}/{len(snapshots)} | {mid} | {max(peak, default='—')} |")
+    for mode in ("Dispatch", "OldDouble", "Double", "Parsed", "Least"):
         if mode not in names:
             continue
         print(f"\n### Store owner time in {mode}\n")
@@ -92,7 +110,7 @@ def main():
             baselines = ["OldDouble"]
         elif "OldSingle" in names:
             baselines = ["OldSingle"]
-        elif "Parsed" in names:
+        elif "Parsed" in names or "Least" in names:
             baselines = ["Double"]
         elif "Double" in names:
             baselines = ["Dispatch"]

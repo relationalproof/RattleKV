@@ -6,7 +6,9 @@ import os
 import platform
 import statistics
 import subprocess
-from contextlib import nullcontext
+import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 import limit_bench
@@ -52,6 +54,10 @@ DISPATCH_HOT_CASES = [("INCR", 16, 1920000), ("hot", 16, 1920000)]
 DOUBLE_PAIR = [DISPATCH_MODES[-1], ("Double", "RattleKV", 4, {"dispatch": 4, "buffers": 2})]
 DOUBLE_MODES = [*DISPATCH_MODES[:2], *DOUBLE_PAIR]
 
+PLACEMENT_MODES = [*LOCK_MODES[:2], DOUBLE_PAIR[-1],
+                   ("Least", "RattleKV", 4, {"dispatch": 4, "buffers": 2, "accept": "balanced"})]
+PLACEMENT_CASES = [(case, 16, 640000) for case in ("GET", "split", "hot", "SINTERCARD")]
+
 PARSE_PAIR = [DOUBLE_PAIR[-1], ("Parsed", "RattleKV", 4, {"dispatch": 4, "buffers": 2, "parse": "io"})]
 PARSE_MODES = [*DISPATCH_MODES[:2], *PARSE_PAIR]
 
@@ -87,6 +93,31 @@ def check_layouts():
             assert [shard_writes.shard(g[0]) % 4 for g in groups] == [0, 0, 0, 1]
         if layout == "split":
             assert len({shard_writes.shard(group[0]) % 4 for group in groups}) == 4
+
+
+@contextmanager
+def observe_loops(pid, counts):
+    # Locate the three epoll descriptors outside the timed interval. Read
+    # each once during load. A late generator can give a partial snapshot.
+    root = Path(f"/proc/{pid}/fdinfo")
+    loops = []
+    for path in root.iterdir():
+        try:
+            if "tfd:" in path.read_text():
+                loops.append(path)
+        except FileNotFoundError:
+            pass  # A warm-up client just disconnected.
+    if len(loops) != 3:
+        raise ValueError("expected three epoll loops")
+
+    def snapshot():
+        time.sleep(0.05)
+        return sorted(path.read_text().count("tfd:") - 1 for path in loops)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(snapshot)
+        yield
+        counts.extend(pending.result())
 
 
 def run(port, pid, cpus, case, depth, count, *, measurement=None):
@@ -167,6 +198,7 @@ def main():
     comparison.add_argument("--execution-hot-baseline", type=Path, help="alternate two builds on longer hot pipelines")
     comparison.add_argument("--parse-io", action="store_true", help="compare RESP parser placement and both Redis modes")
     comparison.add_argument("--parse-hot", action="store_true", help="alternate parser placement on longer hot pipelines")
+    comparison.add_argument("--placement", action="store_true", help="compare dispatch connection placement")
     comparison.add_argument("--double", action="store_true", help="compare dispatch buffer depths and both Redis modes")
     comparison.add_argument("--double-hot", action="store_true", help="alternate buffer depths on longer hot pipelines")
     comparison.add_argument("--dispatch-hot", action="store_true", help="triple depth-16 INCR and hot MSET run lengths")
@@ -215,6 +247,8 @@ def main():
         modes, workloads = PARSE_MODES, DISPATCH_CASES
     if args.parse_hot:
         modes, workloads = PARSE_PAIR, DISPATCH_HOT_CASES
+    if args.placement:
+        modes, workloads = PLACEMENT_MODES, PLACEMENT_CASES
     if args.double:
         modes, workloads = DOUBLE_MODES, DISPATCH_CASES
     if args.double_hot:
@@ -226,7 +260,7 @@ def main():
     adjacent = any((args.paired, args.hybrid, args.equal_cpus, args.balance, args.balance_control,
                     args.locks, args.locks_get, args.dispatch, args.dispatch_hot, args.double, args.double_hot,
                     args.parse_io, args.parse_hot, args.execution_baseline, args.execution_hot_baseline,
-                    args.execution_single_baseline))
+                    args.execution_single_baseline, args.placement))
     if args.connection_baseline:
         modes.append(("Connection", "Baseline", 4, {"owners": 4, "owner_streak": 4}))
     if args.rounds is None:
@@ -241,6 +275,8 @@ def main():
         parser.error("choose eight distinct available CPUs and at least one round")
     if "RATTLEKV_POLL_BUDGET" in os.environ:
         parser.error("unset RATTLEKV_POLL_BUDGET")
+    if args.placement and args.rounds % len(modes):
+        parser.error("placement requires full rotations")
     check_layouts()
     samples = []
     info = Path("/proc/cpuinfo").read_text().splitlines()
@@ -252,7 +288,7 @@ def main():
                   modes=modes, paired=args.paired, adjacent=adjacent, samples=samples)
     if args.dispatch_hot:
         report["dispatch_hot"] = True
-    if args.equal_cpus or args.execution_baseline or args.execution_single_baseline:
+    if args.placement or args.equal_cpus or args.execution_baseline or args.execution_single_baseline:
         report.update(set_sizes=[10000, 1000], overlap=500, limit=10, tenth_match=21)
     if baseline:
         report["baseline_sha256"] = hashlib.sha256(baseline.read_bytes()).hexdigest()
@@ -263,7 +299,13 @@ def main():
             with running_server(kind, ",".join(map(str, cpus)), baseline, **options) as (port, pid):
                 shard_bench.pin_threads(pid, cpus, kind)
                 for case, depth, count in cases:
-                    row = run(port, pid, args.client_cpus, case, depth, count)
+                    if args.placement and kind == "RattleKV":
+                        counts = []
+                        row = run(port, pid, args.client_cpus, case, depth, count,
+                                  measurement=observe_loops(pid, counts))
+                        row["loop_clients"] = counts
+                    else:
+                        row = run(port, pid, args.client_cpus, case, depth, count)
                     samples.append(dict(round=i + 1, server=name, **row))
                     print(i + 1, name, case, depth, round(row["rps"]), flush=True)
         args.output.write_text(json.dumps(report, indent=2) + "\n")

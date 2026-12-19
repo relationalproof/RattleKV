@@ -10,7 +10,8 @@ from balance_report import validate
 from dispatch_probe import summarize
 from owner_bench import (DISPATCH_CASES, DISPATCH_HOT_CASES, DOUBLE_MODES, DOUBLE_PAIR,
                          EXECUTION_CASES, EXECUTION_LONG, EXECUTION_MODES, EXECUTION_PAIR, EXECUTION_SINGLE,
-                         LOCK_CASES, LOCK_MODES, PARSE_MODES, PARSE_PAIR, resume, run, schedule)
+                         LOCK_CASES, LOCK_MODES, PARSE_MODES, PARSE_PAIR, PLACEMENT_CASES, PLACEMENT_MODES,
+                         observe_loops, resume, run, schedule)
 from parse_instructions import counters
 from recheck import PARSER, REGRESSIONS, requests
 from recheck_report import validate as validate_recheck
@@ -136,22 +137,45 @@ class InstructionCounters(unittest.TestCase):
 
 
 class BufferComparison(unittest.TestCase):
+    def test_listener_excluded_from_snapshot(self):
+        with tempfile.TemporaryDirectory() as root:
+            paths = [Path(root) / str(n) for n in (25, 0, 37, 5)]
+            for path in paths:
+                path.write_text("tfd: 9\n" * int(path.name))
+            counts = []
+            with patch("owner_bench.Path.iterdir", return_value=paths), observe_loops(42, counts):
+                self.assertEqual(counts, [])
+            self.assertEqual(counts, [4, 24, 36])
+
     def test_rotations_and_counts(self):
         for modes, cases in [(DOUBLE_MODES, DISPATCH_CASES), (DOUBLE_PAIR, DISPATCH_HOT_CASES),
                              (PARSE_MODES, DISPATCH_CASES), (PARSE_PAIR, DISPATCH_HOT_CASES),
                              (EXECUTION_MODES, EXECUTION_CASES), (EXECUTION_PAIR, DISPATCH_HOT_CASES),
-                             (EXECUTION_SINGLE, EXECUTION_LONG)]:
+                             (EXECUTION_SINGLE, EXECUTION_LONG), (PLACEMENT_MODES, PLACEMENT_CASES)]:
             rounds = len(modes)
             rows = [dict(round=i + 1, server=mode[0], layout=case, pipeline=depth, requests=count,
                          generators=[{}] * 4, thread_ms=[1] * mode[2], rps=count, seconds=1)
                     for i in range(rounds) for mode, batch in schedule(modes, i, True, cases)
                     for case, depth, count in batch]
+            if modes == PLACEMENT_MODES:
+                for row in rows:
+                    if row["server"] in ("Double", "Least"):
+                        row["loop_clients"] = [0, 1, 63]
             report = dict(adjacent=True, modes=[list(m) for m in modes], samples=rows)
             names, n, workloads = validate(report)
             self.assertEqual((n, workloads), (rounds, cases))
             for case, depth, _ in cases:
                 order = [s["server"] for s in rows if (s["layout"], s["pipeline"]) == (case, depth)]
                 self.assertEqual(order[::rounds], names)
+            if modes == PLACEMENT_MODES:
+                with self.assertRaisesRegex(ValueError, "rotations"):
+                    validate(dict(report, samples=rows[:len(modes) * len(cases)]))
+                row = next(r for r in rows if r["server"] == "Least")
+                for counts in ([], [0, 64], [-1, 23, 42], [0, 63, 1]):
+                    row["loop_clients"] = counts
+                    with self.assertRaisesRegex(ValueError, "snapshot"):
+                        validate(report)
+                row["loop_clients"] = [21, 21, 22]
             rows[-1]["requests"] += 1
             with self.assertRaisesRegex(ValueError, "workload"):
                 validate(report)
