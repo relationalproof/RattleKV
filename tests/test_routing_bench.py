@@ -7,6 +7,8 @@ from unittest.mock import call, patch
 
 from owner_bench import LOCK_CASES, LOCK_MODES, resume, schedule
 from shard_bench import pin_threads
+from shard_writes import counter
+from support import bulk
 
 
 class Startup(unittest.TestCase):
@@ -26,6 +28,19 @@ class Startup(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "expected 2 request threads"):
                 pin_threads(14, [2, 3], "RattleKV")
             pin.assert_not_called()
+
+
+class HotCounter(unittest.TestCase):
+    def test_reject_partial_pipeline(self):
+        with self.assertRaisesRegex(ValueError, "whole pipelines"):
+            counter(0, 0, [4, 5, 6, 7], 16, 127)
+
+    def test_verify_final_value(self):
+        with (patch("shard_writes.connect"), patch("shard_writes.measure_load", return_value={}),
+              patch("shard_writes.receive", side_effect=[b"+OK\r\n", bulk(b"127"), b"+OK\r\n", bulk(b"128")])):
+            with self.assertRaisesRegex(ValueError, "final INCR count"):
+                counter(0, 0, [4, 5, 6, 7], 16, 128)
+            self.assertEqual(counter(0, 0, [4, 5, 6, 7], 16, 128), {"layout": "INCR"})
 
 
 class Checkpoint(unittest.TestCase):

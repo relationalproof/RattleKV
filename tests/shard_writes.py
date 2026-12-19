@@ -1,4 +1,4 @@
-"""Compare four-key MSET with local, disjoint and contended shard groups."""
+"""Measure verified single-counter INCR and four-key MSET writes."""
 import argparse
 import csv
 import hashlib
@@ -60,6 +60,38 @@ def pairs(keys, value):
     return [arg for key in keys for arg in (key, value)]
 
 
+def run_write(port, cpu, depth, count, command, *args):
+    cmd = ["taskset", "-c", str(cpu), REDIS / "redis-benchmark", "--csv",
+           "-p", str(port), "-c", str(CLIENTS), "-n", str(count),
+           "-P", str(depth), command, *args]
+    text = subprocess.check_output(cmd, text=True, timeout=60)
+    row, = csv.DictReader(io.StringIO(text))
+    if row["test"].split()[0] != command:
+        raise ValueError(text)
+    return {k: float(v) for k, v in row.items() if k != "test"}
+
+
+def counter(port, pid, cpus, depth, count):
+    if count % (len(cpus) * depth):
+        raise ValueError("expected whole pipelines per generator")
+    key = b"dispatch:counter"
+    with connect(port) as conn:
+        conn.sendall(frame(b"SET", key, b"0"))
+        if receive(conn, 5) != b"+OK\r\n":
+            raise ValueError("failed to reset INCR")
+
+    def load(cpu):
+        return run_write(port, cpu, depth, count // len(cpus), "INCR", key)
+
+    sample = measure_load(pid, cpus, "INCR", depth, count, load)
+    with connect(port) as conn:
+        conn.sendall(frame(b"GET", key))
+        expected = bulk(str(count).encode())
+        if receive(conn, len(expected)) != expected:
+            raise ValueError("wrong final INCR count")
+    return dict(layout="INCR", **sample)
+
+
 def measure(port, pid, cpus, layout, depth, count):
     keys = groups(layout)
     values = [bytes([65 + i]) * SIZE for i in range(4)]
@@ -73,14 +105,7 @@ def measure(port, pid, cpus, layout, depth, count):
     def load(cpu):
         i = cpus.index(cpu)
         order = keys[i] if i % 2 == 0 else keys[i][::-1]
-        cmd = ["taskset", "-c", str(cpu), REDIS / "redis-benchmark", "--csv",
-               "-p", str(port), "-c", str(CLIENTS), "-n", str(count // len(cpus)),
-               "-P", str(depth), "MSET", *pairs(order, values[i])]
-        text = subprocess.check_output(cmd, text=True, timeout=60)
-        row, = csv.DictReader(io.StringIO(text))
-        if row["test"].split()[0] != "MSET":
-            raise ValueError(text)
-        return {k: float(v) for k, v in row.items() if k != "test"}
+        return run_write(port, cpu, depth, count // len(cpus), "MSET", *pairs(order, values[i]))
 
     sample = measure_load(pid, cpus, "MSET", depth, count, load)
     with connect(port) as conn:
