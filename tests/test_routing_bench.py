@@ -9,6 +9,7 @@ from balance_report import validate
 from dispatch_probe import summarize
 from owner_bench import (DISPATCH_CASES, DISPATCH_HOT_CASES, DOUBLE_MODES, DOUBLE_PAIR,
                          LOCK_CASES, LOCK_MODES, PARSE_MODES, PARSE_PAIR, resume, schedule)
+from parse_instructions import counters
 from shard_bench import pin_threads, thread_ns
 from shard_writes import counter
 from support import bulk
@@ -74,6 +75,20 @@ class DispatchProbe(unittest.TestCase):
         self.assertEqual(row["wait_ns_per_read"], 10)
         with self.assertRaisesRegex(ValueError, "too few"):
             summarize(b"", True)
+
+
+class InstructionCounters(unittest.TestCase):
+    def test_keep_owner_first(self):
+        text = ("rattlekv-7,901,,instructions:u,10,100.00,,\n"
+                "rattlekv-999,1200,,instructions:u,10,99.99,,\n")
+        self.assertEqual(counters(text, ["999", "7"]), [1200, 901])
+
+    def test_require_complete_counters(self):
+        good = "rattlekv-4,901,,instructions:u,10,100.00,,\n"
+        for text in ("", good + good, good.replace("901", "<not counted>"),
+                     good.replace("100.00", "95.00"), good.replace("-4", "-5")):
+            with self.assertRaises(ValueError):
+                counters(text, ["4"])
 
 
 class BufferComparison(unittest.TestCase):

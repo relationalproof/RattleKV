@@ -1,0 +1,92 @@
+"""Count user instructions by thread during the shared-key parser comparison."""
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from statistics import median
+
+from owner_bench import DISPATCH_HOT_CASES, PARSE_PAIR, schedule
+from shard_bench import pin_threads, thread_ns
+from shard_writes import counter, measure
+from support import ROOT, running_server
+
+
+def counters(text, tids):
+    counts = {}
+    for line in text.splitlines():
+        fields = line.split(",")
+        if len(fields) < 6 or fields[3] != "instructions:u":
+            continue
+        tid = fields[0].rsplit("-", 1)[-1]
+        if not fields[1].isdigit() or float(fields[5]) < 99 or tid in counts:
+            raise ValueError(f"unavailable, multiplexed or duplicate counter {line}")
+        counts[tid] = int(fields[1])
+    if counts.keys() != set(tids):
+        raise ValueError(f"expected instructions for {tids}, got {text}")
+    return [counts[tid] for tid in tids]
+
+
+def sample(port, pid, cpus, case, depth, count):
+    def load(requests):
+        if case == "INCR":
+            return counter(port, pid, cpus, depth, requests)
+        return measure(port, pid, cpus, case, depth, requests)
+
+    load(count // 10)
+    tids = list(thread_ns(pid))
+    # perf starts its child once the counters are attached. Keep the child
+    # alive across all four generators, counting only the server threads.
+    with tempfile.TemporaryDirectory() as tmp:
+        log = Path(tmp) / "stat.csv"
+        cmd = ["perf", "stat", "-x,", "--no-big-num", "--per-thread", "-o", log,
+               "-e", "instructions:u", "-t", ",".join(tids), "--", sys.executable,
+               "-c", "import sys; print('ready', flush=True); sys.stdin.read()"]
+        with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as perf:
+            try:
+                if perf.stdout.readline() != b"ready\n":
+                    raise RuntimeError("perf failed to attach")
+                row = load(count)
+            finally:
+                perf.stdin.close()
+            if perf.wait(timeout=10):
+                raise RuntimeError("perf stat failed")
+        counts = counters(log.read_text(), tids)
+    return dict(layout=case, pipeline=depth, requests=count, instructions=counts,
+                thread_ms=row["thread_ms"], host_busy_fraction=row["host_busy_fraction"])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--server-cpus", type=int, nargs=4, required=True)
+    parser.add_argument("--client-cpus", type=int, nargs=4, required=True)
+    parser.add_argument("--rounds", type=int, default=6)
+    parser.add_argument("--output", type=Path, default=Path("build/parse-instructions.json"))
+    args = parser.parse_args()
+    cpus = {*args.server_cpus, *args.client_cpus}
+    if len(cpus) != 8 or not cpus <= os.sched_getaffinity(0) or args.rounds < 1:
+        parser.error("choose eight distinct available CPUs and at least one round")
+    rows = []
+    for i in range(args.rounds):
+        for (name, kind, _, options), cases in schedule(PARSE_PAIR, i, True, DISPATCH_HOT_CASES):
+            with running_server(kind, ",".join(map(str, args.server_cpus)), **options) as (port, pid):
+                pin_threads(pid, args.server_cpus, kind)
+                row = sample(port, pid, args.client_cpus, *cases[0])
+                rows.append(dict(round=i + 1, server=name, **row))
+                print(i + 1, name, row["layout"], row["instructions"], flush=True)
+    report = dict(server_cpus=args.server_cpus, client_cpus=args.client_cpus,
+                  rattlekv_sha256=hashlib.sha256((ROOT / "bazel-bin/rattlekv").read_bytes()).hexdigest(),
+                  samples=rows)
+    args.output.write_text(json.dumps(report, indent=2) + "\n")
+    for case, _, count in DISPATCH_HOT_CASES:
+        for name, *_ in PARSE_PAIR:
+            values = [s["instructions"] for s in rows if s["server"] == name and s["layout"] == case]
+            print(case, name, "owner", round(median(x[0] for x in values) / count, 1),
+                  "total", round(median(sum(x) for x in values) / count, 1))
+
+
+if __name__ == "__main__":
+    main()
