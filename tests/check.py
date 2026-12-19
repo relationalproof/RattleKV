@@ -117,6 +117,23 @@ def commands():
         yield (b"GET", key)
 
 
+def byte_ranges():
+    key = b"range"
+    yield (b"STRLEN",)
+    yield (b"STRLEN", key, b"x")
+    positions = [b"-9223372036854775808", b"-99", b"-5", b"-3", b"-1", b"0", b"1",
+                 b"4", b"5", b"99", b"9223372036854775807", b"01", b"-0", b"bad"]
+    for value in (None, b"", b"a\x00\xff\r\n", b"12345"):
+        if value is not None:
+            yield (b"SET", key, value)
+        yield (b"strlen", key)
+        for command in (b"GETRANGE", b"substr"):
+            yield (command, key)
+            for first in positions:
+                for last in positions:
+                    yield (command, key, first, last)
+
+
 def string_options():
     key = b"swap\x00"
     for cmd, duration in [(b"setex", b"120"), (b"PSETEX", b"120000")]:
@@ -535,7 +552,7 @@ def mixed_frames(port):
 
 def main():
     requests = (list(commands()) + list(deadline_commands()) + list(string_options())
-                + list(mixed_commands()))
+                + list(byte_ranges()) + list(mixed_commands()))
     with server("Redis") as ref, running_server("RattleKV") as (port, pid):
         for i, (expected, actual) in enumerate(zip(check_stream(ref, requests),
                                                   check_stream(port, requests), strict=True)):

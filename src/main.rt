@@ -60,6 +60,15 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         if n > 3 { return strings::extended(db, args, now, true, out); }
         db.put(args[1], args[2]);
         out.extend_from_slice(b"+OK\r\n");
+    } else if cmd.eq_ignore_ascii_case(b"STRLEN") {
+        if n != 2 { return wrong(out, "strlen"); }
+        let len = kv::get(&db.rows, args[1]).map_or(0, |data| data.len());
+        write!(out, ":{}\r\n", len).unwrap();
+    } else if cmd.eq_ignore_ascii_case(b"GETRANGE") || cmd.eq_ignore_ascii_case(b"SUBSTR") {
+        if n != 4 {
+            return wrong(out, if cmd.eq_ignore_ascii_case(b"SUBSTR") { "substr" } else { "getrange" });
+        }
+        strings::range(db, args, out);
     } else if cmd.eq_ignore_ascii_case(b"GETSET") {
         if n != 3 { return wrong(out, "getset"); }
         get(db, args[1], out);

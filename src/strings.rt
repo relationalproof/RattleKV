@@ -113,3 +113,24 @@ pub fn setex(db: &mut Store, args: &[&[u8]], now: i64, millis: bool, out: &mut V
         out.extend_from_slice(b"+OK\r\n");
     }
 }
+
+fn index(value: i64, len: usize) -> usize {
+    if value < 0 { (len as i64 + value).max(0) as usize } else { value as usize }
+}
+
+pub fn range(db: &Store, args: &[&[u8]], out: &mut Vec<u8>) {
+    let (start, end) = match (integer::parse(args[2]), integer::parse(args[3])) {
+        (Some(a), Some(b)) => (a, b),
+        _ => return out.extend_from_slice(integer::INVALID),
+    };
+    // Redis rejects a reversed negative range before clamping both ends.
+    if start < 0 && start > end { return crate::bulk(out, b""); }
+    if let Some(data) = kv::get(&db.rows, args[1]) {
+        let first = index(start, data.len());
+        let last = index(end, data.len());
+        if first < data.len() && first <= last {
+            return crate::bulk(out, &data[first..last.min(data.len() - 1) + 1]);
+        }
+    }
+    crate::bulk(out, b"");
+}
