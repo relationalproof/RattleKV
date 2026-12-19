@@ -91,6 +91,14 @@ def paired_wait(samples):
     return len(shared) - ties, lower_wait, faster, lower_p99
 
 
+def paired_rate(samples, baseline, trial):
+    # validate() has already checked round order for each workload.
+    original, candidate = ([s["rps"] for s in samples if s["server"] == mode]
+                           for mode in (baseline, trial))
+    ratios = [b / a for a, b in zip(original, candidate, strict=True)]
+    return median(ratios), sum(r > 1 for r in ratios)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
@@ -137,6 +145,17 @@ def main():
             elapsed = [median(s[field][0] / (1000 * s["seconds"]) for s in samples)
                        for field in ("thread_ms", "runnable_wait_ms")]
             print(f"| {label} | {depth} | {elapsed[0]:.1%} | {elapsed[1]:.1%} |")
+    if "Adaptive" in names:
+        print("\n### Adaptive throughput by matched round\n")
+        print("| Workload | Depth | " + " | ".join(f"vs {base} | Wins" for base in names[:-1]) + " |")
+        print("|---|---:|" + "---:|---:|" * (len(names) - 1))
+        for case, depth, _ in workloads:
+            samples = [s for s in rows if s["layout"] == case and s["pipeline"] == depth]
+            fields = [f"MSET {case}" if case.islower() else case, str(depth)]
+            for base in names[:-1]:
+                ratio, wins = paired_rate(samples, base, "Adaptive")
+                fields.extend([f"{ratio:.3f}×", f"{wins}/{rounds}"])
+            print("| " + " | ".join(fields) + " |")
     for title, measure, fmt, higher in metrics:
         print(f"\n### {title}\n")
         baselines = ["Hybrid", "Balanced"] if "Locks" in names and "Balanced" in names else ["Hybrid"]

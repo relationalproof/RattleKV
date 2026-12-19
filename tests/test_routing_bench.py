@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import call, patch
 
-from balance_report import paired_wait, validate
+from balance_report import paired_rate, paired_wait, validate
 from dispatch_probe import summarize
 from owner_bench import (DISPATCH_CASES, DISPATCH_HOT_CASES, DOUBLE_MODES, DOUBLE_PAIR,
                          EXECUTION_CASES, EXECUTION_LONG, EXECUTION_MODES, EXECUTION_PAIR, EXECUTION_SINGLE,
@@ -156,6 +156,14 @@ class BufferComparison(unittest.TestCase):
             with patch("owner_bench.Path.iterdir", return_value=paths), observe_loops(42, counts):
                 self.assertEqual(counts, [])
             self.assertEqual(counts, [4, 24, 36])
+
+    def test_paired_rates_follow_rounds_and_exclude_ties(self):
+        rows = [dict(server=mode, rps=rate) for mode, rate in (
+            ("Double", 10), ("Adaptive", 20), ("Adaptive", 100), ("Double", 100),
+            ("Double", 90), ("Adaptive", 180))]
+        self.assertEqual(paired_rate(rows, "Double", "Adaptive"), (2, 2))
+        with self.assertRaises(ValueError):
+            paired_rate(rows[:-1], "Double", "Adaptive")
 
     def test_rotations_and_counts(self):
         for modes, cases in [(DOUBLE_MODES, DISPATCH_CASES), (DOUBLE_PAIR, DISPATCH_HOT_CASES),
