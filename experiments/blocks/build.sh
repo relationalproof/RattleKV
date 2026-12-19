@@ -7,8 +7,8 @@ case "$*" in
     --prototype) patches=(list-blocks); name=rattlekv-prototype ;;
     --hybrid) patches=(hybrid-lists); name=rattlekv-hybrid-lists ;;
     --match) patches=(hybrid-lists list-match); name=rattlekv-match ;;
-    --access|--scalar) patches=(hybrid-lists list-match list-access); name=rattlekv-${1#--} ;;
-    *) echo "Usage: $0 [--prototype|--hybrid|--match|--access|--scalar]" >&2; exit 2 ;;
+    --access|--scalar|--joined) patches=(hybrid-lists list-match list-access); name=rattlekv-${1#--} ;;
+    *) echo "Usage: $0 [--prototype|--hybrid|--match|--access|--scalar|--joined]" >&2; exit 2 ;;
 esac
 mkdir -p build
 pkg=$(mktemp -d build/blocks_XXXXXXXX)
@@ -19,6 +19,8 @@ for patch in "${patches[@]}"; do
 done
 if [[ $* == --scalar ]]; then
     git apply --directory "$pkg" experiments/blocks/list-arrays.patch
+elif [[ $* == --joined ]]; then
+    git apply --directory "$pkg" experiments/blocks/list-joined.patch
 fi
 ./build.sh "//$pkg:rattlekv"
 cp "bazel-bin/$pkg/rattlekv" "$pkg/$name"

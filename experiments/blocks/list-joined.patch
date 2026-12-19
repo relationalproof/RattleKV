@@ -1,0 +1,71 @@
+--- a/src/lists.rt
++++ b/src/lists.rt
+@@ -24,6 +24,31 @@
+     integer::count(out, len);
+ }
+
++// An array leaves one CRLF pending. Join it to the following bulk
++// header, then finish the array with a single CRLF, even for count 0.
++fn array_start(out: &mut Vec<u8>, count: usize) {
++    if count < 10 {
++        out.extend_from_slice(&[b'*', b'0' + count as u8]);
++    } else if count < 100 {
++        let n = count as u8;
++        out.extend_from_slice(&[b'*', b'0' + n / 10, b'0' + n % 10]);
++    } else {
++        write!(out, "*{}", count).unwrap();
++    }
++}
++
++fn array_item(out: &mut Vec<u8>, value: &[u8]) {
++    if value.len() < 10 {
++        out.extend_from_slice(&[b'\r', b'\n', b'$', b'0' + value.len() as u8, b'\r', b'\n']);
++    } else if value.len() < 100 {
++        let n = value.len() as u8;
++        out.extend_from_slice(&[b'\r', b'\n', b'$', b'0' + n / 10, b'0' + n % 10, b'\r', b'\n']);
++    } else {
++        write!(out, "\r\n${}\r\n", value.len()).unwrap();
++    }
++    out.extend_from_slice(value);
++}
++
+ fn pop(db: &mut Store, args: &[&[u8]], left: bool, out: &mut Vec<u8>) {
+     if args.len() < 2 || args.len() > 3 {
+         return wrong(out, if left { "lpop" } else { "rpop" });
+@@ -43,8 +68,9 @@
+     };
+     if counted {
+         let count = requested.min(items.len());
+-        write!(out, "*{}\r\n", count).unwrap();
+-        for _ in 0..count { bulk(out, &kv::pop(items, left).unwrap()); }
++        array_start(out, count);
++        for _ in 0..count { array_item(out, &kv::pop(items, left).unwrap()); }
++        out.extend_from_slice(b"\r\n");
+     } else {
+         // Empty lists are removed after the final pop.
+         bulk(out, &kv::pop(items, left).unwrap());
+@@ -78,7 +104,7 @@
+     // the last element before converting the inclusive stop to a count.
+     let last = if stop < 0 { len + stop } else { stop.min(len - 1) };
+     if last < first { return out.extend_from_slice(b"*0\r\n"); }
+-    write!(out, "*{}\r\n", last - first + 1).unwrap();
++    array_start(out, (last - first + 1) as usize);
+     let mut i = first as usize;
+     let end = (last + 1) as usize;
+     while i < end {
+@@ -87,12 +113,13 @@
+         // A logical run can wrap around the deque's physical end.
+         let (a, b) = block.as_slices();
+         let stop = offset + count;
+-        for value in &a[offset.min(a.len())..stop.min(a.len())] { bulk(out, value); }
++        for value in &a[offset.min(a.len())..stop.min(a.len())] { array_item(out, value); }
+         if stop > a.len() {
+-            for value in &b[offset.max(a.len()) - a.len()..stop - a.len()] { bulk(out, value); }
++            for value in &b[offset.max(a.len()) - a.len()..stop - a.len()] { array_item(out, value); }
+         }
+         i += count;
+     }
++    out.extend_from_slice(b"\r\n");
+ }
+
+ pub fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
