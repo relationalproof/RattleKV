@@ -16,6 +16,8 @@ MUTATIONS = [
     ("bounds", "may_set", "if nx { !present }", "if nx { present }"),
     ("bounds", "write_end", "size > 1048576 - offset", "size >= 1048576 - offset"),
     ("bounds", "poll_window", "previous >= 64", "previous > 65"),
+    ("bounds", "poll_credit", "else { remaining - 1 }", "else { remaining }"),
+    ("bounds", "poll_credit", "if next > 32", "if next > 33"),
     ("kv", "put", "Value::Hash(_) => *value = Value::Bytes(data.to_vec())", "Value::Hash(_) => {}"),
     ("kv", "add_member", "if members.contains_key(name) { return false; }",
      "if members.contains_key(name) { return true; }"),

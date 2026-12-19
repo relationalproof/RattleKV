@@ -73,3 +73,18 @@ pub fn poll_window(previous: usize, hit: bool, batch: bool) -> usize
     if previous == 0 { return 1; }
     previous * 2
 }
+
+// Carry unused probes through a burst. A successful nonblocking wait
+// spends one probe. Only ready sockets replenish the window.
+#[total]
+pub fn poll_credit(remaining: usize, ready: usize) -> usize
+    ensures bounded { (1 ≤ result) × (result ≤ 32) }
+    ensures idle { ready ≡ 0 → result ≡ 1 }
+    ensures refill { 1 ≤ ready → result ≡ min 32 (remaining - 1 + ready * 6) }
+{
+    if ready == 0 { return 1; }
+    if remaining >= 32 || ready >= 6 { return 32; }
+    let unused = if remaining == 0 { 0 } else { remaining - 1 };
+    let next = unused + ready * 6;
+    if next > 32 { 32 } else { next }
+}
