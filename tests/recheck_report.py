@@ -8,7 +8,7 @@ import quiet
 from owner_bench import schedule
 from parse_instructions import CACHE_EVENTS, CYCLE_EVENTS, HITS, L1, L2
 from recheck import GET, INTERSECTION, LONG_SPLIT, MSET, OPTIONS, PARSER, REGRESSIONS, ROLLING, SPREAD, requests
-from shard_writes import SPREAD_KEYS
+from shard_writes import SIZE, SPREAD_KEYS
 
 
 def validate(report):
@@ -35,9 +35,10 @@ def validate(report):
         cases = ROLLING if "buffers" in report else INTERSECTION
     else:
         cases = PARSER if any(r["pipeline"] == 1 for r in rows) else REGRESSIONS
-    if "memory" in report:
-        if (cases != SPREAD or report["memory"] != "anonymous_kib"
-                or not 1 <= report.get("value_bytes", 0) <= 64):
+    if "memory" in report or "value_bytes" in report:
+        width = report.get("value_bytes")
+        if (cases != SPREAD or report.get("memory") != "anonymous_kib"
+                or type(width) is not int or not 1 <= width <= SIZE):
             raise ValueError("unexpected memory comparison")
         for row in rows:
             if any(type(row.get(k)) is not int or row[k] <= 0 for k in ("start_kib", "final_kib")):

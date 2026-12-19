@@ -51,7 +51,11 @@ class MsetRecheck(unittest.TestCase):
         mem = dict(data, memory="anonymous_kib", value_bytes=16,
                    samples=[dict(row, start_kib=12, final_kib=2048) for row in rows])
         self.assertEqual(validate(mem), (names, SPREAD, 2, True))
-        for change in (dict(value_bytes=0), dict(value_bytes=65), dict(samples=rows), dict(memory="unknown")):
+        for key in ("memory", "value_bytes"):
+            with self.assertRaises(ValueError):
+                validate({k: v for k, v in mem.items() if k != key})
+        for change in (dict(value_bytes=0), dict(value_bytes=65), dict(value_bytes=True),
+                       dict(value_bytes=1.5), dict(samples=rows), dict(memory="unknown")):
             with self.assertRaises(ValueError):
                 validate(dict(mem, **change))
         for change in (dict(random_keys=16), dict(counters="unknown")):
