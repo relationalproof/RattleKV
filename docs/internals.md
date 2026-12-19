@@ -13,6 +13,27 @@ Partial writes resume on writable events before more input is read. Output
 allocations above 1 MiB are released once drained. Connection count and
 total memory are unbounded.
 
+## One keyspace, two value types
+
+Each top-level key maps to a single [value](../src/kv.rt). A string holds
+a byte vector and a hash holds a boxed field map. Boxing keeps the inner
+map out of the storage for string entries. A field and its value are both
+byte vectors. The same lookup, membership and removal contracts apply at
+both levels.
+
+[Hash writes](../src/hashes.rt) validate the full argument count before
+touching the map. HSET applies its pairs in order within one command.
+Only the first insertion of a previously absent field contributes to the
+reply. Updating a field leaves the key deadline intact. Removing the final
+field removes the key and cancels its deadline. SET and MSET replace a
+hash with a string. GET returns WRONGTYPE for a hash, while MGET returns
+a null bulk string in that position.
+
+HGETALL builds a complete RESP2 array in memory. Each field name precedes
+its value and pair order is unspecified. The server has no aggregate hash
+size limit. A large HGETALL can therefore allocate a large reply and delay
+other clients. Use HMGET to request a bounded set of fields.
+
 ## String growth
 
 APPEND and SETRANGE preserve a live deadline and update the value in place.
@@ -72,12 +93,18 @@ the command. Removing the parity check made the build reject the `valid`
 clause in a mutation test. Tests separately exercise duplicate keys, malformed requests,
 concurrent readers and writers, and large replies.
 
-The server uses the verified [byte map](../src/kv.rt) for its storage operations.
+The [storage layer](../src/kv.rt) has contracts for both maps.
 Against Rattle's standard library map model, get returns the lookup result,
 exists tests membership, put stores the supplied bytes, and remove returns
 the previous value and leaves the key absent. Both mutations preserve lookups
 of every other key. The overwrite proof covers buffer reuse and replacement.
 Replacing the copy with a clear caused the build to reject this contract.
+
+The `put_hash` contract requires installing the supplied map with the hash
+tag while preserving other lookups. The `put_field` contract requires that
+a field stores the new bytes, that every other field remains unchanged,
+and that the return value is true exactly when the field was absent.
+The loop summing the HSET count is tested separately.
 
 The network, command and framing code uses Rattle's Rust dialect. Full parser
 and database semantics are covered only by examples and differential tests.
@@ -87,7 +114,9 @@ The [compatibility suite](../tests/check.py) compares raw RESP2 replies from
 isolated servers, including binary data, signed integer boundaries, invalid
 options, and seeded mixes of reads, writes and expiry changes. It also
 checks slow readers, pipelined replies through depth 512, idle expiration
-and concurrent updates. Twelve clients contend for a single SET NX. Eight
+and concurrent updates. For HGETALL the [comparison](../tests/hashes.py)
+validates the array and bulk lengths, rejects duplicate fields and compares
+sorted pairs. Twelve clients contend for one SET NX or HSETNX. Eight
 clients share a counter and must collectively receive each integer from
 1 through 4,096 exactly once. The suite checks behavior without measuring
 line or branch coverage.
@@ -124,4 +153,12 @@ subset with `--pipelines 1 128 256 512`. After every case the
 harness reads back all 10,000 keys and checks the Redis 7.2.4 benchmark
 payload outside the timed interval. The benchmark also reports server CPU
 time per command and the number of rounds won against Redis.
+
+With `--hash`, the benchmark preloads one hash with 10,000 fields and
+uses custom HSET and HGET commands. The client replaces `__rand_int__` in
+the field name independently on each request. The harness changes all
+values after warmup and checks the final field values and count
+after each case. Use `--compare-auto` to include an adaptive run of the
+same binary.
+
 The [benchmark report](../results/README.md) includes the build and comparison commands.

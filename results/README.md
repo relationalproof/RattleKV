@@ -1,83 +1,113 @@
-# Adaptive polling vs Redis 7.2.4
+# Hash and string performance vs Redis 7.2.4
 
-With a single load generator and no pipelining, adaptive polling beat Redis
-and the default RattleKV mode in all four rounds of SET and GET. The tradeoff
-was server CPU time. Adaptive polling used 34.6% more CPU per command than
-the default mode and 3.7% more than Redis. The default remains four probes
-during bursts. Try `RATTLEKV_POLL_BUDGET=auto` when latency matters more
-than CPU use.
+At depth 16, adaptive RattleKV led Redis in every round of HSET, HGET,
+SET and GET. Throughput gains ranged from 51.0% to 80.2%. At depth 1,
+the lead varied by workload and run. The default remains four probes
+during bursts to limit CPU use.
 
-## One load generator
+## Hash field updates and reads
 
-[Raw samples](auto.json) show median rates of 357,304 SETs/s and 358,423
-GETs/s with adaptive polling at depth 1. These rates were 2.3% and 3.4%
-above Redis and 5.0% and 4.2% above the default. The median p99 for both
-operations fell from 39 µs with the default to 31 µs with adaptive polling.
+[Six rounds of raw samples](hash.json) cover one hash named `bench:hash`
+with 10,000 fields. Each HSET replaces one existing value. Each HGET
+reads one existing field. The two commands run in separate passes.
+This workload excludes new field insertion, small hashes and HGETALL.
+
+| Depth | Server | HSET/s | HGET/s | CPU µs/cmd | HSET p99 (µs) | HGET p99 (µs) |
+|---:|---|---:|---:|---:|---:|---:|
+| 1 | Redis 7.2.4 | 328,457 | 321,189 | 2.019 | 51 | 43 |
+| 1 | Default | 321,938 | 322,451 | 1.625 | 43 | 39 |
+| 1 | Adaptive | 337,133 | 334,188 | 2.062 | 39 | 39 |
+| 16 | Redis 7.2.4 | 2,489,111 | 2,660,627 | 0.325 | 167 | 211 |
+| 16 | Default | 4,348,155 | 4,270,700 | 0.156 | 63 | 51 |
+| 16 | Adaptive | 4,484,305 | 4,464,308 | 0.166 | 55 | 47 |
+
+- At depth 16, adaptive mode led Redis by 80.2% on HSET and 67.8% on
+  HGET, winning six of six rounds for each and using 48.8% less server
+  CPU per command. Default mode led by 74.7% and 60.5%, winning five
+  of six rounds for each.
+- Without pipelining, adaptive mode led Redis by 2.6% on HSET and 4.0%
+  on HGET, winning four and five rounds respectively. That cost 26.9%
+  more CPU per command than default and 2.2% more than Redis.
+- At depth 1, default mode used 19.5% less CPU than Redis. HSET throughput
+  was 2.0% lower and HGET throughput was 0.4% higher. Host CPU utilization
+  across all hash measurements ranged from 15% to 88%, so small differences
+  deserve caution.
+
+## String performance after adding hashes
+
+The [first four rounds](typed-strings.json) compare strings on the new
+storage layer with the preceding string-only build and Redis. Each pass
+uses 10,000 preloaded top-level keys.
 
 | Depth | Build and mode | SET/s | GET/s | CPU µs/cmd | SET p99 (µs) | GET p99 (µs) |
 |---:|---|---:|---:|---:|---:|---:|
-| 1 | Redis 7.2.4 | 349,241 | 346,511 | 1.850 | 43 | 43 |
-| 1 | Previous | 339,561 | 341,588 | 1.431 | 35 | 39 |
-| 1 | Default | 340,136 | 343,938 | 1.425 | 39 | 39 |
-| 1 | Adaptive | 357,304 | 358,423 | 1.919 | 31 | 31 |
-| 16 | Redis 7.2.4 | 2,818,899 | 3,284,081 | 0.281 | 119 | 103 |
-| 16 | Previous | 4,571,434 | 4,571,434 | 0.125 | 39 | 39 |
-| 16 | Default | 4,561,152 | 4,571,434 | 0.125 | 39 | 39 |
-| 16 | Adaptive | 4,750,594 | 4,705,882 | 0.158 | 39 | 39 |
+| 1 | Redis 7.2.4 | 319,114 | 314,630 | 1.981 | 79 | 63 |
+| 1 | Previous | 314,028 | 313,721 | 1.631 | 67 | 47 |
+| 1 | Default | 285,320 | 299,412 | 1.688 | 59 | 51 |
+| 1 | Adaptive | 324,847 | 318,968 | 2.025 | 43 | 47 |
+| 16 | Redis 7.2.4 | 2,492,973 | 2,784,389 | 0.306 | 211 | 219 |
+| 16 | Previous | 3,984,080 | 4,073,765 | 0.135 | 135 | 123 |
+| 16 | Default | 4,104,468 | 4,029,729 | 0.139 | 59 | 51 |
+| 16 | Adaptive | 4,181,376 | 4,203,536 | 0.166 | 83 | 67 |
 
-At depth 16 the two RattleKV modes had the same median p99. Adaptive polling
-raised SET and GET throughput by 4.2% and 2.9% at a 26.0% CPU cost increase.
-For pipelines the Redis benchmark client times the
-[first readable event](https://github.com/redis/redis/blob/7.2.4/src/redis-benchmark.c#L487-L490).
-This can precede the last reply. Host utilization ranged from 6% to 23%.
+At depth 16, both modes led Redis in all four rounds for each command.
+Default throughput exceeded Redis by 64.6% for SET and 44.7% for GET.
+Against the previous build, the changes were +3.0% and −1.1%. Adaptive
+throughput exceeded Redis by 67.7% for SET and 51.0% for GET.
 
-## Two load generators
+At depth 1, default throughput fell 9.1% for SET and 4.6% for GET against
+the previous build. The new default won one of four rounds for each
+command. Host utilization ranged from 15% to 65%.
 
-[Raw samples](auto-split.json) use two independent benchmark processes.
-Each has eight connections and half the total request count. Throughput
-includes both processes' startup and shutdown. Worker percentiles remain
-separate. Compare modes within each table because timing methods differ.
+### Repeat without pipelining
 
-| Depth | Build and mode | SET/s | GET/s | CPU µs/cmd |
-|---:|---|---:|---:|---:|
-| 1 | Redis 7.2.4 | 453,476 | 463,961 | 1.363 |
-| 1 | Previous | 528,191 | 531,978 | 1.038 |
-| 1 | Default | 531,811 | 523,618 | 1.050 |
-| 1 | Adaptive | 532,648 | 521,037 | 1.056 |
+We repeated depth 1 for [four more rounds](typed-recheck.json) with
+the same binaries and CPU placement. Host utilization ranged from 12%
+to 43%.
 
-Both modes beat Redis in every round for both commands. Default mode
-led Redis by 17.3% for SET and 12.9% for GET. Switching to adaptive
-polling changed the default rates by +0.2% and −0.5%, with 0.6% higher
-CPU time per command. This run gives little reason to spend extra time
-polling with two generators. Host utilization ranged from 8% to 22%.
+| Depth | Build and mode | SET/s | GET/s | CPU µs/cmd | SET p99 (µs) | GET p99 (µs) |
+|---:|---|---:|---:|---:|---:|---:|
+| 1 | Redis 7.2.4 | 296,398 | 311,440 | 2.100 | 55 | 67 |
+| 1 | Previous | 271,264 | 317,084 | 1.719 | 59 | 47 |
+| 1 | Default | 310,250 | 294,708 | 1.650 | 47 | 51 |
+| 1 | Adaptive | 294,780 | 300,999 | 2.075 | 51 | 51 |
+
+Default SET throughput now exceeded the previous build by 14.4%, reversing
+the first result. Default GET throughput was again lower, this time by
+7.1%, with two wins in four rounds. Against Redis, default GET trailed by
+4.8% in the first run and 5.4% in the repeat. This is a potential regression
+worth profiling on an isolated host. These runs cannot establish its cause.
 
 ## Method
 
-- **Previous** is the published RattleKV build at `a4c8dfb`.
-- **Default** and **Adaptive** use the same O3 executable built from
-  `f610d3e`. The default budget is four probes during bursts. Adaptive
-  polling doubles the window on a hit up to 128, then resets after sleeping.
-  The [polling guide](../docs/internals.md#polling-and-cpu-usage) gives the
-  precise rules and available overrides.
-- **Redis** is Redis OSS 7.2.4 built with its default optimization and jemalloc.
+- **Default** and **Adaptive** use the same optimized RattleKV server
+  built from `62968e6`. Adaptive mode sets `RATTLEKV_POLL_BUDGET=auto`.
+  See the [polling guide](../docs/internals.md#polling-and-cpu-usage).
+- **Previous** is the default RattleKV build at `46ecee3`. It has no hash
+  support and only appears in string comparisons.
+- **Redis** is Redis OSS 7.2.4 with its default optimization and jemalloc.
+  Persistence is disabled for all comparisons.
 
-All four ran sequentially on CPU 9 of a shared AMD Ryzen AI Max+ 395.
-CPU 14 generated load, with CPU 11 added in the split run. All are on
-different physical cores. Starting position rotated through all four
-candidates. Each table reports medians of four rounds. CPU time combines
-SET and GET and excludes the client. Small margins may vary on another run.
+The servers took turns on CPU 9 of a shared AMD Ryzen
+AI Max+ 395. A single load generator ran on CPU 14 on another physical core.
+The starting candidate rotated each round. The client used 16 persistent
+TCP loopback connections, random keys or fields and 64-byte values. Each
+operation had a separate 20% warmup before the measured passes of 400,000
+requests at depth 1 or 2,000,000 requests at depth 16.
 
-Every candidate used 16 persistent TCP loopback connections, 10,000
-preloaded keys without expiry, 64-byte values and disabled persistence.
-The client selected keys at random and sent 400,000 requests per operation
-at depth 1 and 2,000,000 at depth 16 after a separate 20% warmup. The
-harness checked the entire key space after each case outside the timed
-interval. These measurements cover SET and GET only.
+The [harness](../tests/bench.py) reads back all 10,000 values after each
+case outside the timed interval. For hashes it resets and verifies every
+field after warmup, then checks the final values and HLEN after timing.
+The tables report medians across rounds. CPU time combines both commands
+and excludes the client. The p99 columns show medians of redis-benchmark's
+per-run p99 readings. For pipelines, the client measures time to the first
+readable event, so these values do not measure completion of all replies.
 
 ## Reproduce
 
-See the [build requirements](../README.md). Select three logical CPUs
-on distinct physical cores and run the following from the project root.
+Follow the [build requirements](../README.md) and choose two logical CPUs
+on different physical cores. Run from the project root with Linux taskset
+installed. The harness writes fresh samples under `build/`.
 
 ```sh
 unset RATTLEKV_POLL_BUDGET
@@ -85,15 +115,16 @@ unset RATTLEKV_POLL_BUDGET
 ./build-redis.sh
 python3 tests/check.py
 old=$(mktemp -d)
-git archive a4c8dfb | tar -x -C "$old"
+git archive 46ecee3 | tar -x -C "$old"
 RATTLE_DIR="$(realpath "${RATTLE_DIR:-../../rattle/rattle}")" "$old/build.sh"
 base="$old/bazel-bin/rattlekv"
 python3 tests/bench.py --server-cpu 9 --client-cpu 14 --baseline "$base" \
-  --compare-auto --rounds 4 --pipelines 1 16 --output build/auto.json
+  --compare-auto --rounds 4 --pipelines 1 16 --output build/typed-strings.json
+python3 tests/bench.py --server-cpu 9 --client-cpu 14 --hash \
+  --compare-auto --rounds 6 --pipelines 1 16 --output build/hash.json
 python3 tests/bench.py --server-cpu 9 --client-cpu 14 --baseline "$base" \
-  --compare-auto --rounds 4 --pipelines 1 --split-clients --extra-client-cpu 11 \
-  --output build/auto-split.json
+  --compare-auto --rounds 4 --pipelines 1 --output build/typed-recheck.json
 ```
 
-See the earlier [expiry backlog experiment](polling.md) and
-[deep pipeline measurements](throughput.md) for other workloads.
+Earlier experiments cover [adaptive polling with one and two load generators](auto.md),
+[expiry backlogs](polling.md) and [deep pipelines](throughput.md).

@@ -1,10 +1,10 @@
 # RattleKV
 
 RattleKV is an experimental in-memory key-value server written in
-[Rattle](https://github.com/anthropics/rattle). It speaks a subset of Redis's
-RESP2 protocol and runs on a single Linux event loop. The project combines
-AnTT proofs of storage operations with byte-for-byte comparisons against
-Redis OSS 7.2.4.
+[Rattle](https://github.com/anthropics/rattle). It supports strings and
+hashes over a subset of Redis's RESP2 protocol and runs on a single Linux
+event loop. The project combines AnTT proofs of storage operations with
+differential tests against Redis OSS 7.2.4.
 
 [Run locally](#run-locally) · [Commands](#supported-commands) · [Verification](#what-is-verified) · [Benchmarks](results/README.md)
 
@@ -46,12 +46,29 @@ On an empty server, the second SET returns `pending` and keeps the original
 deadline. MGET then returns `running` and `1`. If you need a client, run
 `./build-redis.sh` and use `build/redis-7.2.4/src/redis-cli`.
 
+### Try a hash
+
+Store related fields under one key. On a fresh key HSET returns `2`.
+HMGET returns `pending`, a null entry and `alice` in the requested order.
+
+```sh
+redis-cli -2 -p 6380 HSET job:42 owner alice state pending
+redis-cli -2 -p 6380 HMGET job:42 state missing owner
+redis-cli -2 -p 6380 HSETNX job:42 owner bob
+redis-cli -2 -p 6380 HGET job:42 owner
+```
+
+The conditional write returns `0` because the field exists. HGET still
+returns `alice`.
+
 ## Supported commands
 
 | Operation | Commands | Behavior |
 | --- | --- | --- |
 | Connection | `PING`, `ECHO` | Optional message for PING |
 | Strings | `GET`, `SET`, `GETEX` | SET supports NX, XX, GET, KEEPTTL and the four expiry options. GETEX can set a deadline or clear it with PERSIST. |
+| Hash writes | `HSET`, `HSETNX`, `HMSET`, `HDEL` | HSET accepts up to 15 pairs and counts new fields. Deleting the last field removes the key. |
+| Hash reads | `HGET`, `HMGET`, `HGETALL`, `HLEN`, `HEXISTS`, `HSTRLEN` | HMGET accepts up to 30 fields. HGETALL returns field/value pairs in unspecified order. |
 | Byte reads | `STRLEN`, `GETRANGE`, `SUBSTR` | Ranges include both endpoints. Negative offsets count from the end. |
 | Byte writes | `APPEND`, `SETRANGE` | Preserve the deadline. SETRANGE fills gaps with zero bytes. |
 | Read and modify | `GETDEL`, `GETSET` | Return the previous value and delete or replace it in one command. |
@@ -65,12 +82,15 @@ deadline. MGET then returns `running` and `1`. If you need a client, run
 
 The four expiry options for SET and GETEX are `EX`, `PX`, `EXAT` and `PXAT`.
 Plain SET and MSET clear old deadlines. Failed conditional writes and
-counter changes preserve them.
+counter changes preserve them. Expiry applies to a whole hash. Field writes
+preserve the deadline. GET on a hash returns WRONGTYPE, while MGET returns
+a null entry for that key.
 
 The [RESP2 parser](src/resp.rt) accepts arrays of bulk strings, including
 binary keys and values, fragmented requests and pipelines. Each encoded
 request is limited to 1 MiB and 32 arguments including the command.
 Stored strings also have a 1 MiB limit, including after APPEND or SETRANGE.
+HGETALL buffers the full reply and can exceed the request size limit.
 Invalid frames close the connection. Error text can differ from Redis.
 
 Only `CONFIG GET save` and `CONFIG GET appendonly` are implemented for
@@ -81,13 +101,15 @@ replication and clustering are outside the current scope.
 
 - [Storage contracts](src/kv.rt) prove lookup, membership, overwrite and
   removal against Rattle's standard library map model. Updating or removing
-  one key preserves the values of all other keys.
+  one key preserves the values of all other keys. Hash contracts cover
+  installing a hash and distinguishing a new field from an overwrite.
 - [Bounds and command contracts](src/bounds.rt) cover decimal length parsing,
   bulk payload endpoints, string growth, MSET pair counts, the NX/XX decision
   and the adaptive polling window.
 - [Differential and integration tests](tests/check.py) exercise the full server.
-  The suite compares 19,143 RESP2 replies with Redis and checks concurrent
-  writes, backpressure, expiration and pipelines up to depth 512.
+  The suite compares 28,538 RESP2 replies with Redis. It checks HGETALL by
+  field/value pair because ordering can differ. Additional tests cover
+  concurrent writes, backpressure, expiration and pipelines up to depth 512.
 
 The proofs cover specific functions. Network handling, complete command
 semantics and Redis compatibility rely on tests. See the
@@ -97,7 +119,7 @@ memory behavior and polling controls.
 ### Run the checks
 
 After building RattleKV, the following commands build the pinned Redis
-reference locally, run both servers on temporary ports and check six
+reference locally, run both servers on temporary ports and check nine
 deliberately broken implementations against their expected proof failures.
 You need Python 3.10+, curl, tar, sha256sum, GNU make and a C toolchain.
 
@@ -109,35 +131,39 @@ python3 tests/proofs.py
 
 ## Performance
 
-RattleKV defaults to four nonblocking epoll probes during bursts. Try
-adaptive polling for latency-sensitive clients on a dedicated core.
+At pipeline depth 16, adaptive polling delivered **80.2% more HSETs/s**
+and **67.8% more HGETs/s** than Redis 7.2.4. It led in all six rounds
+for both commands. The workload randomly overwrote and read 10,000 fields
+in one preloaded hash.
+
+| Pipeline depth | Server | HSET/s | HGET/s | CPU µs/command |
+| ---: | --- | ---: | ---: | ---: |
+| 1 | Redis 7.2.4 | 328,457 | 321,189 | 2.019 |
+| 1 | Default | 321,938 | 322,451 | 1.625 |
+| 1 | Adaptive | 337,133 | 334,188 | 2.062 |
+| 16 | Redis 7.2.4 | 2,489,111 | 2,660,627 | 0.325 |
+| 16 | Default | 4,348,155 | 4,270,700 | 0.156 |
+| 16 | Adaptive | 4,484,305 | 4,464,308 | 0.166 |
+
+The table shows medians on a shared host. Each server used one CPU with
+persistence disabled. One load generator used 16 loopback connections
+and 64-byte values. Without pipelining, adaptive polling led Redis by
+2.6% and 4.0% but used 26.9% more server CPU per command than the default.
+RattleKV defaults to four nonblocking epoll probes during bursts.
+
+The [benchmark report](results/README.md) includes raw samples and separate
+SET/GET results. At depth 1, default GET throughput fell 4.6% and 7.1%
+against the previous build in two runs. The cause is still open.
+
+To try adaptive polling, start the server with the following setting.
 
 ```sh
 RATTLEKV_POLL_BUDGET=auto ./bazel-bin/rattlekv 6380
 ```
 
-With one load generator and no pipelining, adaptive mode reduced the median
-p99 from 39 to 31 µs for both commands at a 34.6% increase in server CPU time
-per command over the default. With two load generators, both modes beat
-Redis in all four rounds and performed similarly to each other.
-
-| Pipeline depth | Server | SET/s | GET/s | CPU µs/command |
-| ---: | --- | ---: | ---: | ---: |
-| 1 | Redis 7.2.4 | 349,241 | 346,511 | 1.850 |
-| 1 | RattleKV default | 340,136 | 343,938 | 1.425 |
-| 1 | RattleKV adaptive | 357,304 | 358,423 | 1.919 |
-| 16 | Redis 7.2.4 | 2,818,899 | 3,284,081 | 0.281 |
-| 16 | RattleKV default | 4,561,152 | 4,571,434 | 0.125 |
-| 16 | RattleKV adaptive | 4,750,594 | 4,705,882 | 0.158 |
-
-The table shows medians from four rounds on a shared host. Each server ran
-on one CPU with persistence disabled. One load generator used 16 loopback
-connections, 10,000 preloaded keys and 64-byte values. The
-[benchmark report](results/README.md) includes raw samples and the
-[expiry backlog experiment](results/polling.md). To compare both polling
-modes locally, install Linux `taskset` and select two logical CPUs on
-separate physical cores.
+To compare both modes locally, install Linux `taskset` and select two
+logical CPUs on separate physical cores. The harness starts its own servers.
 
 ```sh
-python3 tests/bench.py --server-cpu 9 --client-cpu 14 --compare-auto --rounds 4
+python3 tests/bench.py --server-cpu 9 --client-cpu 14 --hash --compare-auto --rounds 6
 ```
