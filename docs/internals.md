@@ -487,6 +487,18 @@ storage for string entries. A hash maps byte vectors to byte vectors.
 A set maps each binary member to the unit value `()`. The same lookup, membership and removal contracts apply at
 both levels.
 
+[String options](../src/strings.rt) reuse a borrowed value for GETEX
+and a mutable reference for GETSET and SET GET on hits. The handler
+copies the previous bytes into the output before replacing them. A
+failed NX or XX condition leaves the deadline intact. SET validates
+the duration before the old type, while GETEX checks the key and type
+before validating the duration. A standalone SET KEEPTTL refreshes the key,
+then writes without clearing its deadline. A longer option list goes
+through the general parser. The contracts cover individual lookup,
+condition and overwrite operations. Protocol tests check
+their composition, including wrong types and competing clients.
+See the [lookup measurements](../results/lookup-reuse.md).
+
 [Hash writes](../src/hashes.rt) validate the full argument count before
 touching the map. HSET applies its pairs in order within one command.
 Only the first insertion of a previously absent field contributes to the

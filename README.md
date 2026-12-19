@@ -262,6 +262,14 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Reusing string lookups](results/lookup-reuse.md) and handling
+standalone SET KEEPTTL directly reduced user instructions by 24.2%
+for GETEX and 31.4% for SET KEEPTTL on resident keys. In six
+single-thread rounds at depth 16, their median paired throughput
+reached 1.94× and 3.33× Redis respectively. Compared with the
+baseline, SET GET lost 7.0% and plain GET lost 2.6%. Median host
+CPU usage reached 94.1%.
+
 A [GET recheck](results/get-recheck.md) found that CPU scheduling
 contributed to earlier losses at depth 1. Sharing the two-digit
 decoder with GET saved about 19 instructions per request in replay.
