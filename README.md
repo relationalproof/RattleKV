@@ -72,6 +72,17 @@ running.
 ./run-base-pages.py --binary build/rattlekv-hybrid-lists 6381
 ```
 
+The optional [Access variant](results/list-access.md) uses the same
+storage with a fixed-length LINDEX matcher and direct short replies.
+It reduced LINDEX user instructions by 13.9% and RPOP by 2.2% in one
+instrumented run. LRANGE throughput fell in both comparisons with
+Hybrid.
+
+```sh
+./experiments/blocks/build.sh --access
+./run-base-pages.py --binary build/rattlekv-access 6382
+```
+
 ### Try multiple workers
 
 To try [sharded epoll](docs/internals.md#experimental-epoll-workers),
