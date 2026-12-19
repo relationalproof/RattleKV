@@ -8,7 +8,7 @@ from unittest.mock import call, patch
 from balance_report import validate
 from dispatch_probe import summarize
 from owner_bench import (DISPATCH_CASES, DISPATCH_HOT_CASES, DOUBLE_MODES, DOUBLE_PAIR,
-                         LOCK_CASES, LOCK_MODES, resume, schedule)
+                         LOCK_CASES, LOCK_MODES, PARSE_MODES, PARSE_PAIR, resume, schedule)
 from shard_bench import pin_threads, thread_ns
 from shard_writes import counter
 from support import bulk
@@ -78,7 +78,8 @@ class DispatchProbe(unittest.TestCase):
 
 class BufferComparison(unittest.TestCase):
     def test_rotations_and_counts(self):
-        for modes, cases in [(DOUBLE_MODES, DISPATCH_CASES), (DOUBLE_PAIR, DISPATCH_HOT_CASES)]:
+        for modes, cases in [(DOUBLE_MODES, DISPATCH_CASES), (DOUBLE_PAIR, DISPATCH_HOT_CASES),
+                             (PARSE_MODES, DISPATCH_CASES), (PARSE_PAIR, DISPATCH_HOT_CASES)]:
             rounds = len(modes)
             rows = [dict(round=i + 1, server=mode[0], layout=case, pipeline=depth, requests=count,
                          generators=[{}] * 4, thread_ms=[1] * mode[2], rps=count, seconds=1)

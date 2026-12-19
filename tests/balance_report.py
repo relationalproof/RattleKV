@@ -5,7 +5,8 @@ from pathlib import Path
 from statistics import median
 
 from owner_bench import (BALANCE_CASES, DISPATCH_CASES, DISPATCH_HOT_CASES, DISPATCH_MODES,
-                         DOUBLE_MODES, DOUBLE_PAIR, LOCK_CASES, LOCK_GET_CASES, LOCK_GET_MODES, LOCK_MODES, schedule)
+                         DOUBLE_MODES, DOUBLE_PAIR, LOCK_CASES, LOCK_GET_CASES, LOCK_GET_MODES, LOCK_MODES,
+                         PARSE_MODES, PARSE_PAIR, schedule)
 
 
 def validate(report):
@@ -15,9 +16,9 @@ def validate(report):
         raise ValueError("expected adjacent samples")
     if modes == [list(m) for m in DISPATCH_MODES]:
         workloads = DISPATCH_HOT_CASES if report.get("dispatch_hot") else DISPATCH_CASES
-    elif modes == [list(m) for m in DOUBLE_MODES]:
+    elif modes in ([list(m) for m in DOUBLE_MODES], [list(m) for m in PARSE_MODES]):
         workloads = DISPATCH_CASES
-    elif modes == [list(m) for m in DOUBLE_PAIR]:
+    elif modes in ([list(m) for m in DOUBLE_PAIR], [list(m) for m in PARSE_PAIR]):
         workloads = DISPATCH_HOT_CASES
     elif modes == [list(m) for m in LOCK_MODES]:
         workloads = LOCK_CASES
@@ -61,7 +62,10 @@ def main():
         ("Server CPU in microseconds per command", lambda s: sum(s["thread_ms"]) * 1000 / s["requests"], ".3f", False),
         ("Worst generator p99 in milliseconds", lambda s: max(g["p99_latency_ms"] for g in s["generators"]), ".3f", False),
     ]
-    for mode in ("Dispatch", "Double"):
+    if "Parsed" in names:
+        metrics.append(("Main thread CPU in nanoseconds per command",
+                        lambda s: s["thread_ms"][0] * 1e6 / s["requests"], ".1f", False))
+    for mode in ("Dispatch", "Double", "Parsed"):
         if mode not in names:
             continue
         print(f"\n### Store owner time in {mode}\n")
@@ -77,7 +81,9 @@ def main():
     for title, measure, fmt, higher in metrics:
         print(f"\n### {title}\n")
         baselines = ["Hybrid", "Balanced"] if "Locks" in names and "Balanced" in names else ["Hybrid"]
-        if "Double" in names:
+        if "Parsed" in names:
+            baselines = ["Double"]
+        elif "Double" in names:
             baselines = ["Dispatch"]
         elif "Dispatch" in names:
             baselines = ["Single", "Locks"]
