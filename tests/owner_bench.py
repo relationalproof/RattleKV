@@ -40,6 +40,9 @@ LOCK_MODES = [
     ("Locks", "RattleKV", 4, {"hybrid": 4, "locks": True}),
 ]
 
+LOCK_GET_CASES = [("GET", 16, 1280000)]
+LOCK_GET_MODES = [m for m in LOCK_MODES if m[0] in ("Hybrid", "Locks")]
+
 CONTROL_CASES = CASES + [("SINTERCARD", depth, 320000) for depth in (1, 16)]
 
 
@@ -128,6 +131,7 @@ def main():
     parser.add_argument("--server-cpus", type=int, nargs=4, required=True)
     parser.add_argument("--client-cpus", type=int, nargs=4, required=True)
     comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument("--locks-get", action="store_true", help="alternate Hybrid and Locks on random GET")
     comparison.add_argument("--locks", action="store_true", help="compare lock-aware routing with both Redis modes")
     comparison.add_argument("--balance-control", action="store_true", help="repeat balance cases with one-CPU controls")
     comparison.add_argument("--balance", action="store_true", help="compare hybrid handoff limits on four CPUs")
@@ -158,7 +162,10 @@ def main():
         workloads = BALANCE_CASES
     if args.locks:
         modes, workloads = LOCK_MODES, LOCK_CASES
-    adjacent = args.paired or args.hybrid or args.equal_cpus or args.balance or args.balance_control or args.locks
+    if args.locks_get:
+        modes, workloads = LOCK_GET_MODES, LOCK_GET_CASES
+    adjacent = any((args.paired, args.hybrid, args.equal_cpus, args.balance, args.balance_control,
+                    args.locks, args.locks_get))
     if args.connection_baseline:
         modes.append(("Connection", "Baseline", 4, {"owners": 4, "owner_streak": 4}))
     if args.rounds is None:

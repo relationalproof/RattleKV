@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 from statistics import median
 
-from owner_bench import BALANCE_CASES, LOCK_CASES, LOCK_MODES, schedule
+from owner_bench import (BALANCE_CASES, LOCK_CASES, LOCK_GET_CASES, LOCK_GET_MODES,
+                         LOCK_MODES, schedule)
 
 
 def validate(report):
@@ -14,6 +15,8 @@ def validate(report):
         raise ValueError("expected adjacent samples")
     if modes == [list(m) for m in LOCK_MODES]:
         workloads = LOCK_CASES
+    elif modes == [list(m) for m in LOCK_GET_MODES]:
+        workloads = LOCK_GET_CASES
     elif (names[:2] in (["RedisIO4", "Shared"], ["Redis", "Hybrid1"])
           and names[2:] == ["Hybrid", "Balanced"]):
         workloads = BALANCE_CASES
@@ -54,7 +57,7 @@ def main():
     ]
     for title, measure, fmt, higher in metrics:
         print(f"\n### {title}\n")
-        baselines = ["Hybrid", "Balanced"] if "Locks" in names else ["Hybrid"]
+        baselines = ["Hybrid", "Balanced"] if "Locks" in names and "Balanced" in names else ["Hybrid"]
         headings = ["Workload", "Depth", *names]
         for base in baselines:
             headings.extend([f"vs {base}", "Wins"])
