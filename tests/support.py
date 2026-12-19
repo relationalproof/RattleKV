@@ -38,7 +38,7 @@ def receive(sock, n):
 @contextlib.contextmanager
 def running_server(name, cpu=None, baseline=None, *, poll_budget=None, workers=None, owners=None,
                    owner_streak=None, hybrid=None, balance=False, locks=False, dispatch=None, buffers=None,
-                   parse=None, accept=None, stdout=subprocess.DEVNULL):
+                   parse=None, accept=None, stdout=subprocess.DEVNULL, base_pages=False):
     with socket.socket() as s:
         s.bind((HOST, 0))
         port = s.getsockname()[1]
@@ -59,6 +59,10 @@ def running_server(name, cpu=None, baseline=None, *, poll_budget=None, workers=N
         cmd = [baseline.resolve(), str(port)]
     else:
         raise ValueError(name)
+    if base_pages:
+        if name not in ("Baseline", "RattleKV"):
+            raise ValueError("base pages require a RattleKV executable")
+        cmd = [ROOT / "run-base-pages.py", "--binary", *cmd]
     if cpu is not None:
         cmd = ["taskset", "-c", str(cpu), *cmd]
     with tempfile.TemporaryDirectory() as cwd:
