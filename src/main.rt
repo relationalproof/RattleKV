@@ -179,8 +179,15 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         get(db.value(args[1]), out);
     } else if matches_three(cmd, b"set") {
         if n < 3 { return wrong(out, "set"); }
-        if n > 3 { return strings::extended(db, args, now, true, out); }
-        db.put(args[1], args[2]);
+        if n == 3 {
+            db.put(args[1], args[2]);
+        } else if n == 4 && args[3].eq_ignore_ascii_case(b"KEEPTTL") {
+            // The only option preserves the existing deadline. The key
+            // has already been refreshed, just as for a plain SET.
+            kv::put(&mut db.rows, args[1], args[2]);
+        } else {
+            return strings::extended(db, args, now, true, out);
+        }
         out.extend_from_slice(b"+OK\r\n");
     } else if matches_four(cmd, b"incr") {
         if n != 2 { return wrong(out, "incr"); }
