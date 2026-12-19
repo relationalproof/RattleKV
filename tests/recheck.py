@@ -16,6 +16,7 @@ from support import REDIS, running_server
 
 # Workload, number of server CPUs, pipeline depth.
 GET = [("GET", 1, depth) for depth in (1, 16)]
+MSET = [(layout, cores, 16) for cores in (1, 4) for layout in ("hot", "split")]
 OPTIONS = [(cmd, 1, 16) for cmd in ("GET", *OPTION_COMMANDS)]
 INTERSECTION = [("SINTERCARD", cores, depth) for depth in (1, 16) for cores in (1, 4)]
 ROLLING = [(case, 4, 16) for case in ("GET", "split", "SINTERCARD")]
@@ -45,6 +46,7 @@ def main():
     metrics.add_argument("--instructions", action="store_true")
     metrics.add_argument("--cycles", action="store_true", help="group cycles, instructions and branch counters")
     workloads = parser.add_mutually_exclusive_group()
+    workloads.add_argument("--mset", action="store_true", help="compare shared and disjoint MSET on one and four CPUs")
     workloads.add_argument("--options", action="store_true", help="compare GETEX, GETSET and SET options with GET")
     workloads.add_argument("--get", action="store_true", help="longer single-thread GET at depths 1 and 16")
     workloads.add_argument("--rolling", action="store_true", help="recheck GET, split MSET and SINTERCARD on rolling dispatch")
@@ -86,6 +88,8 @@ def main():
         cases = GET
     if args.options:
         cases = OPTIONS
+    if args.mset:
+        cases = MSET
     hashes = {name: hashlib.sha256(p.read_bytes()).hexdigest() for name, p in modes if p}
     if len(set(hashes.values())) != len(hashes):
         parser.error("expected distinct builds")
@@ -97,6 +101,8 @@ def main():
         report["placement"] = placement
     if args.options:
         report["workload"] = "options"
+    if args.mset:
+        report["workload"] = "mset"
     if args.get:
         report["workload"] = "long-get"
     if args.rolling:

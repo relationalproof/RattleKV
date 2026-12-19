@@ -65,6 +65,7 @@ def sample(port, pid, cpus, case, depth, count, *, events=("instructions",)):
     counts = {}
     row = run(port, pid, cpus, case, depth, count, measurement=counting(pid, counts, events))
     return dict(layout=case, pipeline=depth, requests=count, **counts,
+                seconds=row["seconds"], runnable_wait_ms=row["runnable_wait_ms"],
                 thread_ms=row["thread_ms"], host_busy_fraction=row["host_busy_fraction"])
 
 

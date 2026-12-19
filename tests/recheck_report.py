@@ -7,7 +7,7 @@ from statistics import mean, median
 import quiet
 from owner_bench import schedule
 from parse_instructions import CYCLE_EVENTS
-from recheck import GET, INTERSECTION, OPTIONS, PARSER, REGRESSIONS, ROLLING, requests
+from recheck import GET, INTERSECTION, MSET, OPTIONS, PARSER, REGRESSIONS, ROLLING, requests
 
 
 def validate(report):
@@ -20,9 +20,10 @@ def validate(report):
     if "buffers" in report and (report["buffers"] != "rolling" or "tenth_match" not in report):
         raise ValueError("unexpected buffer configuration")
     if "workload" in report:
-        if report["workload"] not in ("long-get", "options") or "tenth_match" in report:
+        workloads = {"long-get": GET, "options": OPTIONS, "mset": MSET}
+        if report["workload"] not in workloads or "tenth_match" in report:
             raise ValueError("unexpected workload")
-        cases = GET if report["workload"] == "long-get" else OPTIONS
+        cases = workloads[report["workload"]]
     elif "tenth_match" in report:
         if (report["set_sizes"], report["overlap"], report["limit"], report["tenth_match"]) != (
                 [10000, 1000], 500, 10, 21):
@@ -46,6 +47,9 @@ def validate(report):
             if threads < cores or (name != "Redis" and threads != cores) or sum(row["thread_ms"]) <= 0:
                 raise ValueError(f"unexpected CPU accounting {key}")
             if counted:
+                if cases == MSET and (row["seconds"] <= 0 or len(row["runnable_wait_ms"]) != threads
+                                      or any(t < 0 for t in row["runnable_wait_ms"])):
+                    raise ValueError(f"inconsistent scheduler data {key}")
                 for event in events:
                     counts = row.get(event, [])
                     if len(counts) != threads or any(not isinstance(n, int) or n < 0 for n in counts):
@@ -114,6 +118,9 @@ def main():
                 ("Main thread branches per command", lambda r: r["branches"][0] / r["requests"], ",.1f"),
                 ("Main thread branch misses per command", lambda r: r["branch-misses"][0] / r["requests"], ".2f"),
             ])
+        if cases == MSET:
+            metrics.append(("Main thread runnable wait in ns per command",
+                            lambda r: r["runnable_wait_ms"][0] * 1e6 / r["requests"], ",.1f"))
     else:
         metrics = [
             ("Commands per second", lambda r: r["rps"], ",.0f"),
