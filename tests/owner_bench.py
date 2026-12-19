@@ -14,7 +14,7 @@ from pathlib import Path
 import limit_bench
 import shard_bench
 import shard_writes
-from bench import CLIENTS, KEYS, SIZE, preload, verify_writes
+from bench import CLIENTS, KEYS, OPTION_COMMANDS, REPLACEMENT, SIZE, preload, verify_writes
 from intersection_bench import populate
 from support import REDIS, ROOT, running_server
 
@@ -144,18 +144,20 @@ def run(port, pid, cpus, case, depth, count, *, measurement=None):
             row = shard_bench.measure(port, pid, cpus, case, depth, count)
         limit_bench.check(port, items, hits)
         return dict(layout=case, **row)
-    if case not in ("GET", "SET"):
+    if case not in ("GET", "SET") and case not in OPTION_COMMANDS:
         shard_writes.measure(port, pid, cpus, case, depth, count // 10)
         with measurement:
             return shard_writes.measure(port, pid, cpus, case, depth, count)
     preload(port)
     shard_bench.measure(port, pid, cpus, case, depth, count // 10)
-    if case == "SET":
+    if case == "SET" or case in OPTION_COMMANDS:
         preload(port)
     with measurement:
         row = shard_bench.measure(port, pid, cpus, case, depth, count)
     if case == "SET":
         verify_writes(port)
+    elif case in OPTION_COMMANDS and case not in ("GETEX", "SET NX GET"):
+        preload(port, check_only=True, value=REPLACEMENT.encode())
     else:
         preload(port, check_only=True)
     return dict(layout=case, **row)

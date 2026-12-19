@@ -7,7 +7,7 @@ import platform
 import subprocess
 from pathlib import Path
 
-from bench import CLIENTS, KEYS, SIZE
+from bench import CLIENTS, KEYS, OPTION_COMMANDS, SIZE
 from owner_bench import run, schedule
 from parse_instructions import CYCLE_EVENTS, sample
 from shard_bench import pin_threads
@@ -15,6 +15,7 @@ from support import REDIS, running_server
 
 # Workload, number of server CPUs, pipeline depth.
 GET = [("GET", 1, depth) for depth in (1, 16)]
+OPTIONS = [(cmd, 1, 16) for cmd in ("GET", *OPTION_COMMANDS)]
 INTERSECTION = [("SINTERCARD", cores, depth) for depth in (1, 16) for cores in (1, 4)]
 ROLLING = [(case, 4, 16) for case in ("GET", "split", "SINTERCARD")]
 REGRESSIONS = [("GET", 1, 16), ("split", 4, 16), ("SINTERCARD", 4, 16)]
@@ -41,6 +42,7 @@ def main():
     metrics.add_argument("--instructions", action="store_true")
     metrics.add_argument("--cycles", action="store_true", help="group cycles, instructions and branch counters")
     workloads = parser.add_mutually_exclusive_group()
+    workloads.add_argument("--options", action="store_true", help="compare GETEX, GETSET and SET options with GET")
     workloads.add_argument("--get", action="store_true", help="longer single-thread GET at depths 1 and 16")
     workloads.add_argument("--rolling", action="store_true", help="recheck GET, split MSET and SINTERCARD on rolling dispatch")
     workloads.add_argument("--intersection", action="store_true", help="control tenth hit on one and four CPUs")
@@ -65,6 +67,8 @@ def main():
         cases = ROLLING
     if args.get:
         cases = GET
+    if args.options:
+        cases = OPTIONS
     hashes = {name: hashlib.sha256(p.read_bytes()).hexdigest() for name, p in modes if p}
     if len(set(hashes.values())) != len(hashes):
         parser.error("expected distinct builds")
@@ -72,6 +76,8 @@ def main():
     report = dict(server_cpus=args.server_cpus, client_cpus=args.client_cpus,
                   kernel=platform.release(), sha256=hashes, clients_per_generator=CLIENTS,
                   random_keys=KEYS, value_bytes=SIZE, samples=rows)
+    if args.options:
+        report["workload"] = "options"
     if args.get:
         report["workload"] = "long-get"
     if args.rolling:

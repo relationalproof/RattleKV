@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import call, patch
 
 from balance_report import paired_rate, paired_wait, validate
+from bench import OPTION_COMMANDS, REPLACEMENT, run_client
 from dispatch_probe import summarize
 from owner_bench import (DISPATCH_CASES, DISPATCH_HOT_CASES, DOUBLE_MODES, DOUBLE_PAIR,
                          EXECUTION_CASES, EXECUTION_LONG, EXECUTION_MODES, EXECUTION_PAIR, EXECUTION_SINGLE,
@@ -14,7 +15,7 @@ from owner_bench import (DISPATCH_CASES, DISPATCH_HOT_CASES, DOUBLE_MODES, DOUBL
                          ADAPTIVE_CONTROL, ADAPTIVE_MODES, HANDOFF_CASES, ROLLING_MODES, ROLLING_PAIR,
                          observe_loops, resume, run, schedule)
 from parse_instructions import counters
-from recheck import GET, INTERSECTION, PARSER, REGRESSIONS, ROLLING, requests
+from recheck import GET, INTERSECTION, OPTIONS, PARSER, REGRESSIONS, ROLLING, requests
 from recheck_report import paired_time, validate as validate_recheck
 from shard_bench import pin_threads, thread_ns
 from shard_writes import counter
@@ -50,6 +51,25 @@ class Startup(unittest.TestCase):
 
 
 class Measurement(unittest.TestCase):
+    def test_option_command_and_csv(self):
+        for label, args in OPTION_COMMANDS.items():
+            csv = "test,rps\n" + " ".join(args) + ",1234\n"
+            with self.subTest(case=label), patch("bench.subprocess.check_output", return_value=csv) as run_csv:
+                self.assertEqual(run_client(6380, 16, 640, 1, 4, [label]), {label: {"rps": 1234.0}})
+                self.assertEqual(run_csv.call_args.args[0][-len(args):], list(args))
+                run_csv.return_value = "test,rps\nSET,1234\n"
+                with self.assertRaises(ValueError):
+                    run_client(6380, 16, 640, 1, 4, [label])
+
+    def test_option_reset_and_final_state(self):
+        for label in OPTION_COMMANDS:
+            with (self.subTest(case=label), patch("owner_bench.preload") as preload,
+                  patch("shard_bench.measure", return_value={})):
+                run(6380, 1, [], label, 16, 640)
+                expected = (call(6380, check_only=True) if label in ("GETEX", "SET NX GET")
+                            else call(6380, check_only=True, value=REPLACEMENT.encode()))
+                self.assertEqual(preload.call_args_list, [call(6380), call(6380), expected])
+
     def test_exclude_warmup_and_preload(self):
         events = []
 
@@ -63,7 +83,7 @@ class Measurement(unittest.TestCase):
             events.append(args[-1])
             return {}
 
-        for case in ("GET", "SET", "SINTERCARD", "INCR", "hot", "split"):
+        for case in ("GET", "SET", "SINTERCARD", "INCR", "hot", "split", *OPTION_COMMANDS):
             events.clear()
             with (self.subTest(case=case), patch("owner_bench.populate"),
                   patch("owner_bench.limit_bench.configure", return_value=([], [], 0)),
@@ -248,6 +268,13 @@ class Recheck(unittest.TestCase):
         for change in (dict(round=4), dict(cores=4)):
             with patch.dict(rows[-1], change), self.assertRaisesRegex(ValueError, "matched"):
                 list(paired_time(rows, "a", "b"))
+
+    def test_option_controls(self):
+        report = dict(self.report(OPTIONS), workload="options")
+        self.assertEqual(validate_recheck(report)[1], OPTIONS)
+        report["samples"][2]["layout"] = "GET"
+        with self.assertRaisesRegex(ValueError, "workload"):
+            validate_recheck(report)
 
     def test_long_get_controls(self):
         report = self.report(GET)

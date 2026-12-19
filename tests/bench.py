@@ -17,6 +17,17 @@ HASH_KEY = b"bench:hash"
 KEYS = 10000
 SIZE = 64
 CLIENTS = 16
+# redis-benchmark substitutes the same 12-digit suffix used by preload.
+RANDOM_KEY = "key:__rand_int__"
+REPLACEMENT = "y" * SIZE
+OPTION_COMMANDS = {
+    "GETEX": ("GETEX", RANDOM_KEY),
+    "GETSET": ("GETSET", RANDOM_KEY, REPLACEMENT),
+    "SET GET": ("SET", RANDOM_KEY, REPLACEMENT, "GET"),
+    "SET NX GET": ("SET", RANDOM_KEY, REPLACEMENT, "NX", "GET"),
+    "SET XX GET": ("SET", RANDOM_KEY, REPLACEMENT, "XX", "GET"),
+    "SET KEEPTTL": ("SET", RANDOM_KEY, REPLACEMENT, "KEEPTTL"),
+}
 SET_KEY = b"bench:set"
 MEMBER_PREFIX = b"member:".ljust(SIZE - 12, b"x")
 CASES = [(1, 400000), (16, 2000000)]
@@ -64,9 +75,8 @@ def hash_values(port, *, reset):
             raise ValueError("unexpected hash cardinality")
 
 
-def preload(port, *, check_only=False):
+def preload(port, *, check_only=False, value=b"x" * SIZE):
     # redis-benchmark -r uses a zero-padded 12 digit suffix.
-    value = b"x" * SIZE
     with connect(port) as s:
         for i in range(0, KEYS, 100):
             keys = [b"key:%012d" % j for j in range(i, i + 100)]
@@ -122,7 +132,10 @@ def run_client(port, pipeline, count, cpu, clients, commands, extra_cpu=None, *,
                "-r", str(KEYS), "-P", str(pipeline), "-n", str(count)]
     if extra_cpu is not None:
         command.extend(["--threads", "2"])
-    if commands[0] in ("SADD", "SISMEMBER"):
+    custom = OPTION_COMMANDS.get(commands[0])
+    if custom:
+        command.extend(custom)
+    elif commands[0] in ("SADD", "SISMEMBER"):
         command.extend([commands[0], SET_KEY.decode(), MEMBER_PREFIX.decode() + "__rand_int__"])
     elif commands[0] in ("HSET", "HGET"):
         command.extend([commands[0], HASH_KEY.decode(), "field:__rand_int__"])
@@ -133,7 +146,12 @@ def run_client(port, pipeline, count, cpu, clients, commands, extra_cpu=None, *,
     text = subprocess.check_output([*prefix, *command], text=True, timeout=60)
     rows = list(csv.DictReader(io.StringIO(text)))
     for row in rows:
-        row["test"] = row["test"].split()[0]
+        if custom:
+            if row["test"] != " ".join(custom):
+                raise ValueError(text)
+            row["test"] = commands[0]
+        else:
+            row["test"] = row["test"].split()[0]
     if [row["test"] for row in rows] != commands:
         raise ValueError(text)
     return {r["test"]: {k: float(v) for k, v in r.items() if k != "test"} for r in rows}

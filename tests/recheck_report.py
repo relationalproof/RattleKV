@@ -6,7 +6,7 @@ from statistics import mean, median
 
 from owner_bench import schedule
 from parse_instructions import CYCLE_EVENTS
-from recheck import GET, INTERSECTION, PARSER, REGRESSIONS, ROLLING, requests
+from recheck import GET, INTERSECTION, OPTIONS, PARSER, REGRESSIONS, ROLLING, requests
 
 
 def validate(report):
@@ -19,9 +19,9 @@ def validate(report):
     if "buffers" in report and (report["buffers"] != "rolling" or "tenth_match" not in report):
         raise ValueError("unexpected buffer configuration")
     if "workload" in report:
-        if report["workload"] != "long-get" or "tenth_match" in report:
+        if report["workload"] not in ("long-get", "options") or "tenth_match" in report:
             raise ValueError("unexpected workload")
-        cases = GET
+        cases = GET if report["workload"] == "long-get" else OPTIONS
     elif "tenth_match" in report:
         if (report["set_sizes"], report["overlap"], report["limit"], report["tenth_match"]) != (
                 [10000, 1000], 500, 10, 21):
