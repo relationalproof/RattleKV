@@ -79,6 +79,7 @@ def concurrent_increments(clients, key):
 
     with ThreadPoolExecutor(max_workers=len(clients)) as pool:
         replies = list(pool.map(increment, clients))
+    assert all(group == sorted(group) for group in replies)
     assert sorted(v for group in replies for v in group) == list(range(1, len(clients) * 64 + 1))
 
 

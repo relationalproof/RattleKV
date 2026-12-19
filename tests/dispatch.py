@@ -5,9 +5,20 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from balance import concurrent_increments
-from owners import expiry, pipeline, registrations
+from owners import expiry, pipeline
 from shards import conditional_writes, deadlines, distinct_loops, moves, request, snapshots
 from support import ROOT, bulk, running_server
+
+
+def registrations(pid):
+    # Counts alone would miss a swap between two loops.
+    loops = {}
+    for path in Path(f"/proc/{pid}/fdinfo").iterdir():
+        sockets = {int(line.split()[1]) for line in path.read_text().splitlines() if line.startswith("tfd:")}
+        if sockets:
+            loops[path.name] = sockets
+    assert len(loops) == 3
+    return loops
 
 
 def invalid_modes():
