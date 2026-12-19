@@ -41,13 +41,21 @@ pub fn array(input: &[u8]) -> Result<(usize, usize), Failure> {
     Ok((count, pos))
 }
 
+// All positions are relative to the current frame, even in a pipeline.
+// Both dispatch modes validate a bulk string before using its bounds.
+#[inline]
+pub fn item(input: &[u8], mut pos: usize) -> Result<(usize, usize), Failure> {
+    let size = header(input, &mut pos, b'$')?;
+    if pos + size + 2 > LIMIT { return Err(Failure::Invalid); }
+    let end = bounds::bulk_end(pos, size, input.len()).ok_or(Failure::Incomplete)?;
+    if input[end] != b'\r' || input[end + 1] != b'\n' { return Err(Failure::Invalid); }
+    Ok((pos, end))
+}
+
 pub fn items<'a>(input: &'a [u8], mut pos: usize, args: &mut [&'a [u8]]) -> Result<usize, Failure> {
     for i in 0..args.len() {
-        let size = header(input, &mut pos, b'$')?;
-        if pos + size + 2 > LIMIT { return Err(Failure::Invalid); }
-        let end = bounds::bulk_end(pos, size, input.len()).ok_or(Failure::Incomplete)?;
-        if input[end] != b'\r' || input[end + 1] != b'\n' { return Err(Failure::Invalid); }
-        args[i] = &input[pos..end];
+        let (start, end) = item(input, pos)?;
+        args[i] = &input[start..end];
         pos = end + 2;
     }
     Ok(pos)
