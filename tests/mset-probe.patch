@@ -1,6 +1,6 @@
 --- a/src/main.rt
 +++ b/src/main.rt
-@@ -493,7 +493,87 @@
+@@ -503,7 +503,114 @@
      e.kind() == io::ErrorKind::WouldBlock || e.kind() == io::ErrorKind::Interrupted
  }
 
@@ -32,34 +32,57 @@
 +    }
 +}
 +
-+fn mset_probe(stage: usize, iterations: usize) {
++// Block outside the measured interval so perf can attach after seeding
++// and detach before verification and teardown.
++fn probe_barrier() {
++    io::stdout().write_all(b"ready\n").unwrap();
++    io::stdout().flush().unwrap();
++    let mut signal = [0u8; 1];
++    io::stdin().read_exact(&mut signal).unwrap();
++    assert!(signal[0] == b'+');
++}
++
++fn mset_probe(stage: usize, iterations: usize, working_set: usize) {
 +    use std::hint::black_box;
 +    assert!(stage <= 3 && iterations >= 64 && iterations % 64 == 0);
 +    let mut probe = MsetProbe { db: Store::new(), stage };
 +    let mut keys = Vec::new();
 +    let mut inputs = Vec::new();
-+    for group in 0..4 {
-+        for slot in 0..4 {
-+            let mut key = [b'0'; 16];
-+            key[..5].copy_from_slice(b"mset:");
-+            key[14] = b'0' + group as u8;
-+            key[15] = b'0' + slot as u8;
-+            probe.db.put(&key, &[0u8; 64]);
-+            keys.push(key);
-+        }
++    // Without a working set, preserve the four original repeated pipelines.
++    let streaming = working_set != 0;
++    let count = if streaming { working_set } else { 16 };
++    if streaming {
++        assert!(count >= 64 && count.is_power_of_two() && iterations % (count / 4) == 0);
++    }
++    for i in 0..count {
++        let key = if streaming { format!("mset:{:011}", i) }
++            else { format!("mset:{:010}{}", i / 4, i % 4) };
++        assert!(key.len() == 16);
++        probe.db.put(key.as_bytes(), &[0u8; 64]);
++        keys.push(key);
++    }
++    let batches = if streaming { count / 64 } else { 4 };
++    for batch in 0..batches {
 +        let mut input = Vec::new();
-+        for _ in 0..16 {
++        for cmd in 0..16 {
 +            input.extend_from_slice(b"*9\r\n$4\r\nMSET\r\n");
-+            for i in 0..4 {
-+                bulk(&mut input, &keys[group * 4 + i]);
-+                bulk(&mut input, &[b'A' + group as u8; 64]);
++            for slot in 0..4 {
++                // An odd stride visits every key once per power-of-two sweep.
++                let index = if streaming { ((batch * 16 + cmd) * 4 + slot) * 7919 % count }
++                    else { batch * 4 + slot };
++                bulk(&mut input, keys[index].as_bytes());
++                bulk(&mut input, &[b'A' + ((index / 4) % 26) as u8; 64]);
 +            }
 +        }
 +        inputs.push(input);
 +    }
 +    let mut out = Vec::new();
-+    for i in 0..iterations / 16 {
-+        let data = black_box(&inputs[i % 4]);
++    let mut expected = Vec::new();
++    for _ in 0..16 { expected.extend_from_slice(b"+OK\r\n"); }
++    let warmup = if streaming { batches } else { 0 };
++    for i in 0..warmup + iterations / 16 {
++        if streaming && i == warmup { probe_barrier(); }
++        let data = black_box(&inputs[i % batches]);
 +        out.clear();
 +        let result = if stage == 3 {
 +            Client::dispatch(&mut probe.db, data, &mut out)
@@ -67,12 +90,15 @@
 +            Client::dispatch(&mut probe, data, &mut out)
 +        };
 +        assert!(result == Ok(data.len()) && out.len() == 80);
++        if i < warmup { assert!(out == expected); }
 +        black_box(&out);
 +    }
-+    for i in 0..16 {
-+        let expected = if stage >= 2 { b'A' + (i / 4) as u8 } else { 0 };
-+        match probe.db.rows.get(&keys[i][..]) {
-+            Some(Value::Bytes(v)) => assert!(&v[..] == &[expected; 64]),
++    if streaming { probe_barrier(); }
++    assert!(probe.db.rows.len() == count);
++    for i in 0..count {
++        let byte = if stage >= 2 { b'A' + ((i / 4) % 26) as u8 } else { 0 };
++        match probe.db.rows.get(keys[i].as_bytes()) {
++            Some(Value::Bytes(v)) => assert!(&v[..] == &[byte; 64]),
 +            _ => panic!("missing key"),
 +        }
 +    }
@@ -82,7 +108,8 @@
 +    if std::env::args().nth(1).unwrap() == "probe" {
 +        let stage = std::env::args().nth(2).unwrap().parse::<usize>().unwrap();
 +        let iterations = std::env::args().nth(3).unwrap().parse::<usize>().unwrap();
-+        mset_probe(stage, iterations);
++        let keys = std::env::args().nth(4).map(|s| s.parse::<usize>().unwrap()).unwrap_or(0);
++        mset_probe(stage, iterations, keys);
 +        return Ok(());
 +    }
      let port = std::env::args().nth(1).unwrap_or_else(|| "6380".to_string());

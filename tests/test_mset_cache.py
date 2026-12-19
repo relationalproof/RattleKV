@@ -1,0 +1,47 @@
+"""Reject invalid cache samples and check balanced MSET probe rotations."""
+import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+
+from mset_cache import EVENTS, HITS, KEYS, STAGES, order, report
+
+
+def dataset(paired):
+    rows = []
+    for i, keys, stage, name in order(4, paired):
+        n = 65536 if name == "after" else 131072
+        rows.append(dict(round=i, stage=stage, keys=keys, build=name, **dict.fromkeys(EVENTS, n)))
+    return dict(sha256={"before": "a", "after": "b"} if paired else "a",
+                commands=65536, samples=rows, rounds=4)
+
+
+class CacheProbe(unittest.TestCase):
+    def test_stage_order(self):
+        data = dataset(False)
+        for keys in KEYS:
+            group = [r for r in data["samples"] if r["keys"] == keys]
+            self.assertEqual([r["stage"] for r in group[::4]], list(STAGES))
+        with redirect_stdout(StringIO()) as output:
+            report(data)
+        self.assertIn("262144 full 2.000 2.000 2.000 2.000 0.000", output.getvalue())
+
+    def test_paired_order_and_zero_misses(self):
+        data = dataset(True)
+        for keys in KEYS:
+            group = [r for r in data["samples"] if r["keys"] == keys]
+            self.assertEqual([r["build"] for r in group], ["before", "after", "after", "before"] * 2)
+        with redirect_stdout(StringIO()) as output:
+            report(data)
+        self.assertIn("64 cycles 2.000 1.000 -50.0% 4/4", output.getvalue())
+        self.assertIn("64 L2-misses 0.000 0.000 n/a", output.getvalue())
+
+    def test_reject_partial_sweeps_and_bad_counts(self):
+        data = dataset(True)
+        rows = data["samples"]
+        for change in (dict(commands=65537), dict(rounds=3), dict(samples=rows[1:]),
+                       dict(samples=rows[:-1]), dict(sha256={"before": "a", "after": "a"})):
+            with self.assertRaises(ValueError):
+                report(dict(data, **change))
+        for change in ({HITS: 200000}, dict(cycles=0), dict(instructions=-1), dict(stage="lookup")):
+            with self.assertRaises(ValueError):
+                report(dict(data, samples=[dict(rows[0], **change), *rows[1:]]))
