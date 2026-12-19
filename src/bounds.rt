@@ -25,3 +25,14 @@ pub fn bulk_end(start: usize, size: usize, available: usize) -> Option<usize>
     }
     Some(start + size)
 }
+
+// The argument count includes the command. Accept exactly one or more
+// complete key/value pairs, before allowing the first MSET write.
+#[total]
+pub fn mset_pairs(argc: usize) -> Option<usize>
+    ensures valid { (k : ℕ) → result ≡ Some k → (1 ≤ k) × (argc ≡ 2 * k + 1) }
+    ensures complete { (k : ℕ) → 1 ≤ k → argc ≡ 2 * k + 1 → result ≡ Some k }
+{
+    if argc < 3 || argc % 2 == 0 { return None; }
+    Some(argc / 2)
+}

@@ -3,8 +3,9 @@ import random
 import socket
 import subprocess
 import time
-from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from threading import Barrier
 from support import REDIS, bulk, connect, frame, receive, running_server, server
 
 
@@ -16,10 +17,23 @@ def commands():
                 (b"ECHO",), (b"SET", b"", b""), (b"GET", b""),
                 (b"SET", b"k", b"x"), (b"DEL", b"k", b"k"),
                 (b"CONFIG", b"GET", b"save"), (b"CONFIG", b"GET", b"appendonly")]
+    yield from [(b"MGET",), (b"mget", b"missing", b"", b"missing"),
+                (b"mSeT", b"dup", b"a", b"dup", b"last", b"\xff", b"\x00\r\n"),
+                (b"MGET", b"dup", b"\xff", b"missing", b"dup"),
+                (b"MSET", b"dup", b"leak", b"lonely"), (b"GET", b"dup")]
+    # Check every supported argument count, including the odd tails.
+    for n in range(32):
+        yield (b"MSET", *[str(i).encode() for i in range(n)])
+        yield (b"MGET", *[str(i).encode() for i in range(31)])
     for _ in range(5000):
         key = rng.choice(keys)
         yield rng.choice([(b"sEt", key, rng.randbytes(rng.randrange(200))),
                           (b"GET", key), (b"DEL", key, rng.choice(keys))])
+    for _ in range(1000):
+        batch = rng.choices(keys, k=rng.randint(1, 15))
+        pairs = [part for key in batch for part in (key, rng.randbytes(rng.randrange(65)))]
+        yield (b"MSET", *pairs)
+        yield (b"MGET", *reversed(batch), b"unknown", *batch)
     for key in keys:
         yield (b"GET", key)
 
@@ -93,6 +107,75 @@ def backpressure(port):
             assert read_reply(fresh) == bulk(token)
 
 
+def multikey(port):
+    write = frame(b"MSET", b"a", b"new", b"b", b"new")
+    read = frame(b"MGET", b"a", b"b")
+    with connect(port) as writer, connect(port) as reader:
+        writer.sendall(frame(b"MSET", b"a", b"old", b"b", b"old"))
+        assert read_reply(writer) == b"+OK\r\n"
+        # Force a partial request on a separate turn by draining the PING.
+        writer.sendall(frame(b"PING") + write[:-1])
+        assert read_reply(writer) == b"+PONG\r\n"
+        reader.sendall(read)
+        assert read_reply(reader) == b"*2\r\n" + bulk(b"old") * 2
+        writer.sendall(write[-1:] + read)
+        assert read_reply(writer) == b"+OK\r\n"
+        assert read_reply(writer) == b"*2\r\n" + bulk(b"new") * 2
+
+        # Cross both the 64 KiB dispatch threshold and a socket buffer.
+        value = bytes(range(256)) * 1024
+        reader.sendall(frame(b"SET", b"big", value))
+        assert read_reply(reader) == b"+OK\r\n"
+        reader.sendall(frame(b"MGET", *([b"big"] * 31)) + frame(b"PING") + read[:5])
+        assert read_reply(reader) == b"*31\r\n" + bulk(value) * 31
+        assert read_reply(reader) == b"+PONG\r\n"
+        reader.sendall(read[5:])
+        assert read_reply(reader) == b"*2\r\n" + bulk(b"new") * 2
+
+
+def concurrent_pairs(port):
+    # Every completed MSET writes the same version to both keys. Any
+    # mixed version observed by a concurrent MGET would be a torn update.
+    keys = (b"left", b"right")
+    gate = Barrier(4, timeout=5)
+    with connect(port) as s:
+        s.sendall(frame(b"MSET", keys[0], b"init", keys[1], b"init"))
+        assert read_reply(s) == b"+OK\r\n"
+
+    def worker(i):
+        with connect(port) as s:
+            gate.wait()
+            for batch in range(16):
+                if i < 2:
+                    versions = [bytes([i, batch, j, 0xff]) for j in range(128)]
+                    s.sendall(b"".join(frame(b"MSET", keys[0], v, keys[1], v) for v in versions))
+                    assert receive(s, 5 * 128) == b"+OK\r\n" * 128
+                else:
+                    s.sendall(frame(b"MGET", *keys) * 128)
+                    replies = receive(s, 24 * 128)
+                    for offset in range(0, len(replies), 24):
+                        v = replies[offset + 8:offset + 12]
+                        assert replies[offset:offset + 24] == b"*2\r\n" + bulk(v) * 2
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(worker, range(4)))
+
+
+def deep_pipeline(port):
+    # Unlike redis-benchmark, change every payload and validate every
+    # reply. Batches contain 128 commands and cross the read chunk size.
+    rng = random.Random(128)
+    with connect(port) as s:
+        for _ in range(64):
+            items = [(rng.randbytes(16), rng.randbytes(256)) for _ in range(128)]
+            s.sendall(b"".join(frame(b"SET", k, v) for k, v in items))
+            assert receive(s, 5 * 128) == b"+OK\r\n" * 128
+            rng.shuffle(items)
+            s.sendall(b"".join(frame(b"GET", k) for k, _ in items))
+            expected = b"".join(bulk(v) for _, v in items)
+            assert receive(s, len(expected)) == expected
+
+
 def boundaries(port):
     # A frame ending exactly at the byte limit must not consume the next one.
     size = 1048576 - len(b"*2\r\n$4\r\nECHO\r\n$0000000\r\n\r\n")
@@ -140,6 +223,12 @@ def main():
         print("PASS split writes, large pipelines, concurrent clients and reconnects")
         backpressure(port)
         print("PASS slow reader, half-close, pending-write disconnect and descriptor reuse")
+        multikey(port)
+        print("PASS partial MSET isolation, large MGET and fragmented pipeline tail")
+        concurrent_pairs(port)
+        print("PASS 4,096 concurrent MSET writes and 4,096 consistent MGET snapshots")
+        deep_pipeline(port)
+        print("PASS 16,384 replies with changing binary values at depth 128")
         boundaries(port)
         print("PASS 1 MiB frame limit and unsupported SET option leaves data intact")
         for bad in [b"*\r\n", b"*33\r\n", b"*1\r\n$999999999999999999999",

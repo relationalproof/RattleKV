@@ -17,6 +17,7 @@ KEYS = 10000
 SIZE = 64
 CLIENTS = 16
 CASES = [(1, 400000), (16, 2000000)]
+DEEP = [(32, 2560000), (64, 2560000), (128, 2560000)]
 
 
 def preload(port):
@@ -30,6 +31,22 @@ def preload(port):
             s.sendall(b"".join(frame(b"GET", k) for k in keys))
             expect = bulk(value) * 100
             assert receive(s, len(expect)) == expect
+
+
+def verify_writes(port):
+    # Redis 7.2.4 redis-benchmark generates the same payload on each run.
+    # Check that the measured key range actually holds that data.
+    state = 1234
+    data = bytearray()
+    for _ in range(SIZE):
+        state = (1103515245 * state + 12345) & 0xffffffff
+        data.append(48 + ((state >> 16) & 63))
+    expected = bulk(bytes(data)) * 100
+    with connect(port) as s:
+        for i in range(0, KEYS, 100):
+            s.sendall(b"".join(frame(b"GET", b"key:%012d" % j) for j in range(i, i + 100)))
+            if receive(s, len(expected)) != expected:
+                raise ValueError(f"unexpected benchmark values at keys {i}..{i+99}")
 
 
 def cpu_seconds(pid):
@@ -76,6 +93,7 @@ def main():
     parser.add_argument("--client-cpu", type=int, default=12)
     parser.add_argument("--extra-client-cpu", type=int, help="use two benchmark threads on distinct client CPUs")
     parser.add_argument("--split-clients", action="store_true", help="run two independent benchmark processes")
+    parser.add_argument("--deep", action="store_true", help="also measure pipeline depths 32, 64 and 128")
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--baseline", type=Path, help="include an older RattleKV binary")
     parser.add_argument("--output", type=Path, default=Path("build/bench.json"))
@@ -84,6 +102,7 @@ def main():
         parser.error("--split-clients requires --extra-client-cpu")
     if len({args.server_cpu, args.client_cpu, args.extra_client_cpu}) < 3 or args.rounds < 1:
         parser.error("choose distinct CPUs and at least one round")
+    cases = CASES + DEEP if args.deep else CASES
     servers = ["Redis", "RattleKV"]
     if args.baseline:
         servers.append("Baseline")
@@ -94,6 +113,7 @@ def main():
                   client_cpu=args.client_cpu, clients=CLIENTS, keys=KEYS, value_bytes=SIZE,
                   redis=subprocess.check_output([REDIS / "redis-server", "--version"], text=True).strip(),
                   samples=samples)
+    report["verified_keys_after_each_case"] = KEYS
     report["extra_client_cpu"] = args.extra_client_cpu
     report["poll_budget_override"] = os.environ.get("RATTLEKV_POLL_BUDGET")
     if args.split_clients:
@@ -106,16 +126,17 @@ def main():
         for name in servers[start:] + servers[:start]:
             with running_server(name, args.server_cpu, args.baseline) as (port, pid):
                 preload(port)
-                for depth, count in CASES:
+                for depth, count in cases:
                     measure(port, depth, count // 5, args)
                     before = cpu_seconds(pid)
                     rows = measure(port, depth, count, args)
                     cpu_time = cpu_seconds(pid) - before
+                    verify_writes(port)
                     samples.append(dict(round=i + 1, server=name, pipeline=depth, requests=count,
                                         server_cpu_seconds=round(cpu_time, 3), **rows))
                     print(i + 1, name, depth, *(round(r["rps"]) for r in rows.values()), flush=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
-    for depth, count in CASES:
+    for depth, count in cases:
         per_server = {name: [s for s in samples if s["server"] == name and s["pipeline"] == depth]
                       for name in servers}
         for name, runs in per_server.items():
@@ -127,7 +148,7 @@ def main():
             print(f"Pipeline {depth} {cmd} RattleKV faster in {wins}/{args.rounds} rounds")
     fields = ["rps"] if args.split_clients else ["rps", "p50_latency_ms", "p99_latency_ms"]
     print("Medians: pipeline command server", *fields)
-    for depth, _ in CASES:
+    for depth, _ in cases:
         for cmd in ("SET", "GET"):
             for name in servers:
                 data = [s[cmd] for s in samples if s["server"] == name and s["pipeline"] == depth]

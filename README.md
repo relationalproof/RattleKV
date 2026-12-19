@@ -23,6 +23,8 @@ Stop with Ctrl+C. All data lives in memory. From a second terminal run
 ./build-redis.sh
 build/redis-7.2.4/src/redis-cli -p 6380 SET greeting hello
 build/redis-7.2.4/src/redis-cli -p 6380 GET greeting
+build/redis-7.2.4/src/redis-cli -p 6380 MSET first hello second world
+build/redis-7.2.4/src/redis-cli -p 6380 MGET second missing first second
 ```
 
 ## Polling and CPU usage
@@ -44,13 +46,22 @@ RATTLEKV_POLL_BUDGET=0 ./bazel-bin/rattlekv 6380
 
 - RESP2 arrays of bulk strings, binary keys and values, pipelining and partial reads.
 - `PING [message]`, `ECHO message`, `SET key value`, `GET key`, `DEL key [key ...]`.
+- `MSET key value [key value ...]` validates the whole request before writing.
+  Up to 15 pairs are applied in order in one event loop turn. The last value
+  wins if a key occurs more than once.
+- `MGET key [key ...]` returns up to 31 items in the requested order, including
+  duplicates. Missing keys return RESP2 null bulk strings.
 - `CONFIG GET save` and `CONFIG GET appendonly` report disabled persistence for redis-benchmark.
 - Maximum 32 arguments including the command and 1 MiB per encoded request.
   Invalid frames close that connection. Error text can differ from Redis.
 - One level-triggered Linux [epoll loop](src/epoll.rt) owns all clients and the hash map.
   Each turn reads at most 16 KiB and stops dispatching after replies reach 64 KiB.
-  A single reply can exceed that threshold. Partial writes resume on writable events
-  before more input is read. Connection count and total memory are unbounded.
+  Complete requests are parsed directly from the shared read buffer. Only
+  incomplete requests and deferred pipeline tails need per-client input storage.
+  A single MGET reply can approach 31 MiB when a large key is requested repeatedly.
+  Partial writes resume on writable events before more input is read. Output
+  allocations above 1 MiB are released once drained. Connection count and
+  total memory are unbounded.
 - No inline protocol, RESP3, conditional SET, expiration, authentication, persistence,
   replication, scripting or cluster support. Clients requiring other commands may fail.
 
@@ -63,9 +74,15 @@ succeeds exactly when the payload fits with room for two delimiter bytes.
 The parser checks their contents. Changing the latter guard to reserve just
 one byte caused the build to reject the `valid` clause in a mutation test.
 
+The `mset_pairs` contract accepts precisely those argument counts of the form
+`2k + 1` for positive `k` and returns that pair count. The extra argument is
+the command. Removing the parity check made the build reject the `valid`
+clause in a mutation test. Tests separately exercise duplicate keys, malformed requests,
+concurrent readers and writers, and large replies.
+
 The network, command and framing code uses Rattle's Rust dialect. Full parser
 and database semantics are covered only by examples and differential tests.
-The two local proofs give no guarantee of full Redis compatibility.
+These local proofs give no guarantee of full Redis compatibility.
 
 ## Reproduce the comparison
 
@@ -88,6 +105,8 @@ Pass `--baseline PATH` to include an earlier binary. The optional
 keeps the server on its original single CPU. Add `--split-clients` to
 use two independent client processes with eight connections each. This
 avoids the Redis 7.2.4 threaded client's 250 ms timer during shutdown.
-The benchmark also reports
-server CPU time per command and the number of rounds won against Redis.
+Use `--deep` to add pipeline depths 32, 64 and 128. After every case the
+harness reads back all 10,000 keys and checks the Redis 7.2.4 benchmark
+payload outside the timed interval. The benchmark also reports server CPU
+time per command and the number of rounds won against Redis.
 The [benchmark report](results/README.md) includes the build and comparison commands.

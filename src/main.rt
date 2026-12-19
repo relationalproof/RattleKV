@@ -22,28 +22,52 @@ fn wrong(out: &mut Vec<u8>, name: &str) {
     write!(out, "-ERR wrong number of arguments for '{}' command\r\n", name).unwrap();
 }
 
+fn get(db: &Store, key: &[u8], out: &mut Vec<u8>) {
+    match db.get(key) {
+        Some(value) => bulk(out, value),
+        None => out.extend_from_slice(b"$-1\r\n"),
+    }
+}
+
+fn put(db: &mut Store, key: &[u8], data: &[u8]) {
+    // Keep the key and reuse a similarly sized value buffer on overwrite.
+    // Release oversized allocations when a large value shrinks.
+    if let Some(value) = db.get_mut(key) {
+        if value.capacity() > data.len() * 4 {
+            *value = data.to_vec();
+        } else {
+            value.clear();
+            value.extend_from_slice(data);
+        }
+    } else {
+        db.insert(key.to_vec(), data.to_vec());
+    }
+}
+
 fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
     let cmd = args[0];
     let n = args.len();
     if cmd.eq_ignore_ascii_case(b"GET") {
         if n != 2 { return wrong(out, "get"); }
-        match db.get(args[1]) {
-            Some(value) => bulk(out, value),
-            None => out.extend_from_slice(b"$-1\r\n"),
-        }
+        get(db, args[1], out);
     } else if cmd.eq_ignore_ascii_case(b"SET") {
         if n != 3 { return wrong(out, "set"); }
-        // Keep the key and reuse a similarly sized value buffer on overwrite.
-        // Release oversized allocations when a large value shrinks.
-        if let Some(value) = db.get_mut(args[1]) {
-            if value.capacity() > args[2].len() * 4 {
-                *value = args[2].to_vec();
-            } else {
-                value.clear();
-                value.extend_from_slice(args[2]);
-            }
-        } else {
-            db.insert(args[1].to_vec(), args[2].to_vec());
+        put(db, args[1], args[2]);
+        out.extend_from_slice(b"+OK\r\n");
+    } else if cmd.eq_ignore_ascii_case(b"MGET") {
+        if n < 2 { return wrong(out, "mget"); }
+        write!(out, "*{}\r\n", n - 1).unwrap();
+        for i in 1..n {
+            get(db, args[i], out);
+        }
+    } else if cmd.eq_ignore_ascii_case(b"MSET") {
+        let pairs = match bounds::mset_pairs(n) {
+            Some(k) => k,
+            None => return wrong(out, "mset"),
+        };
+        // Dispatch runs to completion before another client can observe the map.
+        for i in 0..pairs {
+            put(db, args[2 * i + 1], args[2 * i + 2]);
         }
         out.extend_from_slice(b"+OK\r\n");
     } else if cmd.eq_ignore_ascii_case(b"DEL") {
@@ -93,29 +117,46 @@ impl Client {
         })
     }
 
-    // Leave the incomplete frame in input. A large pipeline gets another
-    // turn after sending this batch, even if the kernel has no new input.
-    fn dispatch(&mut self, db: &mut Store) -> bool {
+    // Borrow complete frames straight from the read buffer. Stop before
+    // the next frame when a reply has filled the current output batch.
+    fn dispatch(db: &mut Store, input: &[u8], out: &mut Vec<u8>) -> Result<usize, ()> {
         let mut pos = 0;
         let empty: &[u8] = b"";
         let mut args = [empty; resp::MAX_ARGS];
-        while pos < self.input.len() && self.out.len() < 65536 {
-            match resp::parse(&self.input[pos..], &mut args) {
+        while pos < input.len() && out.len() < 65536 {
+            match resp::parse(&input[pos..], &mut args) {
                 Ok((count, used)) => {
-                    execute(db, &args[..count], &mut self.out);
+                    execute(db, &args[..count], out);
                     pos += used;
                 }
-                Err(resp::Failure::Incomplete) if self.input.len() - pos < resp::LIMIT => break,
+                Err(resp::Failure::Incomplete) if input.len() - pos < resp::LIMIT => break,
                 Err(_) => {
-                    self.out.extend_from_slice(b"-ERR Protocol error\r\n");
-                    self.closing = true;
-                    return false;
+                    out.extend_from_slice(b"-ERR Protocol error\r\n");
+                    return Err(());
                 }
             }
         }
-        if pos > 0 {
-            self.input.copy_within(pos.., 0);
-            self.input.truncate(self.input.len() - pos);
+        Ok(pos)
+    }
+
+    fn consume(&mut self, db: &mut Store, bytes: &[u8]) -> bool {
+        // Only fragmented requests and unprocessed pipeline tails need
+        // per-connection storage across epoll turns.
+        let direct = self.input.is_empty();
+        if !direct { self.input.extend_from_slice(bytes); }
+        let input = if direct { bytes } else { self.input.as_slice() };
+        let used = match Client::dispatch(db, input, &mut self.out) {
+            Ok(n) => n,
+            Err(_) => {
+                self.closing = true;
+                return false;
+            }
+        };
+        if direct {
+            if used < bytes.len() { self.input.extend_from_slice(&bytes[used..]); }
+        } else if used > 0 {
+            self.input.copy_within(used.., 0);
+            self.input.truncate(self.input.len() - used);
         }
         !self.input.is_empty() && self.out.len() >= 65536
     }
@@ -130,7 +171,13 @@ impl Client {
             }
             if self.sent < self.out.len() { return Ok(false); }
             self.sent = 0;
-            self.out.clear();
+            // One MGET may return the same large value many times.
+            // Release unusually large buffers once the reply is drained.
+            if self.out.capacity() > resp::LIMIT {
+                self.out = Vec::new();
+            } else {
+                self.out.clear();
+            }
         }
         Ok(true)
     }
@@ -138,18 +185,19 @@ impl Client {
     // Only read when no response is queued. A slow reader must never stall
     // unrelated sockets or cause the server to buffer unlimited output.
     fn ready(&mut self, db: &mut Store, chunk: &mut [u8], poll: &epoll::Poll) -> io::Result<bool> {
-        if self.writing {
+        let read = if self.writing {
             if !self.flush()? { return Ok(true); }
             if self.closing { return Ok(false); }
+            0
         } else {
             match self.stream.read(chunk) {
                 Ok(0) => return Ok(false),
-                Ok(n) => self.input.extend_from_slice(&chunk[..n]),
+                Ok(n) => n,
                 Err(e) if retry(&e) => return Ok(true),
                 Err(e) => return Err(e),
             }
-        }
-        let more = self.dispatch(db);
+        };
+        let more = self.consume(db, &chunk[..read]);
         let writing = !self.flush()? || more;
         if self.closing && !writing { return Ok(false); }
         if self.writing != writing {
