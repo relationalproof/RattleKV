@@ -49,6 +49,8 @@ def main():
     parser.add_argument("--client-cpu", type=int, required=True)
     parser.add_argument("--baseline", type=Path, action="append", default=[],
                         help="additional RattleKV executable, labeled by filename")
+    parser.add_argument("--poll-budgets", nargs="+", default=[],
+                        help="also run the current binary with these budgets (0..65535 or auto)")
     parser.add_argument("--rounds", type=int, default=8)
     parser.add_argument("--pipelines", nargs="+", type=int, choices=[d for d, _ in CASES], default=[1])
     parser.add_argument("--perf", action="store_true", help="requires access to instructions:u")
@@ -63,20 +65,37 @@ def main():
         if path.name in servers:
             parser.error("baseline filenames must be unique and distinct from Redis and RattleKV")
         servers[path.name] = path
+    budgets = {}
+    if args.poll_budgets and "RATTLEKV_POLL_BUDGET" in os.environ:
+        parser.error("unset RATTLEKV_POLL_BUDGET for a polling comparison")
+    for budget in args.poll_budgets:
+        if budget != "auto":
+            if not budget.isascii() or not budget.isdecimal() or int(budget) > 65535:
+                parser.error("budgets must be 0..65535 or auto")
+            budget = str(int(budget))
+        name = "poll-" + budget
+        if name in servers or budget == "4":
+            parser.error("duplicate candidate (the default budget is 4)")
+        servers[name] = servers["RattleKV"]
+        budgets[name] = budget
     samples = []
-    report = dict(cpu=next(line.split(":")[1].strip() for line in Path("/proc/cpuinfo").read_text()
-                           .splitlines() if line.startswith("model name")),
+    info = Path("/proc/cpuinfo").read_text().splitlines()
+    report = dict(cpu=next(line.split(":")[1].strip() for line in info if line.startswith("model name")),
                   kernel=platform.release(), server_cpu=args.server_cpu, client_cpu=args.client_cpu,
                   clients=CLIENTS, keys=KEYS, value_bytes=SIZE, verified_keys_after_each_case=KEYS,
                   redis=subprocess.check_output([servers["Redis"], "--version"], text=True).strip(),
                   sha256={name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in servers.items()},
                   poll_budget_override=os.environ.get("RATTLEKV_POLL_BUDGET"), samples=samples)
+    if budgets:
+        report["poll_budgets"] = budgets
     names = list(servers)
     for i in range(args.rounds):
         start = i % len(names)
         for name in names[start:] + names[:start]:
             kind = name if name in ("Redis", "RattleKV") else "Baseline"
-            with running_server(kind, args.server_cpu, servers[name]) as (port, pid):
+            if name in budgets:
+                kind = "RattleKV"
+            with running_server(kind, args.server_cpu, servers[name], poll_budget=budgets.get(name)) as (port, pid):
                 preload(port)
                 for depth in args.pipelines:
                     item = measure(port, pid, depth, dict(CASES)[depth], args)

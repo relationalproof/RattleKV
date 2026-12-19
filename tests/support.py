@@ -35,7 +35,7 @@ def receive(sock, n):
 
 
 @contextlib.contextmanager
-def running_server(name, cpu=None, baseline=None):
+def running_server(name, cpu=None, baseline=None, *, poll_budget=None):
     with socket.socket() as s:
         s.bind((HOST, 0))
         port = s.getsockname()[1]
@@ -51,9 +51,10 @@ def running_server(name, cpu=None, baseline=None):
     if cpu is not None:
         cmd = ["taskset", "-c", str(cpu), *cmd]
     with tempfile.TemporaryDirectory() as cwd:
-        # Keep the override local to the auto candidate. Older binaries
-        # accept only numeric budgets and must inherit the original environment.
-        env = dict(os.environ, RATTLEKV_POLL_BUDGET="auto") if name == "Auto" else None
+        # A comparison must never change the environment of the next server.
+        if name == "Auto":
+            poll_budget = "auto"
+        env = None if poll_budget is None else dict(os.environ, RATTLEKV_POLL_BUDGET=poll_budget)
         proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.DEVNULL, env=env)
         try:
             for _ in range(200):
