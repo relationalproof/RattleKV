@@ -315,6 +315,12 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Complete list reply latency](results/list-tail.md) compares p99 and
+p99.9 at pipeline depths 1 and 16. With a pause between requests,
+Joined had lower p99.9 than Redis in 17 of 20 pairs and lower p99.9
+than the release in 9 of 20. Host utilization varied throughout the
+runs. Joined remains opt-in.
+
 [Hybrid lists](results/hybrid-lists.md) saved 47.2 MiB at 1,280,000
 elements and matched the release within 4 KiB for 65,536 one-item
 lists. LPUSH, RPOP, LINDEX and cross-block LRANGE reached 1.94–4.16×
