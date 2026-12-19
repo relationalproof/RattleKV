@@ -45,13 +45,14 @@
          let read = if self.resuming {
              // Previous replies are still in order and below the batch limit.
              // Finish the buffered pipeline before attempting a socket write.
-@@ -440,9 +442,17 @@
+@@ -440,10 +442,18 @@
                  Err(e) => return Err(e),
              }
          };
 +        let received = if sample { Some(Instant::now()) } else { None };
+         db.begin(self.affinity);
          let more = self.consume(db, &chunk[..read]);
-         if let Some(id) = db.finish() { return Ok(Action::Move(id)); }
+         if let Some(id) = db.finish(&mut self.affinity) { return Ok(Action::Move(id)); }
 +        let consumed = if sample { Some(Instant::now()) } else { None };
          let writing = !self.flush()? || more;
 +        if let (Some(t0), Some(t1), Some(t2)) = (start, received, consumed) {
@@ -86,7 +87,7 @@
 -                    match client.ready(&mut db, &mut chunk, &poll).unwrap_or(Action::Close) {
 +                    match client.ready(&mut db, &mut chunk, &poll, sample && i == 0).unwrap_or(Action::Close) {
                          Action::Keep => {}
-                         Action::Close => { db.closed(); clients[index] = None; }
+                         Action::Close => { db.closed(client.affinity); clients[index] = None; }
                          Action::Move(dest) => {
 @@ -536,5 +552,12 @@
                  }

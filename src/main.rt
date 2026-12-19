@@ -1,5 +1,6 @@
 #![dialect(Rust)]
 
+mod affinity;
 mod bounds;
 mod epoll;
 mod expiry;
@@ -296,18 +297,20 @@ struct Client {
     closing: bool,
     writing: bool,
     resuming: bool,
+    affinity: u64,
 }
 
 // Keep the single-store path statically dispatched, including the io_uring bridge.
 trait Database {
     fn opened(&mut self) {}
-    fn closed(&mut self) {}
+    fn closed(&mut self, _affinity: u64) {}
+    fn begin(&mut self, _affinity: u64) {}
     fn command(&mut self, args: &[&[u8]], out: &mut Vec<u8>);
     fn timeout(&mut self) -> u32;
     // A routed command stays in the input buffer until the destination
     // executes it. Release any batch guard before socket I/O or handoff.
     fn moving(&self) -> bool { false }
-    fn finish(&mut self) -> Option<usize> { None }
+    fn finish(&mut self, _affinity: &mut u64) -> Option<usize> { None }
 }
 
 impl Database for Store {
@@ -328,7 +331,7 @@ impl Client {
         stream.set_nodelay(true)?;
         Ok(Client {
             stream, input: Vec::new(), cursor: 0, out: Vec::new(),
-            sent: 0, closing: false, writing: false, resuming: false,
+            sent: 0, closing: false, writing: false, resuming: false, affinity: 0,
         })
     }
 
@@ -443,8 +446,9 @@ impl Client {
                 Err(e) => return Err(e),
             }
         };
+        db.begin(self.affinity);
         let more = self.consume(db, &chunk[..read]);
-        if let Some(id) = db.finish() { return Ok(Action::Move(id)); }
+        if let Some(id) = db.finish(&mut self.affinity) { return Ok(Action::Move(id)); }
         let writing = !self.flush()? || more;
         if self.closing && !writing { return Ok(Action::Close); }
         if self.writing != writing {
@@ -468,22 +472,21 @@ fn main() -> io::Result<()> {
         Ok(value) => epoll::Budget::Fixed(value.parse::<u16>().expect("invalid poll budget") as usize),
         Err(_) => epoll::Budget::Fixed(4),
     };
-    let balance = match std::env::var("RATTLEKV_HYBRID_BALANCE") {
-        Ok(value) => {
-            assert!(value == "1" && std::env::var("RATTLEKV_HYBRID").is_ok(),
-                    "RATTLEKV_HYBRID_BALANCE=1 requires RATTLEKV_HYBRID");
-            true
-        }
-        Err(_) => false,
-    };
+    let balance = std::env::var("RATTLEKV_HYBRID_BALANCE").ok();
     if let Ok(value) = std::env::var("RATTLEKV_HYBRID") {
         assert!(std::env::var("RATTLEKV_WORKERS").is_err() && std::env::var("RATTLEKV_OWNERS").is_err(),
                 "choose only one of hybrid, owners or workers");
         let count = value.parse::<usize>().expect("invalid hybrid count");
         assert!(count > 0 && count <= 64, "expected 1..64 hybrid loops");
-        let load = if balance { Some(std::sync::Arc::new(hybrid::Load::new(count))) } else { None };
-        return owners::serve(listener, poll_budget, count, owners::Mode::Hybrid(load));
+        let policy = match balance.as_deref() {
+            None => hybrid::Policy::Original,
+            Some("1") => hybrid::Policy::Balanced(std::sync::Arc::new(hybrid::Load::new(count))),
+            Some("locks") => hybrid::Policy::Locks(std::sync::Arc::new(affinity::Directory::new(count))),
+            _ => panic!("expected RATTLEKV_HYBRID_BALANCE=1 or locks"),
+        };
+        return owners::serve(listener, poll_budget, count, owners::Mode::Hybrid(policy));
     }
+    assert!(balance.is_none(), "RATTLEKV_HYBRID_BALANCE requires RATTLEKV_HYBRID");
     if let Ok(value) = std::env::var("RATTLEKV_OWNERS") {
         assert!(std::env::var("RATTLEKV_WORKERS").is_err(), "choose either owners or workers");
         let count = value.parse::<usize>().expect("invalid owner count");
@@ -551,7 +554,7 @@ fn event_loop<D: Database>(listener: TcpListener, mut poll: epoll::Poll, mut db:
                 if let Some(Some(client)) = clients.get_mut(index) {
                     match client.ready(&mut db, &mut chunk, &poll).unwrap_or(Action::Close) {
                         Action::Keep => {}
-                        Action::Close => { db.closed(); clients[index] = None; }
+                        Action::Close => { db.closed(client.affinity); clients[index] = None; }
                         Action::Move(dest) => {
                             poll.remove(fd)?;
                             let client = clients[index].take().unwrap();

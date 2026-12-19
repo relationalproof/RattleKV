@@ -1,0 +1,67 @@
+// Each socket contributes its last sustained write mask to exactly
+// one loop. Multiple sockets can claim the same shard independently.
+use crate::{bounds, shards};
+use std::sync::Mutex;
+
+struct Writers {
+    count: usize,
+    mask: u64,
+    refs: [usize; shards::SHARDS],
+}
+
+impl Writers {
+    fn add(&mut self, mut mask: u64) {
+        self.count += 1;
+        self.mask |= mask;
+        while mask != 0 {
+            self.refs[mask.trailing_zeros() as usize] += 1;
+            mask &= mask - 1;
+        }
+    }
+
+    fn remove(&mut self, mut mask: u64) {
+        self.count -= 1;
+        while mask != 0 {
+            let shard = mask.trailing_zeros() as usize;
+            self.refs[shard] -= 1;
+            if self.refs[shard] == 0 { self.mask &= !(1u64 << shard); }
+            mask &= mask - 1;
+        }
+    }
+}
+
+pub struct Directory {
+    loops: Mutex<Vec<Writers>>,
+}
+
+impl Directory {
+    pub fn new(count: usize) -> Self {
+        let mut loops = Vec::new();
+        for _ in 0..count {
+            loops.push(Writers { count: 0, mask: 0, refs: [0; shards::SHARDS] });
+        }
+        Directory { loops: Mutex::new(loops) }
+    }
+
+    // Change the claim in one critical section before publishing the
+    // socket. No store guard is held here. Unchanged masks skip this call.
+    pub fn place(&self, source: usize, old: u64, home: usize, mask: u64) -> usize {
+        let mut loops = self.loops.lock().unwrap();
+        if old != 0 { loops[source].remove(old); }
+        let mut dest = home;
+        let mut best = (loops[home].mask & mask).count_ones();
+        for i in 0..loops.len() {
+            let overlap = (loops[i].mask & mask).count_ones();
+            if bounds::prefer_route(overlap, best, loops[i].count, loops[dest].count) {
+                dest = i;
+                best = overlap;
+            }
+        }
+        loops[dest].add(mask);
+        dest
+    }
+
+    pub fn close(&self, id: usize, mask: u64) {
+        if mask != 0 { self.loops.lock().unwrap()[id].remove(mask); }
+    }
+}

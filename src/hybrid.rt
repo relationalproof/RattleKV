@@ -36,6 +36,13 @@ impl Load {
     }
 }
 
+#[derive(Clone)]
+pub enum Policy {
+    Original,
+    Balanced(Arc<Load>),
+    Locks(Arc<crate::affinity::Directory>),
+}
+
 enum Held<'a> {
     One(RwLockWriteGuard<'a, Store>),
     Many(shards::WriteBatch<'a>),
@@ -45,7 +52,8 @@ pub struct Hybrid<'a> {
     stores: &'a [RwLock<Store>],
     id: usize,
     masks: Vec<u64>,
-    load: Option<Arc<Load>>,
+    policy: Policy,
+    affinity: u64,
     armed: u64,
     dest: Option<usize>,
     candidate: u64,
@@ -55,23 +63,32 @@ pub struct Hybrid<'a> {
 }
 
 impl<'a> Hybrid<'a> {
-    pub fn new(stores: &'a [RwLock<Store>], id: usize, count: usize, load: Option<Arc<Load>>) -> Self {
+    pub fn new(stores: &'a [RwLock<Store>], id: usize, count: usize, policy: Policy) -> Self {
         let mut masks = vec![0u64; count];
         for i in 0..stores.len() { masks[i % count] |= 1u64 << i; }
-        Hybrid { stores, id, masks, load, armed: 0, dest: None, candidate: 0,
+        Hybrid { stores, id, masks, policy, affinity: 0, armed: 0, dest: None, candidate: 0,
                  streak: 0, pressure: false, held: None }
     }
 
-    fn visit_remote(&self, owner: usize, moving: bool) -> bool {
-        if self.held.is_some() { return false; }
-        // Check multi-shard pressure before paying for a guard vector
-        // twice. For a single shard, skip the probe on random writes.
-        let probe = if self.candidate.is_power_of_two() { 2 } else { 1 };
-        if self.streak != probe && !moving { return true; }
-        match &self.load {
-            Some(load) => load.available(self.id, owner, moving),
-            None => true,
+    // Until a run qualifies, probe its locks even when it happens to
+    // start on the preferred loop. The directory can pick another loop.
+    fn target(&mut self, home: usize, moving: bool) -> Option<usize> {
+        if self.held.is_some() { return None; }
+        if let Policy::Locks(directory) = &self.policy {
+            if self.affinity == self.candidate { return None; }
+            if !moving { return Some(home); }
+            let dest = directory.place(self.id, self.affinity, home, self.candidate);
+            self.affinity = self.candidate;
+            return if dest == self.id { None } else { Some(dest) };
         }
+        if home == self.id { return None; }
+        if let Policy::Balanced(load) = &self.policy {
+            let probe = if self.candidate.is_power_of_two() { 2 } else { 1 };
+            if (self.streak == probe || moving) && !load.available(self.id, home, moving) {
+                return None;
+            }
+        }
+        Some(home)
     }
 
     fn reset(&mut self) {
@@ -86,14 +103,21 @@ impl<'a> Hybrid<'a> {
 
 impl Database for Hybrid<'_> {
     fn opened(&mut self) {
-        if let Some(load) = &self.load {
+        if let Policy::Balanced(load) = &self.policy {
             load.total.fetch_add(1, Ordering::Relaxed);
             load.clients[self.id].fetch_add(1, Ordering::Relaxed);
         }
     }
 
-    fn closed(&mut self) {
-        if let Some(load) = &self.load {
+    fn begin(&mut self, affinity: u64) {
+        self.affinity = affinity;
+    }
+
+    fn closed(&mut self, affinity: u64) {
+        if let Policy::Locks(directory) = &self.policy {
+            directory.close(self.id, affinity);
+        }
+        if let Policy::Balanced(load) = &self.policy {
             load.clients[self.id].fetch_sub(1, Ordering::Relaxed);
             load.total.fetch_sub(1, Ordering::Relaxed);
         }
@@ -124,11 +148,11 @@ impl Database for Hybrid<'_> {
         self.candidate = mask;
         self.streak += 1;
         let moving = self.streak >= (if self.pressure { 4 } else { 8 });
-        if owner != self.id && self.visit_remote(owner, moving) {
+        if let Some(dest) = self.target(owner, moving) {
             // A failed try_write on an earlier visit cuts the wait in half.
             // The destination must execute the triggering frame exactly once.
             if moving {
-                self.dest = Some(owner);
+                self.dest = Some(dest);
                 return;
             }
             if mask.is_power_of_two() {
@@ -160,7 +184,8 @@ impl Database for Hybrid<'_> {
 
     fn moving(&self) -> bool { self.dest.is_some() }
 
-    fn finish(&mut self) -> Option<usize> {
+    fn finish(&mut self, affinity: &mut u64) -> Option<usize> {
+        *affinity = self.affinity;
         self.reset();
         self.dest.take()
     }

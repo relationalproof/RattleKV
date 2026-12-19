@@ -96,7 +96,7 @@ impl Database for Owner<'_> {
 
     fn moving(&self) -> bool { self.dest.is_some() }
 
-    fn finish(&mut self) -> Option<usize> {
+    fn finish(&mut self, _affinity: &mut u64) -> Option<usize> {
         // No benefit from local batching when the client waits for each
         // reply. Do not accumulate visits across socket reads or clients.
         self.streak = 0;
@@ -120,14 +120,14 @@ impl Owner<'_> {
 #[derive(Clone)]
 pub enum Mode {
     Owners(u8),
-    Hybrid(Option<Arc<crate::hybrid::Load>>),
+    Hybrid(crate::hybrid::Policy),
 }
 
 fn run(socket: TcpListener, poll: epoll::Poll, link: Transport,
        stores: &[RwLock<Store>], mode: Mode) -> io::Result<()> {
     match mode {
-        Mode::Hybrid(load) => {
-            let db = crate::hybrid::Hybrid::new(stores, link.id, link.inboxes.len(), load);
+        Mode::Hybrid(policy) => {
+            let db = crate::hybrid::Hybrid::new(stores, link.id, link.inboxes.len(), policy);
             event_loop(socket, poll, db, Some(link))
         }
         Mode::Owners(threshold) => {
