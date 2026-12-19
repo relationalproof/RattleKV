@@ -133,18 +133,31 @@ impl Blocks {
         Some(self.remove_back())
     }
 
+    // The suffix beginning at the returned offset is a run of consecutive
+    // logical elements. Callers can consume it before locating another block.
+    fn chunk(&self, i: usize) -> (&Block, usize)
+        requires { i < length self.now }
+        ensures valid { result.1 < length result.0.now }
+        ensures start { get_elem? self.now i ≡ get_elem? result.0.now result.1 }
+        ensures bound { i + (length result.0.now - result.1) ≤ length self.now }
+        ensures run { (j : ℕ) → j < length result.0.now - result.1 → get_elem? self.now (i + j) ≡ get_elem? result.0.now (result.1 + j) }
+    {
+        let first = self.first.len();
+        if i < first { return (&self.first, i); }
+        let rest = i - first;
+        let block = rest / WIDTH;
+        if block < self.middle.len() {
+            return (&self.middle[block], rest % WIDTH);
+        }
+        (&self.last, rest - self.middle.len() * WIDTH)
+    }
+
     pub fn at(&self, i: usize) -> &[u8]
         requires { i < length self.now }
         ensures { get_elem? self.now i ≡ Some result.now }
     {
-        let first = self.first.len();
-        if i < first { return self.first[i].as_slice(); }
-        let rest = i - first;
-        let block = rest / WIDTH;
-        if block < self.middle.len() {
-            return self.middle[block][rest % WIDTH].as_slice();
-        }
-        self.last[rest - self.middle.len() * WIDTH].as_slice()
+        let (q, offset) = self.chunk(i);
+        q[offset].as_slice()
     }
 }
 
@@ -227,6 +240,19 @@ impl Hybrid {
         match self {
             Hybrid::Small(q) => q.pop_back(),
             Hybrid::Large(q) => q.pop_back(),
+        }
+    }
+
+    pub fn chunk(&self, i: usize) -> (&Block, usize)
+        requires { i < length self.now }
+        ensures valid { result.1 < length result.0.now }
+        ensures start { get_elem? self.now i ≡ get_elem? result.0.now result.1 }
+        ensures bound { i + (length result.0.now - result.1) ≤ length self.now }
+        ensures run { (j : ℕ) → j < length result.0.now - result.1 → get_elem? self.now (i + j) ≡ get_elem? result.0.now (result.1 + j) }
+    {
+        match self {
+            Hybrid::Small(q) => (q.as_ref(), i),
+            Hybrid::Large(q) => q.chunk(i),
         }
     }
 }

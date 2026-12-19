@@ -60,8 +60,9 @@ BLOCK_MUTATIONS = [
     ("lib", "remove_back", "pull_back(&mut self.middle)", "self.middle.pop_front().unwrap()"),
     ("lib", "pop_front", "Some(self.remove_front())", "Some(self.remove_back())"),
     ("lib", "pop_back", "Some(self.remove_back())", "Some(self.remove_front())"),
-    ("lib", "at", "rest % WIDTH", "rest % (WIDTH - 1)"),
-    ("lib", "at", "rest - self.middle.len() * WIDTH", "0"),
+    ("lib", "at", "q[offset].as_slice()", "q[0].as_slice()"),
+    ("lib", "chunk", "rest % WIDTH", "rest % (WIDTH - 1)"),
+    ("lib", "chunk", "rest - self.middle.len() * WIDTH", "0"),
     ("lib", "len", "        self.count\n", "        self.first.len()\n"),
 ]
 
