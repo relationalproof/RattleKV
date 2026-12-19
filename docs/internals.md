@@ -4,8 +4,9 @@
 
 ## Request handling
 
-One level-triggered Linux [epoll loop](../src/epoll.rt) owns all clients and
-the keyspace. A vector indexed by socket descriptor holds optional clients.
+By default, one level-triggered Linux [epoll loop](../src/epoll.rt) owns
+all clients and the keyspace. A vector indexed by socket descriptor holds
+optional clients.
 Closing a client clears the slot and drops its buffers. A new connection
 reusing that descriptor starts with empty buffers. This avoids hashing on
 each event. Slot storage remains allocated up to the highest descriptor
@@ -33,6 +34,53 @@ liburing. See the [transport comparison](../results/uring.md) for the two
 builds and the epoll control. The [multishot experiment](../results/multishot.md)
 also measures a receive that can deliver multiple buffers before being
 submitted again.
+
+## Experimental epoll workers
+
+Set `RATTLEKV_WORKERS` to a count from 1 to 64 on the standalone server.
+The [workers](../src/shards.rt) share a nonblocking TCP listener. Each
+connection stays on the loop that accepted it. The kernel distributes
+accepts, so a few busy clients may load one loop disproportionately.
+Parallelism comes from separate connections. A pipeline on one socket
+still executes sequentially.
+
+The default server has one store and takes no shard locks. Even a single
+experimental worker uses 64 stores, each protected by a read-write lock.
+The low six bits of FNV-1a over the binary key select the store. This
+mapping is local to one process and is unrelated to Redis Cluster slots.
+Each loop has its own descriptor table, read buffer and polling budget.
+
+The [key range](../src/expiry.rt) used for expiry also drives routing.
+When adding a multi-key command, include every source and destination
+there. A 64-bit mask deduplicates shards. Workers acquire locks in
+ascending shard order regardless of key order and hold them until the
+command completes. No lock is held during socket I/O.
+
+- GET, MGET, EXISTS and SINTERCARD use shared locks. Readers check absolute
+  deadlines against one timestamp taken after acquiring the locks.
+- Other commands use exclusive locks. A single-shard request runs directly
+  on that store. For multiple shards, the worker moves the affected entries
+  and deadlines into a temporary store, runs the usual command once, then
+  returns the remaining entries to their shards even on error replies.
+  Repeated keys move once. This preserves aliases and avoids copying
+  collection contents, but adds map and timer updates.
+- A worker tracks shards with pending timers after each exclusive command.
+  Its next epoll timeout includes those shards even after the client leaves.
+  Several workers can wake for the same timer. Each holds one lock at a
+  time during cleanup and processes at most 64 expired keys per shard per
+  turn. Many active timer queues can increase lock traffic.
+
+The locking protocol and concurrent execution are outside the AnTT proofs.
+Run the [cross-worker tests](../tests/shards.py) on Linux with access to
+`/proc`. They inspect epoll registrations to ensure that two loops each
+serve a writer and a reader. They race opposite key orders, include both
+colliding and distinct shards, and check deadlines after failed writes
+and destination aliases.
+
+```sh
+python3 tests/check.py --workers 4
+python3 tests/shards.py
+```
 
 ## One keyspace, four value types
 
@@ -123,7 +171,7 @@ ordered set of timers. Replacing a deadline removes its old timer, so an
 earlier deadline cannot delete a newly written value. When the index is
 empty, ordinary commands skip the clock read.
 
-The loop wakes for the earliest deadline and collects at most 64 expired
+The default loop wakes for the earliest deadline and collects at most 64 expired
 keys before checking for ready sockets. While a backlog remains, commands
 check the keys they access against a single timestamp. The
 [backlog test](../tests/expiry_bench.py) exercises this behavior on a
