@@ -54,6 +54,7 @@ pub enum Buffers {
     Single,
     Double,
     Rolling,
+    Adaptive,
 }
 
 struct Batch {
@@ -66,6 +67,12 @@ impl Batch {
     fn new(worker: usize, parse_io: bool) -> Batch {
         let parsed = if parse_io { Some(Box::new(Parsed::new())) } else { None };
         Batch { worker, clients: Vec::new(), parsed }
+    }
+
+    // A large read may contain a pipeline even with only one client.
+    // Examine at most three lengths and never parse speculatively here.
+    fn substantial(&self) -> bool {
+        self.clients.len() >= 4 || self.clients.iter().any(|(c, _)| c.input.len() >= 512)
     }
 
     fn run(&mut self, store: &mut Store) {
@@ -81,7 +88,12 @@ impl Batch {
 
 fn complete(replies: &Receiver<Batch>, poll: &epoll::Poll, clients: &mut [Option<Client>],
             placement: &Option<Arc<Placement>>) -> Batch {
-    let mut batch = replies.recv().expect("store owner exited");
+    let batch = replies.recv().expect("store owner exited");
+    deliver(batch, poll, clients, placement)
+}
+
+fn deliver(mut batch: Batch, poll: &epoll::Poll, clients: &mut [Option<Client>],
+           placement: &Option<Arc<Placement>>) -> Batch {
     while let Some((mut client, more)) = batch.clients.pop() {
         if let Ok(Action::Keep) = client.deliver(poll, more) {
             let fd = client.stream.as_raw_fd() as usize;
@@ -149,16 +161,26 @@ fn frontend(listener: TcpListener, mut poll: epoll::Poll, worker: usize, mode: B
                 }
             }
         }
-        // Only the rolling mode can carry a batch into the next turn.
+        // Rolling and adaptive can carry a batch into the next turn.
         // Once both buffers are out, always take the oldest reply before
         // polling again. A turn with no new work drains the last reply.
         if !batch.clients.is_empty() {
+            let adaptive = mode == Buffers::Adaptive && batch.substantial();
             assert!(submit.send(batch).is_ok());
-            if mode == Buffers::Rolling {
+            if mode == Buffers::Rolling || adaptive {
                 batch = match spare.take() {
                     Some(free) => free,
                     None => complete(&replies, &poll, &mut clients, &placement),
                 };
+                // Exactly one batch remains. Prefer an available reply
+                // over another poll. An empty channel permits one poll.
+                if adaptive {
+                    match replies.try_recv() {
+                        Ok(reply) => spare = Some(deliver(reply, &poll, &mut clients, &placement)),
+                        Err(mpsc::TryRecvError::Empty) => {}
+                        Err(mpsc::TryRecvError::Disconnected) => panic!("store owner exited"),
+                    }
+                }
                 continue;
             }
             batch = complete(&replies, &poll, &mut clients, &placement);

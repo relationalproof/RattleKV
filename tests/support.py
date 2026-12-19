@@ -84,7 +84,7 @@ def running_server(name, cpu=None, baseline=None, *, poll_budget=None, workers=N
                 raise ValueError((dispatch, parse))
             env["RATTLEKV_DISPATCH_PARSE"] = parse
         if buffers is not None:
-            if dispatch is None or str(buffers) not in ("1", "2", "rolling"):
+            if dispatch is None or str(buffers) not in ("1", "2", "rolling", "adaptive"):
                 raise ValueError((dispatch, buffers))
             env["RATTLEKV_DISPATCH_BUFFERS"] = str(buffers)
         if dispatch is not None:

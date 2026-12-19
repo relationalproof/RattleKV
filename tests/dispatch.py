@@ -209,10 +209,10 @@ def races(buffers, parse):
         expiry(port, 8)
         print("PASS one frontend, large half-closed pipeline and idle expiry")
 
-        if buffers == "rolling":
+        if buffers in ("rolling", "adaptive"):
             rolling_tails(port, pid)
             print("PASS overlapping reply-limited pipelines with half closes")
-        if buffers in (2, "rolling"):
+        if buffers in (2, "rolling", "adaptive"):
             for size in (7, 8, 9, 128, 129):
                 burst(port, pid, size)
             for empty in ("first", "last"):
@@ -224,7 +224,7 @@ if __name__ == "__main__":
     invalid_modes()
     print("PASS invalid dispatch counts, buffer depths and conflicting modes")
     for parse in ("owner", "io"):
-        for buffers in (1, 2, "rolling"):
+        for buffers in (1, 2, "rolling", "adaptive"):
             print(f"dispatch parser={parse} buffers={buffers}")
             placement(parse, buffers)
             print("PASS balanced idle, close, refill and burst placement")

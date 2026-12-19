@@ -996,7 +996,7 @@ def main():
     routing.add_argument("--balance", action="store_true", help="limit handoffs to busy hybrid loops")
     parser.add_argument("--accept", choices=["shared", "balanced"], help="dispatch connection placement")
     parser.add_argument("--parse", choices=["owner", "io"], help="RESP parser placement for dispatch")
-    parser.add_argument("--buffers", choices=["1", "2", "rolling"], help="dispatch buffering policy")
+    parser.add_argument("--buffers", choices=["1", "2", "rolling", "adaptive"], help="dispatch buffering policy")
     modes.add_argument("--dispatch", type=int, help="use one store owner plus I/O threads (total count)")
     modes.add_argument("--hybrid", type=int, help="exercise adaptive socket handoff across shared shards")
     modes.add_argument("--owners", type=int, help="exercise owner routing and socket handoff")
