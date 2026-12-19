@@ -246,6 +246,14 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Double-buffered dispatch](results/double.md) overlapped socket writes
+with command execution. On four shared keys at depth 16, it beat the
+original Dispatch in 14 of 16 rounds with 640,000 MSET commands per
+sample. Median throughput reached 5.41× and 6.43× Redis with four I/O
+threads in two runs. In longer comparisons against single buffering,
+the gains narrowed to 19.9% and 1.4%. Tail latency and CPU cost varied
+by workload, so the second buffer remains optional.
+
 [Single-store dispatch](results/dispatch.md) reached 4.89–4.90M INCR/s
 on one counter and 3.50–4.34M MSET/s on four shared keys at pipeline
 depth 16. These medians from two six-round runs were 1.66–2.50× and
