@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier
 from expiry_bench import backlog
+from hashes import hash_commands
 from support import REDIS, bulk, connect, frame, receive, running_server, server
 
 
@@ -598,7 +599,8 @@ def mixed_frames(port):
 
 def main():
     requests = (list(commands()) + list(deadline_commands()) + list(string_options())
-                + list(byte_ranges()) + list(mixed_commands()) + list(mixed_strings()))
+                + list(byte_ranges()) + list(mixed_commands()) + list(mixed_strings())
+                + list(hash_commands()))
     with server("Redis") as ref, running_server("RattleKV") as (port, pid):
         for i, (expected, actual) in enumerate(zip(check_stream(ref, requests),
                                                   check_stream(port, requests), strict=True)):

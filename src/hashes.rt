@@ -1,0 +1,49 @@
+use crate::{bounds, bulk, kv, wrong, Store, WRONG_TYPE};
+use crate::kv::{Fields, Value};
+use std::io::Write;
+
+fn set_pairs(fields: &mut Fields, args: &[&[u8]], count: usize) -> usize {
+    let mut added = 0;
+    for i in 0..count {
+        if kv::put_field(fields, args[2 * i + 2], args[2 * i + 3]) { added += 1; }
+    }
+    added
+}
+
+pub fn set(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
+    // Exclude the hash key from the count. Validate before creating a key.
+    let count = match bounds::mset_pairs(args.len() - 1) {
+        Some(n) => n,
+        None => return wrong(out, "hset"),
+    };
+    let key = args[1];
+    let added = match db.rows.get_mut(key) {
+        Some(Value::Bytes(_)) => return out.extend_from_slice(WRONG_TYPE),
+        Some(Value::Hash(fields)) => set_pairs(fields, args, count),
+        None => {
+            let mut fields = Fields::new();
+            let added = set_pairs(&mut fields, args, count);
+            kv::put_hash(&mut db.rows, key, fields);
+            added
+        }
+    };
+    write!(out, ":{}\r\n", added).unwrap();
+}
+
+pub fn read(db: &Store, args: &[&[u8]], out: &mut Vec<u8>, multi: bool) {
+    if multi {
+        if args.len() < 3 { return wrong(out, "hmget"); }
+    } else if args.len() != 3 { return wrong(out, "hget"); }
+    let fields = match kv::get(&db.rows, args[1]) {
+        Some(Value::Bytes(_)) => return out.extend_from_slice(WRONG_TYPE),
+        Some(Value::Hash(fields)) => Some(fields),
+        None => None,
+    };
+    if multi { write!(out, "*{}\r\n", args.len() - 2).unwrap(); }
+    for i in 2..args.len() {
+        match fields.and_then(|map| kv::get(map, args[i])) {
+            Some(value) => bulk(out, value),
+            None => out.extend_from_slice(b"$-1\r\n"),
+        }
+    }
+}

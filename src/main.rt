@@ -3,6 +3,7 @@
 mod bounds;
 mod epoll;
 mod expiry;
+mod hashes;
 mod integer;
 mod kv;
 mod resp;
@@ -134,6 +135,10 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         }
         if nx { out.extend_from_slice(b":1\r\n"); }
         else { out.extend_from_slice(b"+OK\r\n"); }
+    } else if cmd.eq_ignore_ascii_case(b"HSET") {
+        hashes::set(db, args, out);
+    } else if cmd.eq_ignore_ascii_case(b"HGET") || cmd.eq_ignore_ascii_case(b"HMGET") {
+        hashes::read(db, args, out, cmd.len() == 5);
     } else if cmd.eq_ignore_ascii_case(b"TYPE") {
         if n != 2 { return wrong(out, "type"); }
         match kv::get(&db.rows, args[1]) {

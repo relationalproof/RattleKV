@@ -57,3 +57,29 @@ pub fn put(rows: &mut Rows, key: &[u8], data: &[u8])
     }
     rows.insert(key.to_vec(), Value::Bytes(data.to_vec()));
 }
+
+// The return value is the contribution of this pair to HSET's reply.
+// In particular, storing the same field twice only counts it once.
+pub fn put_field(fields: &mut Fields, name: &[u8], data: &[u8]) -> bool
+    ensures fresh { result ≡ not (is_some (lookup fields.old (list_eq eqb name.now))) }
+    ensures stored { lookup fields.new (list_eq eqb name.now) ≡ Some data.now }
+    ensures others { (q : List ℕ) → list_eq eqb name.now q ≡ false → lookup fields.new (list_eq eqb q) ≡ lookup fields.old (list_eq eqb q) }
+{
+    if let Some(value) = fields.get_mut(name) {
+        overwrite(value, data);
+        return false;
+    }
+    fields.insert(name.to_vec(), data.to_vec());
+    true
+}
+
+pub fn put_hash(rows: &mut Rows, key: &[u8], fields: Fields)
+    ensures stored { lookup rows.new (list_eq eqb key.now) ≡ Some (types.kv-Value.Hash fields) }
+    ensures others { (q : List ℕ) → list_eq eqb key.now q ≡ false → lookup rows.new (list_eq eqb q) ≡ lookup rows.old (list_eq eqb q) }
+{
+    if let Some(current) = rows.get_mut(key) {
+        *current = Value::Hash(Box::new(fields));
+        return;
+    }
+    rows.insert(key.to_vec(), Value::Hash(Box::new(fields)));
+}

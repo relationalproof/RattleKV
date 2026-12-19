@@ -17,6 +17,9 @@ MUTATIONS = [
     ("bounds", "write_end", "size > 1048576 - offset", "size >= 1048576 - offset"),
     ("bounds", "poll_window", "previous >= 64", "previous > 65"),
     ("kv", "put", "Value::Hash(_) => *value = Value::Bytes(data.to_vec())", "Value::Hash(_) => {}"),
+    ("kv", "put_hash", "rows.insert(key.to_vec(), Value::Hash(Box::new(fields)));",
+     "rows.insert(key.to_vec(), Value::Bytes(Vec::new()));"),
+    ("kv", "put_field", "overwrite(value, data);\n        return false;", "overwrite(value, data);\n        return true;"),
     ("kv", "overwrite", "data.clone_into(value);", "value.clear();"),
 ]
 
