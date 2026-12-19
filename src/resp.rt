@@ -86,6 +86,21 @@ pub fn short_pair(input: &[u8]) -> bool {
 
 pub fn items<'a>(input: &'a [u8], mut pos: usize, args: &mut [&'a [u8]]) -> Result<usize, Failure> {
     for i in 0..args.len() {
+        // A two-digit bulk occupies 17..106 bytes including its framing.
+        // Use offsets relative to this bulk and retain the general parser
+        // for fragments, other widths and frames near the size limit.
+        let rest = &input[pos..];
+        if rest.len() >= 17 && pos <= LIMIT - 106 && rest[0] == b'$'
+            && rest[3] == b'\r' && rest[4] == b'\n' {
+            if let Some(size) = bounds::two_digits(rest[1], rest[2]) {
+                let end = 5 + size;
+                if end + 2 <= rest.len() && rest[end] == b'\r' && rest[end + 1] == b'\n' {
+                    args[i] = &rest[5..end];
+                    pos += end + 2;
+                    continue;
+                }
+            }
+        }
         let (start, end) = item(input, pos)?;
         args[i] = &input[start..end];
         pos = end + 2;
