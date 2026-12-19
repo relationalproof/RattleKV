@@ -6,6 +6,7 @@ import os
 import platform
 import statistics
 import subprocess
+from contextlib import nullcontext
 from pathlib import Path
 
 import limit_bench
@@ -88,26 +89,32 @@ def check_layouts():
             assert len({shard_writes.shard(group[0]) % 4 for group in groups}) == 4
 
 
-def run(port, pid, cpus, case, depth, count):
+def run(port, pid, cpus, case, depth, count, *, measurement=None):
+    if measurement is None:
+        measurement = nullcontext()
     if case == "INCR":
         shard_writes.counter(port, pid, cpus, depth, count // 10)
-        return shard_writes.counter(port, pid, cpus, depth, count)
+        with measurement:
+            return shard_writes.counter(port, pid, cpus, depth, count)
     if case == "SINTERCARD":
         populate(port)
         items, hits, _ = limit_bench.configure(port, 2, stop_at_21=True)
         limit_bench.check(port, items, hits)
         shard_bench.measure(port, pid, cpus, case, depth, count // 10)
-        row = shard_bench.measure(port, pid, cpus, case, depth, count)
+        with measurement:
+            row = shard_bench.measure(port, pid, cpus, case, depth, count)
         limit_bench.check(port, items, hits)
         return dict(layout=case, **row)
     if case not in ("GET", "SET"):
         shard_writes.measure(port, pid, cpus, case, depth, count // 10)
-        return shard_writes.measure(port, pid, cpus, case, depth, count)
+        with measurement:
+            return shard_writes.measure(port, pid, cpus, case, depth, count)
     preload(port)
     shard_bench.measure(port, pid, cpus, case, depth, count // 10)
     if case == "SET":
         preload(port)
-    row = shard_bench.measure(port, pid, cpus, case, depth, count)
+    with measurement:
+        row = shard_bench.measure(port, pid, cpus, case, depth, count)
     if case == "SET":
         verify_writes(port)
     else:

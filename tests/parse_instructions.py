@@ -6,13 +6,13 @@ import os
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 from statistics import median
 
-from owner_bench import DISPATCH_HOT_CASES, PARSE_PAIR, schedule
+from owner_bench import DISPATCH_HOT_CASES, PARSE_PAIR, run, schedule
 from rpop_probe import build
 from shard_bench import pin_threads, thread_ns
-from shard_writes import counter, measure
 from support import ROOT, running_server
 
 
@@ -31,13 +31,8 @@ def counters(text, tids):
     return [counts[tid] for tid in tids]
 
 
-def sample(port, pid, cpus, case, depth, count):
-    def load(requests):
-        if case == "INCR":
-            return counter(port, pid, cpus, depth, requests)
-        return measure(port, pid, cpus, case, depth, requests)
-
-    load(count // 10)
+@contextmanager
+def counting(pid, counts):
     tids = list(thread_ns(pid))
     # perf starts its child once the counters are attached. Keep the child
     # alive across all four generators, counting only the server threads.
@@ -50,12 +45,17 @@ def sample(port, pid, cpus, case, depth, count):
             try:
                 if perf.stdout.readline() != b"ready\n":
                     raise RuntimeError("perf failed to attach")
-                row = load(count)
+                yield
             finally:
                 perf.stdin.close()
             if perf.wait(timeout=10):
                 raise RuntimeError("perf stat failed")
-        counts = counters(log.read_text(), tids)
+        counts.extend(counters(log.read_text(), tids))
+
+
+def sample(port, pid, cpus, case, depth, count):
+    counts = []
+    row = run(port, pid, cpus, case, depth, count, measurement=counting(pid, counts))
     return dict(layout=case, pipeline=depth, requests=count, instructions=counts,
                 thread_ms=row["thread_ms"], host_busy_fraction=row["host_busy_fraction"])
 

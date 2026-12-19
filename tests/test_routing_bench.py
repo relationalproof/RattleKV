@@ -2,6 +2,7 @@
 import json
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import call, patch
 
@@ -9,7 +10,7 @@ from balance_report import validate
 from dispatch_probe import summarize
 from owner_bench import (DISPATCH_CASES, DISPATCH_HOT_CASES, DOUBLE_MODES, DOUBLE_PAIR,
                          EXECUTION_CASES, EXECUTION_LONG, EXECUTION_MODES, EXECUTION_PAIR, EXECUTION_SINGLE,
-                         LOCK_CASES, LOCK_MODES, PARSE_MODES, PARSE_PAIR, resume, schedule)
+                         LOCK_CASES, LOCK_MODES, PARSE_MODES, PARSE_PAIR, resume, run, schedule)
 from parse_instructions import counters
 from shard_bench import pin_threads, thread_ns
 from shard_writes import counter
@@ -42,6 +43,36 @@ class Startup(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "expected 2 request threads"):
                 pin_threads(14, [2, 3], "RattleKV")
             pin.assert_not_called()
+
+
+class Measurement(unittest.TestCase):
+    def test_exclude_warmup_and_preload(self):
+        events = []
+
+        @contextmanager
+        def record():
+            events.append("start")
+            yield
+            events.append("stop")
+
+        def load(*args):
+            events.append(args[-1])
+            return {}
+
+        for case in ("GET", "SET", "SINTERCARD", "INCR", "hot", "split"):
+            events.clear()
+            with (self.subTest(case=case), patch("owner_bench.populate"),
+                  patch("owner_bench.limit_bench.configure", return_value=([], [], 0)),
+                  patch("owner_bench.limit_bench.check", side_effect=load),
+                  patch("owner_bench.preload", side_effect=lambda *a, **kw: events.append("preload")),
+                  patch("owner_bench.verify_writes", side_effect=load),
+                  patch("shard_bench.measure", side_effect=load),
+                  patch("shard_writes.counter", side_effect=load),
+                  patch("shard_writes.measure", side_effect=load)):
+                run(0, 0, [], case, 16, 640, measurement=record())
+                start = events.index("start")
+                self.assertIn(64, events[:start])
+                self.assertEqual(events[start:start + 3], ["start", 640, "stop"])
 
 
 class HotCounter(unittest.TestCase):
