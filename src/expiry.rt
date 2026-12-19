@@ -66,26 +66,43 @@ impl Store {
         kv::remove(&mut self.rows, key).is_some()
     }
 
-    // Use a single timestamp across all keys of one command. Avoid clock
-    // reads on ordinary requests when no keys have an expiry.
-    pub fn refresh(&mut self) -> i64 {
+    // A command must never observe expired data, even if collection is
+    // behind. Use one timestamp for all its keys. MSET overwrites each key
+    // unconditionally and already cancels old timers in put().
+    pub fn refresh(&mut self, args: &[&[u8]]) -> i64 {
         if self.timers.is_empty() { return 0; }
         let now = now_ms();
-        while let Some((when, _)) = self.timers.first() {
-            if *when >= now { break; }
-            let (_, key) = self.timers.pop_first().unwrap();
-            self.deadlines.remove(&key);
-            kv::remove(&mut self.rows, &key);
+        if let Some((when, _)) = self.timers.first() {
+            if *when >= now { return now; }
+        }
+        let cmd = args[0];
+        let multi = cmd.eq_ignore_ascii_case(b"MGET") || cmd.eq_ignore_ascii_case(b"DEL")
+            || cmd.eq_ignore_ascii_case(b"EXISTS");
+        let end = if multi { args.len() } else { args.len().min(2) };
+        for i in 1..end {
+            if let Some(t) = self.deadlines.get(args[i]) {
+                if *t < now { self.remove(args[i]); }
+            }
         }
         now
     }
 
+    // Bound background work per epoll turn. While a backlog remains,
+    // poll once without sleeping so that ready clients get a turn too.
     pub fn timeout(&mut self) -> u32 {
-        let now = self.refresh();
-        match self.timers.first() {
-            Some((when, _)) => ((*when - now).min(2147483646) + 1) as u32,
-            None => u32::MAX,
+        if self.timers.is_empty() { return u32::MAX; }
+        let now = now_ms();
+        for _ in 0..64 {
+            match self.timers.first() {
+                None => return u32::MAX,
+                Some((when, _)) if *when >= now => return ((*when - now).min(2147483646) + 1) as u32,
+                _ => {}
+            }
+            let (_, key) = self.timers.pop_first().unwrap();
+            self.deadlines.remove(&key);
+            kv::remove(&mut self.rows, &key);
         }
+        0
     }
 
     pub fn ttl(&self, key: &[u8], now: i64, time: Time) -> i64 {

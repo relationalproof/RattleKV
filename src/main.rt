@@ -49,7 +49,7 @@ fn get(db: &Store, key: &[u8], out: &mut Vec<u8>) {
 }
 
 fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
-    let now = db.refresh();
+    let now = db.refresh(args);
     let cmd = args[0];
     let n = args.len();
     if cmd.eq_ignore_ascii_case(b"GET") {

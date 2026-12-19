@@ -51,7 +51,7 @@ impl Poll {
     pub fn wait(&mut self, sleep_ms: u32) -> io::Result<usize> {
         // A cold loop probes once. Only consecutive ready batches justify
         // polling longer. After a quiet gap sleep until the next event.
-        let mut remaining = if self.active { self.poll_budget } else { self.poll_budget.min(1) };
+        let mut remaining = if sleep_ms == 0 { 0 } else if self.active { self.poll_budget } else { self.poll_budget.min(1) };
         loop {
             let timeout = if remaining == 0 { sleep_ms } else { 0 };
             let count = linux::epoll_wait(self.fd.as_raw_fd() as u32, &mut self.events, BATCH as u32, timeout);

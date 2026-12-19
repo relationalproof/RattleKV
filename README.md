@@ -55,8 +55,9 @@ RATTLEKV_POLL_BUDGET=0 ./bazel-bin/rattlekv 6380
   EXPIRETIME and PEXPIRETIME report absolute deadlines, and PERSIST removes
   a deadline without deleting the value. By default, successful
   SET and MSET discard the deadline. Failed conditional writes and INCR/DECR
-  preserve it. The event loop wakes for the next deadline and removes due
-  entries before dispatch. Large simultaneous expiry batches can delay clients.
+  preserve it. The event loop wakes for the next deadline and collects up
+  to 64 expired keys per turn. While collection is behind, commands also
+  check the keys they access against a single timestamp.
 - INCR and DECR operate on signed 64-bit decimal strings. A missing key starts at zero.
 - `EXISTS key [key ...]` counts each occurrence of an existing key.
 - `MSET key value [key value ...]` validates the whole request before writing.

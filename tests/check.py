@@ -6,6 +6,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier
+from expiry_bench import backlog
 from support import REDIS, bulk, connect, frame, receive, running_server, server
 
 
@@ -490,6 +491,8 @@ def main():
             millisecond_deadline(target)
         expiration(ref, port, pid)
         print("PASS idle expiry, renewal, cancellation and TTL preservation")
+        backlog(port, pid, 4096)
+        print("PASS reads and conditional writes while 4,096 keys expire")
         boundaries(port)
         print("PASS 1 MiB frame limit and failed SET NX leaves data intact")
         mixed_frames(port)
