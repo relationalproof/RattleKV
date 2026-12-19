@@ -6,12 +6,21 @@ from pathlib import Path
 from unittest.mock import call, patch
 
 from owner_bench import LOCK_CASES, LOCK_MODES, resume, schedule
-from shard_bench import pin_threads
+from shard_bench import pin_threads, thread_ns
 from shard_writes import counter
 from support import bulk
 
 
 class Startup(unittest.TestCase):
+    def test_main_thread_first(self):
+        with tempfile.TemporaryDirectory() as root:
+            paths = [Path(root) / tid / "schedstat" for tid in ("1000", "999", "7")]
+            for path in paths:
+                path.parent.mkdir()
+                path.write_text("10 11 12")
+            with patch("shard_bench.Path.glob", return_value=paths):
+                self.assertEqual(list(thread_ns(999)), ["999", "7", "1000"])
+
     def test_delayed_worker(self):
         with (patch("shard_bench.thread_ns", side_effect=[{"14": ()}, {"14": (), "17": ()}]),
               patch("shard_bench.os.sched_setaffinity") as pin,

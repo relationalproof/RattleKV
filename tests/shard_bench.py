@@ -32,8 +32,11 @@ CASES = [("GET", 1, 400000), ("SET", 1, 800000), ("SINTERCARD", 1, 320000),
 def thread_ns(pid):
     # CPU execution and runnable queue delay in nanoseconds. Sleeping on
     # an unavailable lock or in epoll does not count as run queue time.
-    return {path.parent.name: tuple(map(int, path.read_text().split()[:2]))
-            for path in sorted(Path(f"/proc/{pid}/task").glob("*/schedstat"))}
+    # Keep the main thread (the store owner in Dispatch) first even
+    # when a worker TID has more digits or the kernel wraps the PID range.
+    paths = Path(f"/proc/{pid}/task").glob("*/schedstat")
+    ordered = sorted(paths, key=lambda path: (int(path.parent.name) != pid, int(path.parent.name)))
+    return {path.parent.name: tuple(map(int, path.read_text().split()[:2])) for path in ordered}
 
 
 def pin_threads(pid, cpus, kind):

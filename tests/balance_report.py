@@ -57,6 +57,17 @@ def main():
         ("Server CPU in microseconds per command", lambda s: sum(s["thread_ms"]) * 1000 / s["requests"], ".3f", False),
         ("Worst generator p99 in milliseconds", lambda s: max(g["p99_latency_ms"] for g in s["generators"]), ".3f", False),
     ]
+    if "Dispatch" in names:
+        print("\n### Store owner time in Dispatch\n")
+        print("| Workload | Depth | On CPU | Runnable wait |")
+        print("|---|---:|---:|---:|")
+        for case, depth, _ in workloads:
+            samples = [s for s in rows if s["server"] == "Dispatch"
+                       and s["layout"] == case and s["pipeline"] == depth]
+            label = f"MSET {case}" if case.islower() else case
+            elapsed = [median(s[field][0] / (1000 * s["seconds"]) for s in samples)
+                       for field in ("thread_ms", "runnable_wait_ms")]
+            print(f"| {label} | {depth} | {elapsed[0]:.1%} | {elapsed[1]:.1%} |")
     for title, measure, fmt, higher in metrics:
         print(f"\n### {title}\n")
         baselines = ["Hybrid", "Balanced"] if "Locks" in names and "Balanced" in names else ["Hybrid"]
