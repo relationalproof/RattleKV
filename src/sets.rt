@@ -1,9 +1,9 @@
-use crate::{bulk, kv, wrong, Store, WRONG_TYPE};
+use crate::{bulk, kv, wrong, ReadView, Store, WRONG_TYPE};
 use crate::kv::{Members, Value};
 use std::io::Write;
 
-fn lookup<'a>(db: &'a Store, key: &[u8]) -> Result<Option<&'a Members>, ()> {
-    match kv::get(&db.rows, key) {
+fn lookup<'a, V: ReadView>(db: &'a V, key: &[u8]) -> Result<Option<&'a Members>, ()> {
+    match db.value(key) {
         Some(Value::Set(members)) => Ok(Some(members.as_ref())),
         Some(_) => Err(()),
         None => Ok(None),
@@ -76,7 +76,7 @@ enum Operation {
 
 // Resolve and type-check every source before computing a result, even
 // when the first key is missing. A destination may also be a source.
-fn combine(db: &Store, keys: &[&[u8]], op: Operation, result: &mut Members) -> Result<usize, ()> {
+fn combine<V: ReadView>(db: &V, keys: &[&[u8]], op: Operation, result: &mut Members) -> Result<usize, ()> {
     let empty = Members::new();
     let mut inputs = Vec::with_capacity(keys.len());
     for key in keys {
@@ -133,7 +133,7 @@ pub fn card_end(args: &[&[u8]]) -> Result<usize, &'static [u8]> {
     Ok(count + 2)
 }
 
-fn cardinality(db: &Store, args: &[&[u8]], out: &mut Vec<u8>) {
+pub fn cardinality<V: ReadView>(db: &V, args: &[&[u8]], out: &mut Vec<u8>) {
     if args.len() < 3 { return wrong(out, "sintercard"); }
     let end = match card_end(args) {
         Ok(end) => end,

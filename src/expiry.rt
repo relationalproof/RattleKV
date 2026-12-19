@@ -67,6 +67,15 @@ impl Store {
         Store { rows: kv::Rows::new(), deadlines: HashMap::new(), timers: BTreeSet::new() }
     }
 
+    // Shared readers cannot collect expired rows. Their scheduling worker
+    // still owns the wakeup and removes those rows in timeout().
+    pub fn live(&self, key: &[u8], now: i64) -> Option<&kv::Value> {
+        if let Some(when) = self.deadlines.get(key) {
+            if *when < now { return None; }
+        }
+        kv::get(&self.rows, key)
+    }
+
     pub fn has_timers(&self) -> bool {
         !self.timers.is_empty()
     }

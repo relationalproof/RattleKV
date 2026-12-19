@@ -1,8 +1,8 @@
 // Opt-in shared storage. A client stays on one epoll loop for its lifetime.
-use crate::{Database, Store, epoll, execute, expiry, worker_loop};
+use crate::{Database, ReadView, Store, Value, epoll, execute, expiry, sets, worker_loop};
 use std::io;
 use std::net::TcpListener;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, RwLock, RwLockReadGuard};
 use std::thread;
 
 const SHARDS: usize = 64;
@@ -16,13 +16,37 @@ fn shard(key: &[u8]) -> usize {
     h as usize & (SHARDS - 1)
 }
 
+// A sorted guard vector is indexed by the number of lower bits in the mask.
+fn rank(mask: u64, bit: u64) -> usize {
+    (mask & (bit - 1)).count_ones() as usize
+}
+
+struct Snapshot<'a> {
+    mask: u64,
+    guards: Vec<RwLockReadGuard<'a, Store>>,
+    now: i64,
+}
+
+impl ReadView for Snapshot<'_> {
+    fn value(&self, key: &[u8]) -> Option<&Value> {
+        self.guards[rank(self.mask, 1u64 << shard(key))].live(key, self.now)
+    }
+}
+
 struct Worker {
-    stores: Arc<Vec<Mutex<Store>>>,
+    stores: Arc<Vec<RwLock<Store>>>,
     armed: u64,
 }
 
 impl Database for Worker {
     fn command(&mut self, args: &[&[u8]], out: &mut Vec<u8>) {
+        let cmd = args[0];
+        if args.len() == 2 && crate::matches_three(cmd, b"get") {
+            let store = self.stores[shard(args[1])].read().unwrap();
+            let now = if store.has_timers() { expiry::now_ms() } else { 0 };
+            crate::get(store.live(args[1], now), out);
+            return;
+        }
         let (start, end, step) = expiry::key_range(args);
         let mut mask = 0u64;
         let mut i = start;
@@ -32,8 +56,26 @@ impl Database for Worker {
         }
         // Includes keyless commands and malformed requests.
         if mask == 0 { mask = 1; }
+        if cmd.eq_ignore_ascii_case(b"SINTERCARD") || cmd.eq_ignore_ascii_case(b"MGET")
+            || cmd.eq_ignore_ascii_case(b"EXISTS") {
+            let mut guards = Vec::with_capacity(mask.count_ones() as usize);
+            let mut pending = mask;
+            let mut timed = false;
+            while pending != 0 {
+                let store = self.stores[pending.trailing_zeros() as usize].read().unwrap();
+                timed |= store.has_timers();
+                guards.push(store);
+                pending &= pending - 1;
+            }
+            let now = if timed { expiry::now_ms() } else { 0 };
+            let view = Snapshot { mask, guards, now };
+            if cmd.eq_ignore_ascii_case(b"SINTERCARD") { sets::cardinality(&view, args, out); }
+            else if cmd.eq_ignore_ascii_case(b"MGET") { crate::mget(&view, args, out); }
+            else { crate::exists(&view, args, out); }
+            return;
+        }
         if mask.is_power_of_two() {
-            let mut store = self.stores[mask.trailing_zeros() as usize].lock().unwrap();
+            let mut store = self.stores[mask.trailing_zeros() as usize].write().unwrap();
             execute(&mut store, args, out);
             if store.has_timers() { self.armed |= mask; }
             return;
@@ -41,33 +83,31 @@ impl Database for Worker {
 
         // Acquire once per shard in ascending order. Keep all guards through
         // writeback, including on error replies and failed conditional writes.
-        let mut guards = Vec::new();
+        let mut guards = Vec::with_capacity(mask.count_ones() as usize);
         let mut pending = mask;
         while pending != 0 {
             let index = pending.trailing_zeros() as usize;
-            guards.push(self.stores[index].lock().unwrap());
+            guards.push(self.stores[index].write().unwrap());
             pending &= pending - 1;
         }
 
         // A temporary view lets the regular command engine handle aliases,
         // wrong types and expiry at a single timestamp. Values move by ownership.
         let mut view = Store::new();
-        for restore in [false, true] {
-            let mut i = start;
-            while i < end {
-                let key = args[i];
-                let bit = 1u64 << shard(key);
-                let rank = (mask & (bit - 1)).count_ones() as usize;
-                let store = &mut guards[rank];
-                if restore {
-                    view.transfer(store, key);
-                    if store.has_timers() { self.armed |= bit; }
-                } else {
-                    store.transfer(&mut view, key);
-                }
-                i += step;
-            }
-            if !restore { execute(&mut view, args, out); }
+        let mut i = start;
+        while i < end {
+            let bit = 1u64 << shard(args[i]);
+            guards[rank(mask, bit)].transfer(&mut view, args[i]);
+            i += step;
+        }
+        execute(&mut view, args, out);
+        i = start;
+        while i < end {
+            let bit = 1u64 << shard(args[i]);
+            let store = &mut guards[rank(mask, bit)];
+            view.transfer(store, args[i]);
+            if store.has_timers() { self.armed |= bit; }
+            i += step;
         }
     }
 
@@ -78,7 +118,7 @@ impl Database for Worker {
         let mut pending = self.armed;
         while pending != 0 {
             let index = pending.trailing_zeros() as usize;
-            let delay = self.stores[index].lock().unwrap().timeout();
+            let delay = self.stores[index].write().unwrap().timeout();
             if delay == u32::MAX { self.armed &= !(1u64 << index); }
             wait = wait.min(delay);
             pending &= pending - 1;
@@ -89,7 +129,7 @@ impl Database for Worker {
 
 pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize) -> io::Result<()> {
     let mut stores = Vec::new();
-    for _ in 0..SHARDS { stores.push(Mutex::new(Store::new())); }
+    for _ in 0..SHARDS { stores.push(RwLock::new(Store::new())); }
     let stores = Arc::new(stores);
     listener.set_nonblocking(true)?;
     for _ in 1..count {

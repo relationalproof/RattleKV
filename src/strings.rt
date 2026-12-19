@@ -68,7 +68,7 @@ pub fn extended(db: &mut Store, args: &[&[u8]], now: i64, set: bool, out: &mut V
         deadline = positive_deadline(unit, bytes, base, name, out);
         if deadline.is_none() { return; }
     }
-    if (!set || opts.get) && !crate::get(db, key, out) { return; }
+    if (!set || opts.get) && !crate::get(kv::get(&db.rows, key), out) { return; }
     if set {
         if (opts.nx || opts.xx) && !bounds::may_set(opts.nx, present) {
             if !opts.get { out.extend_from_slice(b"$-1\r\n"); }

@@ -59,9 +59,20 @@ fn wrong(out: &mut Vec<u8>, name: &str) {
     write!(out, "-ERR wrong number of arguments for '{}' command\r\n", name).unwrap();
 }
 
+// Callers provide a consistent view for the duration of a read command.
+trait ReadView {
+    fn value(&self, key: &[u8]) -> Option<&Value>;
+}
+
+impl ReadView for Store {
+    fn value(&self, key: &[u8]) -> Option<&Value> {
+        kv::get(&self.rows, key)
+    }
+}
+
 // Return false on a type error so GETSET and GETDEL leave the key intact.
-fn get(db: &Store, key: &[u8], out: &mut Vec<u8>) -> bool {
-    match kv::get(&db.rows, key) {
+fn get(value: Option<&Value>, out: &mut Vec<u8>) -> bool {
+    match value {
         Some(Value::Bytes(value)) => bulk(out, value),
         Some(_) => {
             out.extend_from_slice(WRONG_TYPE);
@@ -70,6 +81,28 @@ fn get(db: &Store, key: &[u8], out: &mut Vec<u8>) -> bool {
         None => out.extend_from_slice(b"$-1\r\n"),
     }
     true
+}
+
+fn mget<V: ReadView>(db: &V, args: &[&[u8]], out: &mut Vec<u8>) {
+    let n = args.len();
+    if n < 2 { return wrong(out, "mget"); }
+    write!(out, "*{}\r\n", n - 1).unwrap();
+    for i in 1..n {
+        match db.value(args[i]) {
+            Some(Value::Bytes(bytes)) => bulk(out, bytes),
+            _ => out.extend_from_slice(b"$-1\r\n"),
+        }
+    }
+}
+
+fn exists<V: ReadView>(db: &V, args: &[&[u8]], out: &mut Vec<u8>) {
+    let n = args.len();
+    if n < 2 { return wrong(out, "exists"); }
+    let mut present = 0;
+    for i in 1..n {
+        if db.value(args[i]).is_some() { present += 1; }
+    }
+    write!(out, ":{}\r\n", present).unwrap();
 }
 
 // Fixed-size matching lets the compiler inline the three ASCII comparisons.
@@ -85,7 +118,7 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
     let n = args.len();
     if matches_three(cmd, b"get") {
         if n != 2 { return wrong(out, "get"); }
-        get(db, args[1], out);
+        get(db.value(args[1]), out);
     } else if matches_three(cmd, b"set") {
         if n < 3 { return wrong(out, "set"); }
         if n > 3 { return strings::extended(db, args, now, true, out); }
@@ -114,11 +147,11 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         strings::range(db, args, out);
     } else if cmd.eq_ignore_ascii_case(b"GETSET") {
         if n != 3 { return wrong(out, "getset"); }
-        if !get(db, args[1], out) { return; }
+        if !get(db.value(args[1]), out) { return; }
         db.put(args[1], args[2]);
     } else if cmd.eq_ignore_ascii_case(b"GETDEL") {
         if n != 2 { return wrong(out, "getdel"); }
-        if !get(db, args[1], out) { return; }
+        if !get(db.value(args[1]), out) { return; }
         db.remove(args[1]);
     } else if cmd.eq_ignore_ascii_case(b"SETEX") || cmd.eq_ignore_ascii_case(b"PSETEX") {
         strings::setex(db, args, now, cmd.eq_ignore_ascii_case(b"PSETEX"), out);
@@ -126,14 +159,7 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         if n < 2 { return wrong(out, "getex"); }
         strings::extended(db, args, now, false, out);
     } else if cmd.eq_ignore_ascii_case(b"MGET") {
-        if n < 2 { return wrong(out, "mget"); }
-        write!(out, "*{}\r\n", n - 1).unwrap();
-        for i in 1..n {
-            match kv::get(&db.rows, args[i]) {
-                Some(Value::Bytes(bytes)) => bulk(out, bytes),
-                _ => out.extend_from_slice(b"$-1\r\n"),
-            }
-        }
+        mget(db, args, out);
     } else if cmd.eq_ignore_ascii_case(b"MSET") || cmd.eq_ignore_ascii_case(b"MSETNX")
         || cmd.eq_ignore_ascii_case(b"SETNX") {
         let single = cmd.eq_ignore_ascii_case(b"SETNX");
@@ -209,12 +235,7 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         if n != 3 { return wrong(out, if subtract { "decrby" } else { "incrby" }); }
         integer::change_by(&mut db.rows, args[1], args[2], subtract, out);
     } else if cmd.eq_ignore_ascii_case(b"EXISTS") {
-        if n < 2 { return wrong(out, "exists"); }
-        let mut present = 0;
-        for i in 1..n {
-            if kv::exists(&db.rows, args[i]) { present += 1; }
-        }
-        write!(out, ":{}\r\n", present).unwrap();
+        exists(db, args, out);
     } else if cmd.eq_ignore_ascii_case(b"DEL") {
         if n < 2 { return wrong(out, "del"); }
         let mut deleted = 0;
