@@ -39,11 +39,16 @@ def overlaps(port, pid):
         assert counts(pid, 3)[second] == 1
         e, seen = add([20], 4)
         assert seen[second] == 2
-        # Release the last references, including one via a malformed tail.
+        # d alone claims shard 16. Closing it must free that bit while
+        # e stays on the same loop and keeps shard 20 assigned.
         d.sendall(b"*0\r\n")
         with d.makefile("rb") as stream:
             assert stream.readline() == b"-ERR Protocol error\r\n"
             assert not stream.read(1)
+        assert counts(pid, 3)[second] == 1
+        f, seen = add([16], 4)
+        assert seen[first] == 2 and seen[second] == 1, seen
+        f.close()
         e.close()
         assert counts(pid, 2)[second] == 0
         # Reusing shard 20 must now follow the new joint writer on loop 0.
