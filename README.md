@@ -262,6 +262,13 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Fixed-input MSET replay](results/short-replay.md) reproduced a
+3.3–5.9% increase in user cycles for the short-string prototype
+with 262,144 keys and 64-byte values. Bypassing the length check
+saved about 10 instructions per command but did not recover the
+lost cycles. The isolated lookup and copy stages showed no
+consistent regression.
+
 [Storing short strings in the map](results/short-values.md) saved
 about 4 MiB for 262,144 resident 16-byte values. Paired four-key MSET
 throughput was flat on one CPU group and rose 13.4% on another. At

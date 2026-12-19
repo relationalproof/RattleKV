@@ -74,8 +74,8 @@ cycles in all six pairs. At 64 bytes the median cycle count grew
 12.3% while L2 misses changed by only 0.4%. In the seven slower
 64-byte repeat pairs the mean increase of 27.8 ns per command
 matched the increase in owner CPU time to the displayed precision.
-The generated `strings::store` compares the length against 23 and
-jumps to `kv::put` for longer values, skipping the packing code.
+The generated MSET loop inlines the length comparison against 23
+and skips the packing code for longer values before calling `kv::put`.
 The measurements do not establish how much of the slowdown comes
 from this branch, the extra enum variant or the changed code layout.
 
@@ -90,9 +90,9 @@ values as vectors. The control passed the two-buffer dispatch suite.
 The prototype achieved 0.951× retained throughput and won 2/6 pairs.
 Direct calls reached 1.052× retained and 1.081× prototype throughput,
 winning just 3/6 pairs against each. Median host utilization was
-48.6%. These results leave the cause unresolved. A fixed input
-replay with the same key order would help separate storage costs
-from variation in the client and server workloads.
+48.6%. A [fixed-input replay](short-replay.md) later reproduced the
+extra cycles in full dispatch on two CPUs. Skipping the comparison
+alone did not resolve the regression.
 
 ## Representation and checks
 
