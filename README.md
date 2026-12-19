@@ -46,6 +46,7 @@ RATTLEKV_POLL_BUDGET=0 ./bazel-bin/rattlekv 6380
 
 - RESP2 arrays of bulk strings, binary keys and values, pipelining and partial reads.
 - `PING [message]`, `ECHO message`, `SET key value`, `GET key`, `DEL key [key ...]`.
+- `EXISTS key [key ...]` counts each occurrence of an existing key.
 - `MSET key value [key value ...]` validates the whole request before writing.
   Up to 15 pairs are applied in order in one event loop turn. The last value
   wins if a key occurs more than once.

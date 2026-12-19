@@ -70,6 +70,13 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
             put(db, args[2 * i + 1], args[2 * i + 2]);
         }
         out.extend_from_slice(b"+OK\r\n");
+    } else if cmd.eq_ignore_ascii_case(b"EXISTS") {
+        if n < 2 { return wrong(out, "exists"); }
+        let mut present = 0;
+        for i in 1..n {
+            if db.contains_key(args[i]) { present += 1; }
+        }
+        write!(out, ":{}\r\n", present).unwrap();
     } else if cmd.eq_ignore_ascii_case(b"DEL") {
         if n < 2 { return wrong(out, "del"); }
         let mut deleted = 0;

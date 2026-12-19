@@ -21,6 +21,10 @@ def commands():
                 (b"mSeT", b"dup", b"a", b"dup", b"last", b"\xff", b"\x00\r\n"),
                 (b"MGET", b"dup", b"\xff", b"missing", b"dup"),
                 (b"MSET", b"dup", b"leak", b"lonely"), (b"GET", b"dup")]
+    yield from [(b"EXISTS",), (b"EXISTS", b"absent"), (b"SET", b"\xff\x00", b""),
+                (b"exIsts", b"\xff\x00", b"dup", b"absent", b"dup"),
+                (b"EXISTS", *([b"dup"] * 31)), (b"DEL", b"\xff\x00"),
+                (b"EXISTS", b"\xff\x00")]
     # Check every supported argument count, including the odd tails.
     for n in range(32):
         yield (b"MSET", *[str(i).encode() for i in range(n)])
