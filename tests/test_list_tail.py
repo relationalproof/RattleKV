@@ -47,6 +47,29 @@ class ListTail(unittest.TestCase):
         with self.assertRaises(ValueError):
             tail.choose_cores({(0, 4): {0}}, busy)
 
+    def test_quiet_timeout_does_not_fall_back_to_busy_cores(self):
+        with patch.object(tail, "topology", side_effect=lambda c: {c}), \
+                patch.object(tail, "ticks", return_value={}), \
+                patch.object(tail, "utilization", return_value=.6), \
+                patch.object(tail.time, "sleep"), \
+                patch.object(tail.time, "monotonic", side_effect=[0, 1]):
+            with self.assertRaises(TimeoutError):
+                tail.quiet_pair({0, 1}, 1)
+
+    def test_preflight_checks_both_cores_and_host(self):
+        groups = {0: {0, 2}, 1: {1, 3}}
+        start = {k: (0, 0) for k in ("cpu", "cpu0", "cpu1", "cpu2", "cpu3")}
+        busy = dict.fromkeys(start, (100, 90))
+        busy["cpu2"] = (100, 30)
+        quiet = dict(busy, cpu=(100, 80), cpu1=(100, 100), cpu2=(100, 90), cpu3=(100, 95))
+        with patch.object(tail, "topology", side_effect=groups.get), \
+                patch.object(tail, "ticks", side_effect=[start, busy, start, quiet]), \
+                patch.object(tail.time, "sleep"), \
+                patch.object(tail.time, "monotonic", side_effect=[0, 1, 2]):
+            server, client, pre = tail.quiet_pair({0, 1}, 3)
+        self.assertEqual((server, client), (1, 0))
+        self.assertEqual(pre, dict(host=.2, cores=[.05, .1], waited=2))
+
     def test_multi_read_and_wrong_reply(self):
         with patch.object(tail, "WARM", 0), patch.object(tail, "ticks",
                 side_effect=[{"cpu": (10, 4)}, {"cpu": (20, 9)}] * 3), \
