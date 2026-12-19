@@ -44,6 +44,16 @@ def validate(data):
             raise ValueError("invalid counters")
 
 
+def paired(rows, trial, base):
+    # validate() checks that each build appears exactly once per round.
+    def series(name):
+        return (r for r in rows if r["build"] == name)
+
+    pairs = list(zip(series(trial), series(base), strict=True))
+    ratios = [x["cycles"] / y["cycles"] for x, y in pairs]
+    return median(ratios) - 1, sum(x < 1 for x in ratios)
+
+
 def report(data):
     validate(data)
     calls = data["commands"]
@@ -52,16 +62,26 @@ def report(data):
     for keys in KEYS:
         for stage in STAGES:
             rows = [r for r in data["samples"] if r["keys"] == keys and r["stage"] == stage]
-            base = [r["cycles"] for r in rows if r["build"] == BUILDS[0]]
             for name in BUILDS:
                 group = [r for r in rows if r["build"] == name]
                 values = [median(r[e] / calls for r in group)
                           for e in ("instructions", "cycles", "branch-misses", L1)]
                 values.append(median((r[L2] - r[HITS]) / calls for r in group))
                 values.extend(median(r[e] / calls for r in group) for e in ("cpu_ns", "wait_ns"))
-                ratios = [r["cycles"] / ref for r, ref in zip(group, base, strict=True)]
-                diff = "-" if name == BUILDS[0] else f"{median(ratios) - 1:+.1%} {sum(x < 1 for x in ratios)}/{len(group)}"
+                diff = "-"
+                if name != "retained":
+                    delta, wins = paired(rows, name, "retained")
+                    diff = f"{delta:+.1%} {wins}/{len(group)}"
                 print(keys, stage, name, *(f"{x:.3f}" for x in values), diff)
+    print("keys full packed-minus-direct instructions branch-misses paired-cycles wins")
+    for keys in KEYS:
+        rows = [r for r in data["samples"] if r["keys"] == keys and r["stage"] == "full"]
+        packed, direct = [[r for r in rows if r["build"] == name] for name in ("packed", "direct")]
+        changes = [median((x[e] - y[e]) / calls for x, y in zip(packed, direct, strict=True))
+                   for e in ("instructions", "branch-misses")]
+        delta, wins = paired(rows, "packed", "direct")
+        print(keys, "full packed-minus-direct", *(f"{x:+.4f}" for x in changes),
+              f"{delta:+.1%}", f"{wins}/{len(packed)}")
 
 
 def main():

@@ -35,6 +35,17 @@ class Replay(unittest.TestCase):
         self.assertEqual(output.getvalue().count("-50.0% 6/6"), 16)
         self.assertIn("262144 full packed 1.000 3.500", output.getvalue())
 
+    def test_direct_comparison_uses_same_round(self):
+        data = dataset()
+        for row in data["samples"]:
+            if row["build"] == "packed":
+                row["instructions"] += 12 * data["commands"]
+                row["cycles"] *= 3
+            row["cycles"] *= row["round"]
+        with redirect_stdout(StringIO()) as output:
+            report(data)
+        self.assertIn("262144 full packed-minus-direct +12.0000 +0.0000 +200.0% 0/6", output.getvalue())
+
     def test_require_whole_rotations(self):
         data = dataset()
         rows = data["samples"]
