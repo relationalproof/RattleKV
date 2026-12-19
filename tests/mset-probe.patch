@@ -1,0 +1,90 @@
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -493,7 +493,87 @@
+     e.kind() == io::ErrorKind::WouldBlock || e.kind() == io::ErrorKind::Interrupted
+ }
+
++// Isolated resident-key pipeline. The first three stages share a parser,
++// a reply path and a compiler barrier on the decoded arguments.
++struct MsetProbe {
++    db: Store,
++    stage: usize,
++}
++
++impl Database for MsetProbe {
++    fn timeout(&mut self) -> u32 { u32::MAX }
++
++    fn command(&mut self, args: &[&[u8]], out: &mut Vec<u8>) {
++        let args = std::hint::black_box(args);
++        assert!(args.len() == 9 && args[0] == b"MSET");
++        if self.stage != 0 {
++            for i in 0..4 {
++                match self.db.rows.get_mut(args[1 + i * 2]) {
++                    Some(Value::Bytes(bytes)) => {
++                        let target = std::hint::black_box(bytes);
++                        if self.stage == 2 { kv::overwrite(target, args[2 + i * 2]); }
++                    }
++                    _ => panic!("expected an existing string"),
++                }
++            }
++        }
++        out.extend_from_slice(b"+OK\r\n");
++    }
++}
++
++fn mset_probe(stage: usize, iterations: usize) {
++    use std::hint::black_box;
++    assert!(stage <= 3 && iterations >= 64 && iterations % 64 == 0);
++    let mut probe = MsetProbe { db: Store::new(), stage };
++    let mut keys = Vec::new();
++    let mut inputs = Vec::new();
++    for group in 0..4 {
++        for slot in 0..4 {
++            let mut key = [b'0'; 16];
++            key[..5].copy_from_slice(b"mset:");
++            key[14] = b'0' + group as u8;
++            key[15] = b'0' + slot as u8;
++            probe.db.put(&key, &[0u8; 64]);
++            keys.push(key);
++        }
++        let mut input = Vec::new();
++        for _ in 0..16 {
++            input.extend_from_slice(b"*9\r\n$4\r\nMSET\r\n");
++            for i in 0..4 {
++                bulk(&mut input, &keys[group * 4 + i]);
++                bulk(&mut input, &[b'A' + group as u8; 64]);
++            }
++        }
++        inputs.push(input);
++    }
++    let mut out = Vec::new();
++    for i in 0..iterations / 16 {
++        let data = black_box(&inputs[i % 4]);
++        out.clear();
++        let result = if stage == 3 {
++            Client::dispatch(&mut probe.db, data, &mut out)
++        } else {
++            Client::dispatch(&mut probe, data, &mut out)
++        };
++        assert!(result == Ok(data.len()) && out.len() == 80);
++        black_box(&out);
++    }
++    for i in 0..16 {
++        let expected = if stage >= 2 { b'A' + (i / 4) as u8 } else { 0 };
++        match probe.db.rows.get(&keys[i][..]) {
++            Some(Value::Bytes(v)) => assert!(&v[..] == &[expected; 64]),
++            _ => panic!("missing key"),
++        }
++    }
++}
++
+ fn main() -> io::Result<()> {
++    if std::env::args().nth(1).unwrap() == "probe" {
++        let stage = std::env::args().nth(2).unwrap().parse::<usize>().unwrap();
++        let iterations = std::env::args().nth(3).unwrap().parse::<usize>().unwrap();
++        mset_probe(stage, iterations);
++        return Ok(());
++    }
+     let port = std::env::args().nth(1).unwrap_or_else(|| "6380".to_string());
+     let listener = TcpListener::bind(("127.0.0.1", port.parse::<u16>().expect("invalid port")))?;
+     let poll_budget = match std::env::var("RATTLEKV_POLL_BUDGET") {
