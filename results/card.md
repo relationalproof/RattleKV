@@ -129,6 +129,26 @@ on unrelated controls make a reliable four-CPU speedup hard to establish.
 GET throughput rose 19.6% and split MSET rose 2.8% even though neither
 command changed. Split MSET used 8.8% more server CPU per command.
 
+### Repeat with less CPU contention
+
+The [lower-load repeat](card-quiet.json) used the same two executables,
+CPU assignments, dataset and six-round rotation as the Redis comparison.
+Median host utilization was 36.5%. At depth 16 on four CPUs the owner's
+median runnable wait was 0.3% of wall time for the previous version
+and 0.2% for the dedicated count scan.
+
+| CPUs | Depth | Previous commands/s | New commands/s | Redis commands/s | Change | Wins |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 405,264 | 399,404 | 344,505 | −1.4% | 4/6 |
+| 4 | 1 | 940,707 | 1,017,997 | 443,600 | +8.2% | 2/6 |
+| 1 | 16 | 2,609,852 | 2,665,365 | 968,044 | +2.1% | 4/6 |
+| 4 | 16 | 3,897,557 | 4,287,044 | 1,121,854 | +10.0% | 5/6 |
+
+At depth 16 the four-CPU median worst-generator p99 fell from 1.027 to
+0.659 ms and server CPU per command fell 8.2%. The one-CPU p99 rose
+from 0.835 to 1.023 ms. These are measurements of the count scan
+before the rolling dispatch experiment.
+
 ## Reproduction
 
 Use Bash, Linux perf with user counter access and the
