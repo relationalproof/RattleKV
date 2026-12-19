@@ -1,0 +1,1244 @@
+{
+  "server_cpus": [
+    10,
+    11,
+    8,
+    9
+  ],
+  "client_cpus": [
+    12,
+    13,
+    14,
+    15
+  ],
+  "kernel": "7.2.15-1-omarchy",
+  "sha256": {
+    "direct-keep": "806987554773f4801dc15dc67bf28117e686b84bda40877c4e6184dff0c0d764",
+    "set-get": "e03683c7e5ae8331ba5a50dcca0e70e6a6c80fd09d6a950beeb4503bacfd18bf"
+  },
+  "clients_per_generator": 16,
+  "random_keys": 10000,
+  "value_bytes": 64,
+  "samples": [
+    {
+      "round": 1,
+      "server": "direct-keep",
+      "cores": 4,
+      "layout": "split",
+      "command": "MSET",
+      "pipeline": 16,
+      "requests": 3200000,
+      "seconds": 0.30363606195896864,
+      "rps": 10538932.62662729,
+      "server_cpu_seconds": 0.69,
+      "thread_ms": [
+        262.92,
+        143.58,
+        116.32,
+        160.54
+      ],
+      "runnable_wait_ms": [
+        7.24,
+        8.4,
+        40.89,
+        7.37
+      ],
+      "host_busy_fraction": 0.5574,
+      "generators": [
+        {
+          "rps": 2666666.5,
+          "avg_latency_ms": 0.078,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.063,
+          "p95_latency_ms": 0.143,
+          "p99_latency_ms": 0.367,
+          "max_latency_ms": 2.423
+        },
+        {
+          "rps": 3238866.5,
+          "avg_latency_ms": 0.07,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.055,
+          "p95_latency_ms": 0.127,
+          "p99_latency_ms": 0.343,
+          "max_latency_ms": 2.415
+        },
+        {
+          "rps": 3053435.25,
+          "avg_latency_ms": 0.072,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.063,
+          "p95_latency_ms": 0.127,
+          "p99_latency_ms": 0.383,
+          "max_latency_ms": 2.415
+        },
+        {
+          "rps": 2996254.75,
+          "avg_latency_ms": 0.072,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.063,
+          "p95_latency_ms": 0.127,
+          "p99_latency_ms": 0.367,
+          "max_latency_ms": 2.415
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "server": "set-get",
+      "cores": 4,
+      "layout": "split",
+      "command": "MSET",
+      "pipeline": 16,
+      "requests": 3200000,
+      "seconds": 0.4165418012998998,
+      "rps": 7682302.208358865,
+      "server_cpu_seconds": 0.9,
+      "thread_ms": [
+        346.43,
+        191.44,
+        191.84,
+        173.86
+      ],
+      "runnable_wait_ms": [
+        23.88,
+        46.37,
+        37.66,
+        58.05
+      ],
+      "host_busy_fraction": 0.8834,
+      "generators": [
+        {
+          "rps": 1937046.12,
+          "avg_latency_ms": 0.11,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.071,
+          "p95_latency_ms": 0.207,
+          "p99_latency_ms": 1.247,
+          "max_latency_ms": 3.815
+        },
+        {
+          "rps": 2020202.0,
+          "avg_latency_ms": 0.108,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.071,
+          "p95_latency_ms": 0.175,
+          "p99_latency_ms": 1.263,
+          "max_latency_ms": 4.047
+        },
+        {
+          "rps": 2005012.62,
+          "avg_latency_ms": 0.108,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.071,
+          "p95_latency_ms": 0.183,
+          "p99_latency_ms": 1.279,
+          "max_latency_ms": 3.663
+        },
+        {
+          "rps": 2020202.0,
+          "avg_latency_ms": 0.106,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.071,
+          "p95_latency_ms": 0.175,
+          "p99_latency_ms": 1.143,
+          "max_latency_ms": 6.319
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "server": "Redis",
+      "cores": 4,
+      "layout": "split",
+      "command": "MSET",
+      "pipeline": 16,
+      "requests": 3200000,
+      "seconds": 2.0685340180061758,
+      "rps": 1546989.303605664,
+      "server_cpu_seconds": 7.98,
+      "thread_ms": [
+        1998.1,
+        0.0,
+        0.0,
+        0.0,
+        1987.15,
+        1995.03,
+        2002.52,
+        0.0,
+        0.39,
+        0.17,
+        0.36
+      ],
+      "runnable_wait_ms": [
+        5.55,
+        0.0,
+        0.0,
+        0.0,
+        2.15,
+        5.61,
+        2.42,
+        0.0,
+        0.13,
+        0.88,
+        0.18
+      ],
+      "host_busy_fraction": 0.6519,
+      "generators": [
+        {
+          "rps": 387409.19,
+          "avg_latency_ms": 0.625,
+          "min_latency_ms": 0.048,
+          "p50_latency_ms": 0.551,
+          "p95_latency_ms": 0.967,
+          "p99_latency_ms": 1.335,
+          "max_latency_ms": 4.127
+        },
+        {
+          "rps": 387972.84,
+          "avg_latency_ms": 0.624,
+          "min_latency_ms": 0.04,
+          "p50_latency_ms": 0.551,
+          "p95_latency_ms": 0.959,
+          "p99_latency_ms": 1.455,
+          "max_latency_ms": 4.127
+        },
+        {
+          "rps": 388915.91,
+          "avg_latency_ms": 0.621,
+          "min_latency_ms": 0.064,
+          "p50_latency_ms": 0.543,
+          "p95_latency_ms": 0.967,
+          "p99_latency_ms": 1.391,
+          "max_latency_ms": 4.127
+        },
+        {
+          "rps": 387972.84,
+          "avg_latency_ms": 0.623,
+          "min_latency_ms": 0.048,
+          "p50_latency_ms": 0.551,
+          "p95_latency_ms": 0.959,
+          "p99_latency_ms": 1.343,
+          "max_latency_ms": 4.127
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "server": "set-get",
+      "cores": 4,
+      "layout": "split",
+      "command": "MSET",
+      "pipeline": 16,
+      "requests": 3200000,
+      "seconds": 0.46846963930875063,
+      "rps": 6830752.158713536,
+      "server_cpu_seconds": 0.84,
+      "thread_ms": [
+        321.33,
+        184.51,
+        195.28,
+        139.6
+      ],
+      "runnable_wait_ms": [
+        59.97,
+        44.63,
+        54.44,
+        79.46
+      ],
+      "host_busy_fraction": 0.7942,
+      "generators": [
+        {
+          "rps": 1773835.88,
+          "avg_latency_ms": 0.127,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.079,
+          "p95_latency_ms": 0.375,
+          "p99_latency_ms": 1.111,
+          "max_latency_ms": 5.039
+        },
+        {
+          "rps": 1793721.88,
+          "avg_latency_ms": 0.124,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.079,
+          "p95_latency_ms": 0.351,
+          "p99_latency_ms": 1.071,
+          "max_latency_ms": 5.631
+        },
+        {
+          "rps": 1834862.38,
+          "avg_latency_ms": 0.123,
+          "min_latency_ms": 0.0,
+          "p50_latency_ms": 0.079,
+          "p95_latency_ms": 0.375,
+          "p99_latency_ms": 1.103,
+          "max_latency_ms": 4.199
+        },
+        {
+          "rps": 1731601.62,
+          "avg_latency_ms": 0.128,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.079,
+          "p95_latency_ms": 0.407,
+          "p99_latency_ms": 1.223,
+          "max_latency_ms": 4.359
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "server": "Redis",
+      "cores": 4,
+      "layout": "split",
+      "command": "MSET",
+      "pipeline": 16,
+      "requests": 3200000,
+      "seconds": 2.1320399241521955,
+      "rps": 1500909.980038239,
+      "server_cpu_seconds": 8.2,
+      "thread_ms": [
+        2052.29,
+        0.0,
+        0.0,
+        0.0,
+        2045.48,
+        2048.46,
+        2052.67,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "runnable_wait_ms": [
+        6.37,
+        0.0,
+        0.0,
+        0.0,
+        2.88,
+        6.11,
+        2.02,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "host_busy_fraction": 0.6909,
+      "generators": [
+        {
+          "rps": 378608.62,
+          "avg_latency_ms": 0.637,
+          "min_latency_ms": 0.04,
+          "p50_latency_ms": 0.575,
+          "p95_latency_ms": 0.967,
+          "p99_latency_ms": 1.439,
+          "max_latency_ms": 2.583
+        },
+        {
+          "rps": 377180.56,
+          "avg_latency_ms": 0.643,
+          "min_latency_ms": 0.048,
+          "p50_latency_ms": 0.583,
+          "p95_latency_ms": 0.999,
+          "p99_latency_ms": 1.639,
+          "max_latency_ms": 3.951
+        },
+        {
+          "rps": 377358.5,
+          "avg_latency_ms": 0.64,
+          "min_latency_ms": 0.048,
+          "p50_latency_ms": 0.583,
+          "p95_latency_ms": 0.991,
+          "p99_latency_ms": 1.623,
+          "max_latency_ms": 4.551
+        },
+        {
+          "rps": 376470.59,
+          "avg_latency_ms": 0.642,
+          "min_latency_ms": 0.04,
+          "p50_latency_ms": 0.583,
+          "p95_latency_ms": 0.991,
+          "p99_latency_ms": 1.511,
+          "max_latency_ms": 3.167
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "server": "direct-keep",
+      "cores": 4,
+      "layout": "split",
+      "command": "MSET",
+      "pipeline": 16,
+      "requests": 3200000,
+      "seconds": 0.5613960209302604,
+      "rps": 5700076.026006463,
+      "server_cpu_seconds": 0.95,
+      "thread_ms": [
+        374.47,
+        182.82,
+        200.5,
+        192.06
+      ],
+      "runnable_wait_ms": [
+        108.48,
+        107.51,
+        92.67,
+        95.6
+      ],
+      "host_busy_fraction": 0.904,
+      "generators": [
+        {
+          "rps": 1436265.75,
+          "avg_latency_ms": 0.158,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.071,
+          "p95_latency_ms": 0.759,
+          "p99_latency_ms": 1.759,
+          "max_latency_ms": 5.791
+        },
+        {
+          "rps": 1526717.62,
+          "avg_latency_ms": 0.151,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.079,
+          "p95_latency_ms": 0.623,
+          "p99_latency_ms": 1.671,
+          "max_latency_ms": 6.367
+        },
+        {
+          "rps": 1526717.62,
+          "avg_latency_ms": 0.15,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.079,
+          "p95_latency_ms": 0.631,
+          "p99_latency_ms": 1.631,
+          "max_latency_ms": 6.279
+        },
+        {
+          "rps": 1587301.5,
+          "avg_latency_ms": 0.146,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.071,
+          "p95_latency_ms": 0.647,
+          "p99_latency_ms": 1.535,
+          "max_latency_ms": 6.263
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "server": "Redis",
+      "cores": 4,
+      "layout": "split",
+      "command": "MSET",
+      "pipeline": 16,
+      "requests": 3200000,
+      "seconds": 2.7052855221554637,
+      "rps": 1182869.5987144334,
+      "server_cpu_seconds": 10.23,
+      "thread_ms": [
+        2566.14,
+        0.0,
+        0.0,
+        0.0,
+        2572.93,
+        2492.06,
+        2603.41,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "runnable_wait_ms": [
+        50.26,
+        0.0,
+        0.0,
+        0.0,
+        37.61,
+        115.24,
+        9.81,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "host_busy_fraction": 0.8543,
+      "generators": [
+        {
+          "rps": 296846.03,
+          "avg_latency_ms": 0.823,
+          "min_latency_ms": 0.048,
+          "p50_latency_ms": 0.855,
+          "p95_latency_ms": 1.375,
+          "p99_latency_ms": 2.479,
+          "max_latency_ms": 11.015
+        },
+        {
+          "rps": 298284.88,
+          "avg_latency_ms": 0.818,
+          "min_latency_ms": 0.072,
+          "p50_latency_ms": 0.855,
+          "p95_latency_ms": 1.343,
+          "p99_latency_ms": 2.343,
+          "max_latency_ms": 12.023
+        },
+        {
+          "rps": 300865.0,
+          "avg_latency_ms": 0.811,
+          "min_latency_ms": 0.048,
+          "p50_latency_ms": 0.847,
+          "p95_latency_ms": 1.271,
+          "p99_latency_ms": 2.359,
+          "max_latency_ms": 11.095
+        },
+        {
+          "rps": 296406.09,
+          "avg_latency_ms": 0.82,
+          "min_latency_ms": 0.056,
+          "p50_latency_ms": 0.847,
+          "p95_latency_ms": 1.423,
+          "p99_latency_ms": 2.487,
+          "max_latency_ms": 11.063
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "server": "direct-keep",
+      "cores": 4,
+      "layout": "split",
+      "command": "MSET",
+      "pipeline": 16,
+      "requests": 3200000,
+      "seconds": 0.3665794599801302,
+      "rps": 8729348.884341339,
+      "server_cpu_seconds": 0.81,
+      "thread_ms": [
+        292.8,
+        167.91,
+        175.8,
+        176.83
+      ],
+      "runnable_wait_ms": [
+        28.12,
+        23.57,
+        25.22,
+        23.62
+      ],
+      "host_busy_fraction": 0.8336,
+      "generators": [
+        {
+          "rps": 2222222.25,
+          "avg_latency_ms": 0.092,
+          "min_latency_ms": 0.016,
+          "p50_latency_ms": 0.071,
+          "p95_latency_ms": 0.151,
+          "p99_latency_ms": 0.807,
+          "max_latency_ms": 3.223
+        },
+        {
+          "rps": 2259887.0,
+          "avg_latency_ms": 0.091,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.071,
+          "p95_latency_ms": 0.143,
+          "p99_latency_ms": 0.743,
+          "max_latency_ms": 3.191
+        },
+        {
+          "rps": 2292263.5,
+          "avg_latency_ms": 0.09,
+          "min_latency_ms": 0.016,
+          "p50_latency_ms": 0.071,
+          "p95_latency_ms": 0.143,
+          "p99_latency_ms": 0.695,
+          "max_latency_ms": 4.943
+        },
+        {
+          "rps": 2209944.75,
+          "avg_latency_ms": 0.092,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.071,
+          "p95_latency_ms": 0.151,
+          "p99_latency_ms": 0.687,
+          "max_latency_ms": 3.855
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "server": "set-get",
+      "cores": 4,
+      "layout": "split",
+      "command": "MSET",
+      "pipeline": 16,
+      "requests": 3200000,
+      "seconds": 0.33637926494702697,
+      "rps": 9513071.504285308,
+      "server_cpu_seconds": 0.79,
+      "thread_ms": [
+        286.61,
+        160.4,
+        173.34,
+        165.73
+      ],
+      "runnable_wait_ms": [
+        18.16,
+        16.54,
+        13.8,
+        20.12
+      ],
+      "host_busy_fraction": 0.7624,
+      "generators": [
+        {
+          "rps": 2453987.75,
+          "avg_latency_ms": 0.086,
+          "min_latency_ms": 0.016,
+          "p50_latency_ms": 0.071,
+          "p95_latency_ms": 0.151,
+          "p99_latency_ms": 0.575,
+          "max_latency_ms": 1.879
+        },
+        {
+          "rps": 2402402.25,
+          "avg_latency_ms": 0.085,
+          "min_latency_ms": 0.016,
+          "p50_latency_ms": 0.071,
+          "p95_latency_ms": 0.143,
+          "p99_latency_ms": 0.519,
+          "max_latency_ms": 2.807
+        },
+        {
+          "rps": 2507837.0,
+          "avg_latency_ms": 0.084,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.071,
+          "p95_latency_ms": 0.143,
+          "p99_latency_ms": 0.535,
+          "max_latency_ms": 1.991
+        },
+        {
+          "rps": 2531645.5,
+          "avg_latency_ms": 0.083,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.071,
+          "p95_latency_ms": 0.143,
+          "p99_latency_ms": 0.487,
+          "max_latency_ms": 2.495
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "server": "direct-keep",
+      "cores": 4,
+      "layout": "split",
+      "command": "MSET",
+      "pipeline": 16,
+      "requests": 3200000,
+      "seconds": 0.3304369980469346,
+      "rps": 9684145.597840948,
+      "server_cpu_seconds": 0.71,
+      "thread_ms": [
+        280.9,
+        144.87,
+        148.13,
+        138.65
+      ],
+      "runnable_wait_ms": [
+        6.75,
+        5.1,
+        4.64,
+        10.41
+      ],
+      "host_busy_fraction": 0.574,
+      "generators": [
+        {
+          "rps": 2758620.75,
+          "avg_latency_ms": 0.079,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.071,
+          "p95_latency_ms": 0.151,
+          "p99_latency_ms": 0.319,
+          "max_latency_ms": 4.271
+        },
+        {
+          "rps": 2898550.75,
+          "avg_latency_ms": 0.077,
+          "min_latency_ms": 0.0,
+          "p50_latency_ms": 0.063,
+          "p95_latency_ms": 0.143,
+          "p99_latency_ms": 0.303,
+          "max_latency_ms": 4.231
+        },
+        {
+          "rps": 2836879.5,
+          "avg_latency_ms": 0.078,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.071,
+          "p95_latency_ms": 0.143,
+          "p99_latency_ms": 0.287,
+          "max_latency_ms": 8.527
+        },
+        {
+          "rps": 2446483.25,
+          "avg_latency_ms": 0.08,
+          "min_latency_ms": 0.0,
+          "p50_latency_ms": 0.063,
+          "p95_latency_ms": 0.143,
+          "p99_latency_ms": 0.351,
+          "max_latency_ms": 6.695
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "server": "set-get",
+      "cores": 4,
+      "layout": "split",
+      "command": "MSET",
+      "pipeline": 16,
+      "requests": 3200000,
+      "seconds": 0.3124059187248349,
+      "rps": 10243083.783628756,
+      "server_cpu_seconds": 0.69,
+      "thread_ms": [
+        266.57,
+        146.82,
+        121.32,
+        154.77
+      ],
+      "runnable_wait_ms": [
+        4.82,
+        3.82,
+        30.06,
+        2.21
+      ],
+      "host_busy_fraction": 0.4886,
+      "generators": [
+        {
+          "rps": 2588997.0,
+          "avg_latency_ms": 0.071,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.063,
+          "p95_latency_ms": 0.111,
+          "p99_latency_ms": 0.359,
+          "max_latency_ms": 2.351
+        },
+        {
+          "rps": 3636363.75,
+          "avg_latency_ms": 0.06,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.055,
+          "p95_latency_ms": 0.103,
+          "p99_latency_ms": 0.279,
+          "max_latency_ms": 2.335
+        },
+        {
+          "rps": 3555555.75,
+          "avg_latency_ms": 0.061,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.055,
+          "p95_latency_ms": 0.103,
+          "p99_latency_ms": 0.343,
+          "max_latency_ms": 2.351
+        },
+        {
+          "rps": 3669724.75,
+          "avg_latency_ms": 0.06,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.055,
+          "p95_latency_ms": 0.103,
+          "p99_latency_ms": 0.311,
+          "max_latency_ms": 2.351
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "server": "Redis",
+      "cores": 4,
+      "layout": "split",
+      "command": "MSET",
+      "pipeline": 16,
+      "requests": 3200000,
+      "seconds": 2.096666966099292,
+      "rps": 1526231.8965006564,
+      "server_cpu_seconds": 8.0,
+      "thread_ms": [
+        2012.84,
+        0.0,
+        0.0,
+        0.0,
+        2018.82,
+        1953.25,
+        2018.59,
+        0.0,
+        0.34,
+        0.39,
+        0.39
+      ],
+      "runnable_wait_ms": [
+        8.18,
+        0.0,
+        0.0,
+        0.0,
+        0.17,
+        63.28,
+        2.04,
+        0.0,
+        0.0,
+        0.54,
+        0.0
+      ],
+      "host_busy_fraction": 0.5876,
+      "generators": [
+        {
+          "rps": 382226.47,
+          "avg_latency_ms": 0.633,
+          "min_latency_ms": 0.04,
+          "p50_latency_ms": 0.559,
+          "p95_latency_ms": 1.055,
+          "p99_latency_ms": 1.791,
+          "max_latency_ms": 10.759
+        },
+        {
+          "rps": 384430.53,
+          "avg_latency_ms": 0.63,
+          "min_latency_ms": 0.04,
+          "p50_latency_ms": 0.559,
+          "p95_latency_ms": 1.063,
+          "p99_latency_ms": 1.631,
+          "max_latency_ms": 10.735
+        },
+        {
+          "rps": 395061.72,
+          "avg_latency_ms": 0.616,
+          "min_latency_ms": 0.032,
+          "p50_latency_ms": 0.559,
+          "p95_latency_ms": 1.015,
+          "p99_latency_ms": 1.543,
+          "max_latency_ms": 10.743
+        },
+        {
+          "rps": 382409.19,
+          "avg_latency_ms": 0.633,
+          "min_latency_ms": 0.056,
+          "p50_latency_ms": 0.559,
+          "p95_latency_ms": 1.063,
+          "p99_latency_ms": 1.799,
+          "max_latency_ms": 10.895
+        }
+      ]
+    },
+    {
+      "round": 5,
+      "server": "set-get",
+      "cores": 4,
+      "layout": "split",
+      "command": "MSET",
+      "pipeline": 16,
+      "requests": 3200000,
+      "seconds": 0.45451898919418454,
+      "rps": 7040409.9192275135,
+      "server_cpu_seconds": 0.86,
+      "thread_ms": [
+        340.07,
+        138.16,
+        187.96,
+        195.87
+      ],
+      "runnable_wait_ms": [
+        37.46,
+        59.09,
+        38.99,
+        33.75
+      ],
+      "host_busy_fraction": 0.8215,
+      "generators": [
+        {
+          "rps": 1805869.12,
+          "avg_latency_ms": 0.123,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.087,
+          "p95_latency_ms": 0.327,
+          "p99_latency_ms": 1.127,
+          "max_latency_ms": 3.287
+        },
+        {
+          "rps": 1781737.25,
+          "avg_latency_ms": 0.125,
+          "min_latency_ms": 0.016,
+          "p50_latency_ms": 0.079,
+          "p95_latency_ms": 0.335,
+          "p99_latency_ms": 1.143,
+          "max_latency_ms": 3.239
+        },
+        {
+          "rps": 1851851.75,
+          "avg_latency_ms": 0.117,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.079,
+          "p95_latency_ms": 0.319,
+          "p99_latency_ms": 1.127,
+          "max_latency_ms": 3.399
+        },
+        {
+          "rps": 1809954.75,
+          "avg_latency_ms": 0.123,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.079,
+          "p95_latency_ms": 0.343,
+          "p99_latency_ms": 1.119,
+          "max_latency_ms": 3.975
+        }
+      ]
+    },
+    {
+      "round": 5,
+      "server": "Redis",
+      "cores": 4,
+      "layout": "split",
+      "command": "MSET",
+      "pipeline": 16,
+      "requests": 3200000,
+      "seconds": 2.487937220837921,
+      "rps": 1286206.0879985795,
+      "server_cpu_seconds": 9.54,
+      "thread_ms": [
+        2379.74,
+        0.0,
+        0.0,
+        0.0,
+        2391.41,
+        2365.76,
+        2392.42,
+        0.0,
+        0.49,
+        0.47,
+        0.15
+      ],
+      "runnable_wait_ms": [
+        27.01,
+        0.0,
+        0.0,
+        0.0,
+        11.06,
+        36.63,
+        11.13,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "host_busy_fraction": 0.7287,
+      "generators": [
+        {
+          "rps": 322450.62,
+          "avg_latency_ms": 0.755,
+          "min_latency_ms": 0.032,
+          "p50_latency_ms": 0.679,
+          "p95_latency_ms": 1.135,
+          "p99_latency_ms": 2.263,
+          "max_latency_ms": 7.287
+        },
+        {
+          "rps": 327868.84,
+          "avg_latency_ms": 0.744,
+          "min_latency_ms": 0.048,
+          "p50_latency_ms": 0.679,
+          "p95_latency_ms": 1.079,
+          "p99_latency_ms": 2.183,
+          "max_latency_ms": 7.311
+        },
+        {
+          "rps": 327064.59,
+          "avg_latency_ms": 0.747,
+          "min_latency_ms": 0.048,
+          "p50_latency_ms": 0.671,
+          "p95_latency_ms": 1.135,
+          "p99_latency_ms": 2.167,
+          "max_latency_ms": 7.319
+        },
+        {
+          "rps": 322450.62,
+          "avg_latency_ms": 0.751,
+          "min_latency_ms": 0.048,
+          "p50_latency_ms": 0.679,
+          "p95_latency_ms": 1.111,
+          "p99_latency_ms": 2.303,
+          "max_latency_ms": 7.439
+        }
+      ]
+    },
+    {
+      "round": 5,
+      "server": "direct-keep",
+      "cores": 4,
+      "layout": "split",
+      "command": "MSET",
+      "pipeline": 16,
+      "requests": 3200000,
+      "seconds": 0.5276553630828857,
+      "rps": 6064564.531863451,
+      "server_cpu_seconds": 0.97,
+      "thread_ms": [
+        400.02,
+        186.89,
+        234.9,
+        149.56
+      ],
+      "runnable_wait_ms": [
+        14.19,
+        27.95,
+        22.02,
+        59.78
+      ],
+      "host_busy_fraction": 0.7713,
+      "generators": [
+        {
+          "rps": 2240896.5,
+          "avg_latency_ms": 0.1,
+          "min_latency_ms": 0.0,
+          "p50_latency_ms": 0.079,
+          "p95_latency_ms": 0.199,
+          "p99_latency_ms": 0.583,
+          "max_latency_ms": 3.415
+        },
+        {
+          "rps": 2035623.38,
+          "avg_latency_ms": 0.111,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.095,
+          "p95_latency_ms": 0.207,
+          "p99_latency_ms": 0.527,
+          "max_latency_ms": 3.079
+        },
+        {
+          "rps": 1532567.0,
+          "avg_latency_ms": 0.136,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.063,
+          "p95_latency_ms": 0.583,
+          "p99_latency_ms": 1.567,
+          "max_latency_ms": 5.031
+        },
+        {
+          "rps": 2292263.5,
+          "avg_latency_ms": 0.096,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.079,
+          "p95_latency_ms": 0.199,
+          "p99_latency_ms": 0.503,
+          "max_latency_ms": 2.863
+        }
+      ]
+    },
+    {
+      "round": 6,
+      "server": "Redis",
+      "cores": 4,
+      "layout": "split",
+      "command": "MSET",
+      "pipeline": 16,
+      "requests": 3200000,
+      "seconds": 1.8473408571444452,
+      "rps": 1732219.578008169,
+      "server_cpu_seconds": 7.09,
+      "thread_ms": [
+        1775.21,
+        0.0,
+        0.0,
+        0.0,
+        1770.22,
+        1771.1,
+        1780.59,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "runnable_wait_ms": [
+        8.17,
+        0.0,
+        0.0,
+        0.0,
+        0.36,
+        2.78,
+        0.16,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "host_busy_fraction": 0.654,
+      "generators": [
+        {
+          "rps": 437158.47,
+          "avg_latency_ms": 0.552,
+          "min_latency_ms": 0.04,
+          "p50_latency_ms": 0.527,
+          "p95_latency_ms": 0.935,
+          "p99_latency_ms": 1.479,
+          "max_latency_ms": 2.999
+        },
+        {
+          "rps": 445186.41,
+          "avg_latency_ms": 0.543,
+          "min_latency_ms": 0.048,
+          "p50_latency_ms": 0.527,
+          "p95_latency_ms": 0.887,
+          "p99_latency_ms": 1.111,
+          "max_latency_ms": 2.967
+        },
+        {
+          "rps": 434546.44,
+          "avg_latency_ms": 0.556,
+          "min_latency_ms": 0.032,
+          "p50_latency_ms": 0.527,
+          "p95_latency_ms": 1.007,
+          "p99_latency_ms": 1.655,
+          "max_latency_ms": 2.591
+        },
+        {
+          "rps": 442722.75,
+          "avg_latency_ms": 0.545,
+          "min_latency_ms": 0.04,
+          "p50_latency_ms": 0.527,
+          "p95_latency_ms": 0.903,
+          "p99_latency_ms": 1.119,
+          "max_latency_ms": 2.255
+        }
+      ]
+    },
+    {
+      "round": 6,
+      "server": "direct-keep",
+      "cores": 4,
+      "layout": "split",
+      "command": "MSET",
+      "pipeline": 16,
+      "requests": 3200000,
+      "seconds": 0.398737370967865,
+      "rps": 8025332.544658559,
+      "server_cpu_seconds": 0.84,
+      "thread_ms": [
+        334.62,
+        154.9,
+        162.33,
+        187.68
+      ],
+      "runnable_wait_ms": [
+        3.43,
+        7.23,
+        12.93,
+        4.41
+      ],
+      "host_busy_fraction": 0.5653,
+      "generators": [
+        {
+          "rps": 2816901.25,
+          "avg_latency_ms": 0.079,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.071,
+          "p95_latency_ms": 0.143,
+          "p99_latency_ms": 0.319,
+          "max_latency_ms": 2.007
+        },
+        {
+          "rps": 2898550.75,
+          "avg_latency_ms": 0.078,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.071,
+          "p95_latency_ms": 0.143,
+          "p99_latency_ms": 0.295,
+          "max_latency_ms": 1.959
+        },
+        {
+          "rps": 2025316.38,
+          "avg_latency_ms": 0.103,
+          "min_latency_ms": 0.0,
+          "p50_latency_ms": 0.055,
+          "p95_latency_ms": 0.175,
+          "p99_latency_ms": 1.191,
+          "max_latency_ms": 4.615
+        },
+        {
+          "rps": 2605863.0,
+          "avg_latency_ms": 0.08,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.071,
+          "p95_latency_ms": 0.143,
+          "p99_latency_ms": 0.311,
+          "max_latency_ms": 2.023
+        }
+      ]
+    },
+    {
+      "round": 6,
+      "server": "set-get",
+      "cores": 4,
+      "layout": "split",
+      "command": "MSET",
+      "pipeline": 16,
+      "requests": 3200000,
+      "seconds": 0.33766890736296773,
+      "rps": 9476738.693504432,
+      "server_cpu_seconds": 0.76,
+      "thread_ms": [
+        283.66,
+        146.91,
+        158.59,
+        165.99
+      ],
+      "runnable_wait_ms": [
+        2.36,
+        2.71,
+        30.69,
+        2.3
+      ],
+      "host_busy_fraction": 0.4388,
+      "generators": [
+        {
+          "rps": 3278688.5,
+          "avg_latency_ms": 0.057,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.055,
+          "p95_latency_ms": 0.087,
+          "p99_latency_ms": 0.231,
+          "max_latency_ms": 1.695
+        },
+        {
+          "rps": 3292181.0,
+          "avg_latency_ms": 0.058,
+          "min_latency_ms": 0.016,
+          "p50_latency_ms": 0.055,
+          "p95_latency_ms": 0.087,
+          "p99_latency_ms": 0.175,
+          "max_latency_ms": 1.743
+        },
+        {
+          "rps": 2395209.75,
+          "avg_latency_ms": 0.081,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.047,
+          "p95_latency_ms": 0.095,
+          "p99_latency_ms": 1.351,
+          "max_latency_ms": 4.535
+        },
+        {
+          "rps": 3960396.0,
+          "avg_latency_ms": 0.05,
+          "min_latency_ms": 0.008,
+          "p50_latency_ms": 0.047,
+          "p95_latency_ms": 0.079,
+          "p99_latency_ms": 0.127,
+          "max_latency_ms": 1.687
+        }
+      ]
+    }
+  ],
+  "workload": "long-split",
+  "redis": "Redis server v=7.2.4 sha=00000000:0 malloc=jemalloc-5.3.0 bits=64 build=c43bf5360d36289c"
+}
