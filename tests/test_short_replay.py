@@ -1,0 +1,53 @@
+"""Check complete MSET comparisons and measurement boundaries."""
+from contextlib import redirect_stdout
+from io import StringIO
+import unittest
+
+from short_replay import BUILDS, EVENTS, HITS, KEYS, ORDERS, STAGES, report, schedule, validate
+
+
+def dataset():
+    rows = []
+    for i, keys, stage, name in schedule(6):
+        counts = dict.fromkeys(EVENTS, 65536)
+        counts["cycles"] *= 2 if name == "retained" else 1
+        rows.append(dict(round=i, keys=keys, stage=stage, build=name,
+                         cpu_ns=65536, wait_ns=0, **counts))
+    return dict(commands=65536, rounds=6, samples=rows, sha256={n: n for n in BUILDS})
+
+
+class Replay(unittest.TestCase):
+    def test_permutations(self):
+        rows = list(schedule(6))
+        self.assertEqual(len(rows), 144)
+        for keys in KEYS:
+            for stage in STAGES:
+                names = [name for _, k, s, name in rows if (k, s) == (keys, stage)]
+                self.assertEqual({tuple(names[i:i+3]) for i in range(0, 18, 3)}, set(ORDERS))
+
+    def test_paired_cycles(self):
+        data = dataset()
+        # Keep ratios identical despite swings in absolute cycle counts.
+        for row in data["samples"]:
+            row["cycles"] *= row["round"]
+        with redirect_stdout(StringIO()) as output:
+            report(data)
+        self.assertEqual(output.getvalue().count("-50.0% 6/6"), 16)
+        self.assertIn("262144 full packed 1.000 3.500", output.getvalue())
+
+    def test_require_whole_rotations(self):
+        data = dataset()
+        rows = data["samples"]
+        for change in (dict(rounds=5), dict(commands=65537), dict(samples=rows[:-1]),
+                       dict(samples=[rows[1], rows[0], *rows[2:]]),
+                       dict(sha256=dict.fromkeys(BUILDS, "same"))):
+            with self.assertRaises(ValueError):
+                validate(dict(data, **change))
+
+    def test_reject_partial_counters(self):
+        data = dataset()
+        rows = data["samples"]
+        for change in (dict(wait_ns=-1), dict(cpu_ns=0), dict(cycles=False),
+                       {"branch-misses": None}, {HITS: 65537}):
+            with self.assertRaises(ValueError):
+                validate(dict(data, samples=[dict(rows[0], **change), *rows[1:]]))
