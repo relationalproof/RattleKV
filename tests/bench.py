@@ -13,11 +13,34 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from support import REDIS, ROOT, bulk, connect, frame, receive, running_server
 
+HASH_KEY = b"bench:hash"
 KEYS = 10000
 SIZE = 64
 CLIENTS = 16
 CASES = [(1, 400000), (16, 2000000)]
 DEEP = [(depth, 2560000) for depth in (32, 64, 128, 256, 512)]
+
+
+def hash_values(port, *, reset):
+    # One large hash with the same random field range as the client.
+    # Reset after warmup to make skipped writes visible in the final read.
+    value = (b"x" if reset else b"y") * SIZE
+    with connect(port) as s:
+        for i in range(0, KEYS, 100):
+            fields = [b"field:%012d" % n for n in range(i, i + 100)]
+            if reset:
+                s.sendall(b"".join(frame(b"HSET", HASH_KEY, field, value) for field in fields))
+                reply = receive(s, 400)
+                if reply not in (b":0\r\n" * 100, b":1\r\n" * 100):
+                    raise ValueError("hash preload failed")
+            s.sendall(b"".join(frame(b"HGET", HASH_KEY, field) for field in fields))
+            expected = bulk(value) * 100
+            if receive(s, len(expected)) != expected:
+                raise ValueError(f"unexpected hash values at fields {i}..{i+99}")
+        s.sendall(frame(b"HLEN", HASH_KEY))
+        expected = b":%d\r\n" % KEYS
+        if receive(s, len(expected)) != expected:
+            raise ValueError("unexpected hash cardinality")
 
 
 def preload(port):
@@ -65,21 +88,33 @@ def host_ticks():
 
 
 def run_client(port, pipeline, count, cpu, clients, commands, extra_cpu=None):
+    if commands == ["HSET", "HGET"]:
+        # Custom redis-benchmark commands run in separate processes.
+        return {cmd: run_client(port, pipeline, count, cpu, clients, [cmd], extra_cpu)[cmd]
+                for cmd in commands}
     command = ["taskset", "-c", str(cpu) if extra_cpu is None else f"{cpu},{extra_cpu}",
                REDIS / "redis-benchmark", "--csv",
-               "-p", str(port), "-t", ",".join(commands), "-c", str(clients), "-d", str(SIZE),
+               "-p", str(port), "-c", str(clients), "-d", str(SIZE),
                "-r", str(KEYS), "-P", str(pipeline), "-n", str(count)]
     if extra_cpu is not None:
         command.extend(["--threads", "2"])
+    if commands[0] in ("HSET", "HGET"):
+        command.extend([commands[0], HASH_KEY.decode(), "field:__rand_int__"])
+        if commands[0] == "HSET":
+            command.append("y" * SIZE)
+    else:
+        command.extend(["-t", ",".join(commands)])
     text = subprocess.check_output(command, text=True, timeout=60)
     rows = list(csv.DictReader(io.StringIO(text)))
+    for row in rows:
+        row["test"] = row["test"].split()[0]
     if [row["test"] for row in rows] != commands:
         raise ValueError(text)
     return {r["test"]: {k: float(v) for k, v in r.items() if k != "test"} for r in rows}
 
 
 def measure(port, pipeline, count, args):
-    commands = ["SET", "GET"]
+    commands = args.commands
     if not args.split_clients:
         return run_client(port, pipeline, count, args.client_cpu, CLIENTS, commands, args.extra_client_cpu)
     # redis-benchmark --threads can wait for its 250 ms timer on shutdown.
@@ -110,8 +145,11 @@ def main():
     parser.add_argument("--baseline", type=Path, help="include an older RattleKV binary")
     parser.add_argument("--compare-auto", action="store_true",
                         help="also run this binary with adaptive polling enabled")
+    parser.add_argument("--hash", action="store_true",
+                        help="measure HSET and HGET over 10,000 fields of one hash")
     parser.add_argument("--output", type=Path, default=Path("build/bench.json"))
     args = parser.parse_args()
+    args.commands = ["HSET", "HGET"] if args.hash else ["SET", "GET"]
     if args.split_clients and args.extra_client_cpu is None:
         parser.error("--split-clients requires --extra-client-cpu")
     if len({args.server_cpu, args.client_cpu, args.extra_client_cpu}) < 3 or args.rounds < 1:
@@ -136,7 +174,11 @@ def main():
                   redis=subprocess.check_output([REDIS / "redis-server", "--version"], text=True).strip(),
                   samples=samples)
     report["rattlekv_sha256"] = hashlib.sha256((ROOT / "bazel-bin/rattlekv").read_bytes()).hexdigest()
-    report["verified_keys_after_each_case"] = KEYS
+    if args.hash:
+        report.update(keys=1, fields=KEYS, verified_fields_after_each_case=KEYS,
+                      hash_key=HASH_KEY.decode())
+    else:
+        report["verified_keys_after_each_case"] = KEYS
     report["extra_client_cpu"] = args.extra_client_cpu
     report["poll_budget_override"] = os.environ.get("RATTLEKV_POLL_BUDGET")
     if args.compare_auto:
@@ -151,16 +193,24 @@ def main():
         start = i % len(servers)
         for name in servers[start:] + servers[:start]:
             with running_server(name, args.server_cpu, args.baseline) as (port, pid):
-                preload(port)
+                if args.hash:
+                    hash_values(port, reset=True)
+                else:
+                    preload(port)
                 for depth, count in cases:
                     measure(port, depth, count // 5, args)
+                    if args.hash:
+                        hash_values(port, reset=True)
                     busy, total = host_ticks()
                     before = cpu_seconds(pid)
                     rows = measure(port, depth, count, args)
                     cpu_time = cpu_seconds(pid) - before
                     end_busy, end_total = host_ticks()
                     host_busy = (end_busy - busy) / (end_total - total)
-                    verify_writes(port)
+                    if args.hash:
+                        hash_values(port, reset=False)
+                    else:
+                        verify_writes(port)
                     samples.append(dict(round=i + 1, server=name, pipeline=depth, requests=count,
                                         host_busy_fraction=round(host_busy, 4),
                                         server_cpu_seconds=round(cpu_time, 3), **rows))
@@ -171,19 +221,19 @@ def main():
                       for name in servers}
         for name, runs in per_server.items():
             micros = statistics.median(r["server_cpu_seconds"] for r in runs) * 1e6 / (2 * count)
-            print(f"Pipeline {depth} {name} server CPU per command (SET + GET) {micros:.3f} us")
+            print(f"Pipeline {depth} {name} server CPU per command ({' + '.join(args.commands)}) {micros:.3f} us")
         comparisons = [("RattleKV", "Redis")]
         if args.compare_auto:
             comparisons.extend([("Auto", "Redis"), ("Auto", "RattleKV")])
         for current, reference in comparisons:
-            for cmd in ("SET", "GET"):
+            for cmd in args.commands:
                 wins = sum(a[cmd]["rps"] > b[cmd]["rps"]
                            for a, b in zip(per_server[current], per_server[reference], strict=True))
                 print(f"Pipeline {depth} {cmd} {current} beat {reference} in {wins}/{args.rounds} rounds")
     fields = ["rps"] if args.split_clients else ["rps", "p50_latency_ms", "p99_latency_ms"]
     print("Medians: pipeline command server", *fields)
     for depth, _ in cases:
-        for cmd in ("SET", "GET"):
+        for cmd in args.commands:
             for name in servers:
                 data = [s[cmd] for s in samples if s["server"] == name and s["pipeline"] == depth]
                 print(depth, cmd, name, *(statistics.median(r[k] for r in data)
