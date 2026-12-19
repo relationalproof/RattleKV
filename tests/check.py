@@ -979,6 +979,28 @@ def header_widths(port):
                 assert sock.recv(1) == b""
 
 
+def keep_frames(port):
+    key = b"keep-only:\0"
+    deadline = b"4102444800123"
+    # The direct path must require exactly one complete option. Check a
+    # mixed-case token, extra options and Redis's NUL-terminated parsing.
+    requests = [
+        (b"DEL", key), (b"SET", key, b"a", b"KEEPTTL"), (b"TTL", key),
+        (b"PEXPIREAT", key, deadline), (b"SET", key, b"b", b"kEePtTl"),
+        (b"PEXPIRETIME", key), (b"SET", key, b"c", b"KEEPTTL", b"GET"),
+        (b"SET", key, b"bad", b"KEEPTTL", b"EX", b"1"), (b"GET", key),
+        (b"SET", key, b"bad", b"KEEPTTL!"), (b"GET", key),
+        (b"SET", key, b"d", b"KEEPTTL\0tail"), (b"GET", key),
+        (b"PEXPIRETIME", key), (b"DEL", key),
+    ]
+    expiry = b":" + deadline + b"\r\n"
+    ok, invalid = b"+OK\r\n", b"-ERR syntax error\r\n"
+    assert list(check_stream(port, requests)) == [
+        b":0\r\n", ok, b":-1\r\n", b":1\r\n", ok, expiry, bulk(b"b"),
+        invalid, bulk(b"c"), invalid, bulk(b"c"), ok, bulk(b"d"), expiry, b":1\r\n",
+    ]
+
+
 def overwrite_frames(port):
     # Exercise growth, equal widths, shrinking and zero in both maps.
     key, h, field = b"replace:string", b"replace:hash", b"\0field"
@@ -1150,6 +1172,7 @@ def main():
         print("PASS split writes, large pipelines, concurrent clients and reconnects")
         for name, target in (("Redis", ref), (args.server, port)):
             try:
+                keep_frames(target)
                 overwrite_frames(target)
                 counter_boundaries(target)
                 counter_digits(target)
@@ -1158,6 +1181,7 @@ def main():
                 pop_names(target, strict_length=name != "Redis")
             except AssertionError as error:
                 raise AssertionError(f"{name} targeted compatibility check failed: {error}") from error
+        print("PASS KEEPTTL alone, mixed options and exact deadlines")
         print("PASS string and hash overwrites across equal and changing lengths")
         print("PASS decimal counter replies and stored values across signed 64-bit widths")
         print("PASS all INCR/DECR/MSET casings and single-byte lookalikes")
