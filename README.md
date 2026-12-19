@@ -262,6 +262,13 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Long four-core MSET tests](results/mset-expiry.md) measured 5.47×
+and 6.45× Redis 7.2.4 with threaded reads on two CPU groups. Each
+command wrote four keys at pipeline depth 16. The previous 8.1%
+increase in owner cycles did not repeat consistently. We reverted
+an experimental deadline check that saved instructions but lost
+7.3% and 7.6% of paired throughput in longer trials.
+
 [SET GET and its NX and XX forms](results/set-get.md) now use
 24.3–26.6% fewer user instructions than the previous build. At
 pipeline depth 16, median paired throughput was 2.80×, 2.55× and
