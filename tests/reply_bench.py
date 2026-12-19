@@ -153,6 +153,55 @@ def paired(a, b, value):
     return median(ratios), sum(v > 1 for v in ratios)
 
 
+def compare_owner_wait(trial, base):
+    """Group matched rates by which store owner spent less wall time waiting for CPU."""
+    groups = {"less": [], "equal": [], "more": []}
+    for a, b in zip(trial, base, strict=True):
+        if a["round"] != b["round"]:
+            raise ValueError("round mismatch")
+        x, y = (r["runnable_wait_ms"][0] / r["seconds"] for r in (a, b))
+        groups["less" if x < y else "more" if x > y else "equal"].append(a["rps"] / b["rps"])
+    return groups
+
+
+def cpu_ns(row):
+    return sum(row["thread_ms"]) * 1e6 / row["requests"]
+
+
+def attribution(files):
+    from balance_report import validate as validate_dispatch
+    group = {}
+    for path in files:
+        data = json.loads(path.read_text())
+        if "modes" in data:
+            names, _, _ = validate_dispatch(data)
+            if not {"Adaptive", "Double", "Rolling"} <= set(names):
+                raise ValueError("expected a dispatch policy comparison")
+            key, trial, others = "server", "Adaptive", ("Double", "Rolling")
+        else:
+            validate(data)
+            if not data["focus"]:
+                raise ValueError("expected a long MSET run")
+            key, trial, others = "mode", "threshold", ("adaptive",)
+        rows = [r for r in data["samples"] if r["layout"] == "split" and r["pipeline"] == 16]
+        for mode in (trial, *others):
+            series = [r for r in rows if r[key] == mode]
+            group.setdefault(mode, []).extend(series)
+            wait = median(r["runnable_wait_ms"][0] / (1000 * r["seconds"]) for r in series)
+            print(path.name, mode, f"owner wait {wait:.1%}, CPU {median(map(cpu_ns, series)):.1f} ns/command")
+    print("trial baseline owner_wait wins/pairs median_matched_rate")
+    for a, b in (("Adaptive", "Double"), ("Adaptive", "Rolling"), ("threshold", "adaptive")):
+        if a not in group:
+            continue
+        for label, ratios in compare_owner_wait(group[a], group[b]).items():
+            if ratios:
+                print(a, b, label, f"{sum(v > 1 for v in ratios)}/{len(ratios)}", f"{median(ratios):.3f}x")
+        if a == "threshold":
+            rate, wins = paired(group[a], group[b], lambda r: r["rps"])
+            cost, _ = paired(group[a], group[b], cpu_ns)
+            print(f"Threshold/Adaptive {wins}/{len(group[a])} rate {rate:.3f}x CPU/command {cost:.3f}x")
+
+
 def tail(row):
     return max(g["p99_latency_ms"] for g in row["generators"])
 
@@ -171,7 +220,7 @@ def report(data):
         print(case, depth, "rate, worst-generator p99 ms, server CPU ns/command")
         for mode, group in series.items():
             print(mode, round(median(r["rps"] for r in group)), round(median(map(tail, group)), 3),
-                  round(median(sum(r["thread_ms"]) * 1e6 / r["requests"] for r in group), 1))
+                  round(median(map(cpu_ns, group)), 1))
         pairs = [("deferred", "threshold"), ("adaptive", "deferred"), ("adaptive", "threshold")]
         if not data["focus"]:
             pairs.extend(("adaptive", base) for base in CONTROLS[:3])
@@ -201,7 +250,11 @@ def main():
     action.add_argument("--check", action="store_true", help="run Redis compatibility checks on the temporary build")
     action.add_argument("--output", type=Path)
     action.add_argument("--report", type=Path)
+    action.add_argument("--owner-wait", nargs="+", type=Path, help="group saved MSET results by owner scheduling delay")
     args = parser.parse_args()
+    if args.owner_wait:
+        attribution(args.owner_wait)
+        return
     if args.report:
         report(json.loads(args.report.read_text()))
         return

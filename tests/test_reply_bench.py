@@ -2,7 +2,7 @@
 import unittest
 from itertools import permutations
 
-from reply_bench import POLICIES, paired, summarize, trials, validate, validate_probe
+from reply_bench import POLICIES, compare_owner_wait, paired, summarize, trials, validate, validate_probe
 
 
 class ReplyBenchmark(unittest.TestCase):
@@ -19,6 +19,16 @@ class ReplyBenchmark(unittest.TestCase):
         self.assertEqual(paired([2, 100, 198], [1, 100, 99], float), (2, 2))
         with self.assertRaises(ValueError):
             paired([1], [1, 2], float)
+
+    def test_compare_owner_wait(self):
+        def row(i, delay, elapsed, rate):
+            return dict(round=i, runnable_wait_ms=[delay, 0], seconds=elapsed, rps=rate)
+
+        trial = [row(1, 3, 2, 100), row(2, 1, 1, 10), row(3, 2, 2, 12)]
+        base = [row(1, 2, 1, 50), row(2, 2, 2, 10), row(3, 1, 2, 24)]
+        self.assertEqual(compare_owner_wait(trial, base), dict(less=[2], equal=[1], more=[0.5]))
+        with self.assertRaises(ValueError):
+            compare_owner_wait(trial, base[::-1])
 
     def test_turns(self):
         edge = b"turn 0 1 0 0 0\n"
