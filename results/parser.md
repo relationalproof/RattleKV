@@ -178,7 +178,7 @@ if [[ ! -x "$bazel" ]]; then bazel=bazel; fi
 pkg=$(mktemp -d build/decoder_XXXXXXXX)
 for rev in 3fdb694 2ed8e1f 420f368 8cb834a trial; do
     if [[ "$rev" == trial ]]; then
-        patch -d "$pkg" -p1 < tests/args-batch.patch
+        git show a25c7b3:tests/args-batch.patch | patch -d "$pkg" -p1
         name=args-batch
     else
         git archive "$rev" BUILD.bazel src proofs | tar -x -C "$pkg"

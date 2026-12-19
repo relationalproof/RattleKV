@@ -76,6 +76,14 @@ pub fn item(input: &[u8], mut pos: usize) -> Result<(usize, usize), Failure> {
     Ok((pos, end))
 }
 
+// Check the exact array and first bulk headers together. The verb
+// remains opaque. A short or malformed prefix uses the regular parser.
+#[inline]
+pub fn short_pair(input: &[u8]) -> bool {
+    input.len() >= 13 && &input[..8] == b"*2\r\n$3\r\n"
+        && input[11] == b'\r' && input[12] == b'\n'
+}
+
 pub fn items<'a>(input: &'a [u8], mut pos: usize, args: &mut [&'a [u8]]) -> Result<usize, Failure> {
     for i in 0..args.len() {
         let (start, end) = item(input, pos)?;

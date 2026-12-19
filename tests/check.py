@@ -919,6 +919,42 @@ def header_widths(port):
                 assert sock.recv(1) == b""
 
 
+def pair_frames(port):
+    # Same framing for commands with different effects. The prefix alone
+    # must never select an operation or bypass argument and type checks.
+    for size in (0, 1, 9, 10, 99, 100, 1000):
+        key = (b"\0\xff\r\n$" * 200)[:size]
+        requests = [(b"SET", key, b"ok"), (b"gEt", key), (b"tTl", key), (b"DeL", key),
+                    (b"GET", key), (b"LPUSH", key, b"v"), (b"GET", key), (b"DEL", key)]
+        replies = list(check_stream(port, requests))
+        assert replies[:6] == [b"+OK\r\n", bulk(b"ok"), b":-1\r\n", b":1\r\n", b"$-1\r\n", b":1\r\n"]
+        assert replies[6].startswith(b"-WRONGTYPE ") and replies[7] == b":1\r\n"
+
+    key = b"pair:guard"
+    assert list(check_stream(port, [(b"SET", key, b"ok")])) == [b"+OK\r\n"]
+    wire = frame(b"DEL", key)
+    # Break each framing byte individually. The second bulk has two
+    # length digits. The preceding and following PINGs check error order.
+    for i in (*range(8), *range(11, 18), len(wire) - 2, len(wire) - 1):
+        bad = wire[:i] + b"!" + wire[i + 1:]
+        with connect(port) as s:
+            s.sendall(frame(b"PING") + bad + frame(b"PING"))
+            assert read_reply(s) == b"+PONG\r\n"
+            assert read_reply(s) == b"-ERR Protocol error\r\n", i
+            assert s.recv(1) == b""
+    assert list(check_stream(port, [(b"GET", key), (b"DEL", key)])) == [bulk(b"ok"), b":1\r\n"]
+
+    # Frame offsets include the fixed prefix even after a pipelined PING.
+    size = 1048576 - len(frame(b"GET", b"")) - 6
+    exact = frame(b"GET", b"x" * size)
+    assert len(exact) == 1048576
+    with connect(port) as s:
+        s.sendall(frame(b"PING") + exact + frame(b"PING"))
+        assert receive(s, 19) == b"+PONG\r\n$-1\r\n+PONG\r\n"
+        s.sendall(b"*2\r\n$3\r\nGET\r\n$%d\r\n" % (size + 1))
+        assert read_reply(s) == b"-ERR Protocol error\r\n"
+
+
 def mixed_frames(port):
     # A reply to the leading PING ensures the server saw the prefix
     # before the rest of the next command arrives.
@@ -1029,6 +1065,8 @@ def main():
         print("PASS 1 MiB frame limit and failed SET NX leaves data intact")
         header_widths(port)
         print("PASS all argument counts and short RESP header boundaries")
+        pair_frames(port)
+        print("PASS two-argument frame delimiters, binary keys, command effects and limits")
         mixed_frames(port)
         print("PASS mixed command widths fragmented at every byte boundary")
         for bad in [b"*01\r\n", b"*1\r\n$04\r\nPING\r\n", b"*4\r\n$\r\n",

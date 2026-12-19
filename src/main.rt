@@ -350,6 +350,11 @@ impl Client {
     fn one<'a, D: Database>(db: &mut D, input: &'a [u8],
                              wide: &mut Option<[&'a [u8]; resp::MAX_ARGS]>,
                              out: &mut Vec<u8>) -> Result<usize, resp::Failure> {
+        if resp::short_pair(input) {
+            let (start, end) = resp::item(input, 13)?;
+            db.command(&[&input[8..11], &input[start..end]], out);
+            return Ok(end + 2);
+        }
         let (count, pos) = resp::array(input)?;
         let empty: &[u8] = b"";
         let mut small = [empty; 3];
