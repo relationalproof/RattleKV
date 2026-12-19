@@ -93,6 +93,13 @@ def commands():
                 yield (cmd, key, step)
                 yield (b"GET", key)
                 yield (b"EXPIRETIME", key)
+    yield from [(b"SETNX",), (b"SETNX", b"a", b"b", b"c", b"d"),
+                (b"setnx", b"taken", b"\x00"), (b"EXPIREAT", b"taken", b"4102444800"),
+                (b"SETNX", b"taken", b"new"), (b"msetnx", b"free", b"x", b"taken", b"y"),
+                (b"EXPIRETIME", b"taken"), (b"MGET", b"free", b"taken"),
+                (b"MSETNX", b"free", b"x", b"free", b"last"), (b"GET", b"free")]
+    for n in range(32):
+        yield (b"MSETNX", *[b"pair:%d:%d" % (n, i) for i in range(n)])
     # Check every supported argument count, including the odd tails.
     for n in range(32):
         yield (b"MSET", *[str(i).encode() for i in range(n)])
@@ -452,6 +459,26 @@ def concurrent_counters(port):
     assert list(check_stream(port, [(b"GET", key)])) == [bulk(str(workers * batch).encode())]
 
 
+def multikey_race(port):
+    gate = Barrier(12, timeout=5)
+
+    def claim(i):
+        token = str(i).encode()
+        with connect(port) as s:
+            gate.wait()
+            s.sendall(frame(b"MSETNX", b"only:" + token, token, b"shared-lock", token))
+            reply = read_reply(s)
+            assert reply in (b":0\r\n", b":1\r\n")
+            return token if reply == b":1\r\n" else None
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        results = list(pool.map(claim, range(12)))
+    winner, = [r for r in results if r is not None]
+    keys = [b"only:%d" % i for i in range(12)]
+    responses = list(check_stream(port, [(b"GET", key) for key in keys + [b"shared-lock"]]))
+    assert responses == [bulk(r) if r is not None else b"$-1\r\n" for r in results] + [bulk(winner)]
+
+
 def conditional_race(port):
     gate = Barrier(12, timeout=5)
 
@@ -509,6 +536,8 @@ def main():
             print(f"PASS 16,384 replies with changing binary values at depth {depth}")
         concurrent_counters(port)
         print("PASS 4,096 distinct INCR results across eight clients")
+        multikey_race(port)
+        print("PASS one MSETNX winner and no partial writes from 11 losing clients")
         conditional_race(port)
         print("PASS exactly one winner across 12 SET NX clients")
         for target in (ref, port):

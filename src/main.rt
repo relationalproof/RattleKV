@@ -69,16 +69,30 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         for i in 1..n {
             get(db, args[i], out);
         }
-    } else if cmd.eq_ignore_ascii_case(b"MSET") {
+    } else if cmd.eq_ignore_ascii_case(b"MSET") || cmd.eq_ignore_ascii_case(b"MSETNX")
+        || cmd.eq_ignore_ascii_case(b"SETNX") {
+        let single = cmd.eq_ignore_ascii_case(b"SETNX");
+        let nx = single || cmd.eq_ignore_ascii_case(b"MSETNX");
+        if single && n != 3 { return wrong(out, "setnx"); }
         let pairs = match bounds::mset_pairs(n) {
             Some(k) => k,
-            None => return wrong(out, "mset"),
+            None => return wrong(out, if nx { "msetnx" } else { "mset" }),
         };
+        // Check against the original map so duplicates in a single request
+        // are allowed, but a conflict anywhere aborts the entire write.
+        if nx {
+            for i in 0..pairs {
+                if kv::exists(&db.rows, args[2 * i + 1]) {
+                    return out.extend_from_slice(b":0\r\n");
+                }
+            }
+        }
         // Dispatch runs to completion before another client can observe the map.
         for i in 0..pairs {
             db.put(args[2 * i + 1], args[2 * i + 2]);
         }
-        out.extend_from_slice(b"+OK\r\n");
+        if nx { out.extend_from_slice(b":1\r\n"); }
+        else { out.extend_from_slice(b"+OK\r\n"); }
     } else if cmd.eq_ignore_ascii_case(b"TTL") {
         if n != 2 { return wrong(out, "ttl"); }
         write!(out, ":{}\r\n", db.ttl(args[1], now, Time::Seconds)).unwrap();

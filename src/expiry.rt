@@ -78,11 +78,14 @@ impl Store {
         let cmd = args[0];
         let multi = cmd.eq_ignore_ascii_case(b"MGET") || cmd.eq_ignore_ascii_case(b"DEL")
             || cmd.eq_ignore_ascii_case(b"EXISTS");
-        let end = if multi { args.len() } else { args.len().min(2) };
-        for i in 1..end {
+        let pairs = cmd.eq_ignore_ascii_case(b"MSETNX");
+        let end = if multi || pairs { args.len() } else { args.len().min(2) };
+        let mut i = 1;
+        while i < end {
             if let Some(t) = self.deadlines.get(args[i]) {
                 if *t < now { self.remove(args[i]); }
             }
+            i += if pairs { 2 } else { 1 };
         }
         now
     }
