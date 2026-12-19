@@ -1,0 +1,16 @@
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Bool use Bool, true, ◌&&◌
+
+abbrev pub Block : Type 0
+Block = List (List ℕ)
+
+abbrev pub flatten : List Block → Block
+flatten [] = []
+flatten (q ∷ qs) = q ++ flatten qs
+
+abbrev pub full : List Block → Bool
+full [] = true
+full (q ∷ qs) = eqb (length q) 512 && full qs

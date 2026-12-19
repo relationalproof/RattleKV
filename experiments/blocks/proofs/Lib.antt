@@ -1,0 +1,58 @@
+from std.Option use some, none
+from Prim.Native.Nat use ◌/◌, ◌%◌, suc, zero, ℕ, ◌-◌, ◌*◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_front, drop_at, with_last
+from Rattle.blocklist.specs use Block, flatten, full
+from native.Bool use eqb
+from native.List use take, get_elem?, length, lengths
+from std.Bool use true, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌, append_assoc, append-nil
+from std.Path use ap, ◌∙◌, refl, ◌≡◌
+
+pub flatten_back : (qs : List Block) (q : Block) → flatten (qs ++ [ q ]) ≡ flatten qs ++ q
+flatten_back [] q = grind (append-nil)
+flatten_back (x ∷ xs) q = grind (flatten_back xs q, append_assoc)
+
+pub full_back : (qs : List Block) (q : Block) →
+    full (qs ++ [ q ]) ≡ (full qs && eqb (length q) 512)
+full_back [] q = grind
+full_back (x ∷ xs) q = grind (full_back xs q)
+
+pub split_back : {A : Type 0} (xs : List A) (x : A) →
+    get_elem? xs (length xs - 1) ≡ some x → xs ≡ take (length xs - 1) xs ++ [ x ]
+split_back xs x h = with_last xs (length xs - 1) omega h
+
+pub present : {A : Type 0} (xs : List A) (i : ℕ) → get_elem? xs i ≡ none → length xs ≤ i
+present [] _ _ = omega
+present (_ ∷ _) zero h = absurd (grind only h)
+present (_ ∷ xs) (suc i) h = omega only (present xs i h)
+
+pub total : (qs : List Block) → full qs ≡ true → length (flatten qs) ≡ length qs * 512
+total [] _ = omega
+total (q ∷ qs) h = grind (lengths, total qs)
+
+pub width : (qs : List Block) (n : ℕ) (q : Block) →
+    full qs ≡ true → get_elem? qs n ≡ some q → length q ≡ 512
+width [] _ _ _ h = absurd (grind only h)
+width (x ∷ xs) zero q h el = grind
+width (_ ∷ qs) (suc n) q h el = width qs n q (grind only h) el
+
+pub past : (xs ys : Block) (i : ℕ) →
+    length xs ≤ i → get_elem? (xs ++ ys) i ≡ get_elem? ys (i - length xs)
+past xs ys i h = at_back xs ys i (i - length xs) omega
+
+-- The quotient selects a full block and the remainder selects its element.
+pub locate : (qs : List Block) (i n : ℕ) (q : Block) →
+    full qs ≡ true → get_elem? qs n ≡ some q → i / 512 ≡ n →
+    get_elem? (flatten qs) i ≡ get_elem? q (i % 512)
+locate [] _ _ _ _ h _ = absurd (grind only h)
+locate (x ∷ xs) i zero q h el pos =
+    at_front x (flatten xs) i (grind only (h, pos)) ∙ ap (get_elem? x) (omega only pos)
+    ∙ ap (λ t. get_elem? t (i % 512)) (grind only el)
+locate (x ∷ xs) i (suc n) q h el pos =
+    at_back x (flatten xs) i (i - 512) (grind only (h, pos))
+    ∙ locate xs (i - 512) n q (grind only h) el (omega only pos)
+    ∙ ap (get_elem? q) (omega only pos)
+
+pub ruleset default_tactic = (with_elements, append_assoc, append-nil, flatten_back, full_back,
+    drop_at, split_back, present, total, width, at_front, past, locate)

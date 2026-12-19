@@ -1,0 +1,140 @@
+#![dialect(Rattle)]
+#![never_panics]
+
+use core::marker::Model;
+use core::mem;
+use std::collections::VecDeque;
+ghost { from native.List use get_elem? };
+
+type Block = VecDeque<Vec<u8>>;
+type Middle = VecDeque<Block>;
+const WIDTH: usize = 512;
+
+// A logical list is the concatenation of both ends and the full blocks
+// between them. Either end may be empty, even on a nonempty list.
+#[derive(Drop)]
+pub struct Blocks {
+    first: Block,
+    middle: Middle,
+    last: Block,
+    count: usize,
+    ghost full: { specs.full middle ≡ true },
+    ghost left: { length first ≤ 512 },
+    ghost right: { length last ≤ 512 },
+    ghost size: { count ≡ length (first ++ (specs.flatten middle ++ last)) },
+}
+
+impl Model for Blocks {
+    ghost Value = { List (List ℕ) };
+    ghost Blocks = { λ first middle last count. first ++ (specs.flatten middle ++ last) };
+    ghost any = { [] };
+}
+
+fn pull_back<T>(items: &mut VecDeque<T>) -> T
+    requires { 0 < length items.old }
+    ensures { items.old ≡ items.new ++ [ result ] }
+{
+    items.pop_back().unwrap()
+}
+
+impl Blocks {
+    pub fn new() -> Blocks
+        ensures { result ≡ [] }
+    {
+        Blocks { first: Block::new(), middle: Middle::new(), last: Block::new(), count: 0 }
+    }
+
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now }
+    {
+        self.count
+    }
+
+    pub fn is_empty(&self) -> bool
+        ensures { result ≡ eqb (length self.now) 0 }
+    {
+        self.count == 0
+    }
+
+    pub fn push_front(&mut self, data: &[u8])
+        ensures { self.new ≡ data.now ∷ self.old }
+    {
+        let Some(n) = self.count.checked_add(1) else { std::alloc::out_of_memory() };
+        if self.first.len() == WIDTH {
+            self.middle.push_front(mem::replace(&mut self.first, Block::with_capacity(WIDTH)));
+        }
+        self.first.push_front(data.to_vec());
+        self.count = n;
+    }
+
+    pub fn push_back(&mut self, data: &[u8])
+        ensures { self.new ≡ self.old ++ [ data.now ] }
+    {
+        let Some(n) = self.count.checked_add(1) else { std::alloc::out_of_memory() };
+        if self.last.len() == WIDTH {
+            self.middle.push_back(mem::replace(&mut self.last, Block::with_capacity(WIDTH)));
+        }
+        self.last.push_back(data.to_vec());
+        self.count = n;
+    }
+
+    fn remove_front(&mut self) -> Vec<u8>
+        requires { 0 < length self.old }
+        ensures { self.old ≡ result ∷ self.new }
+    {
+        if self.first.is_empty() {
+            if self.middle.is_empty() {
+                self.first = mem::replace(&mut self.last, Block::new());
+            } else {
+                self.first = self.middle.pop_front().unwrap();
+            }
+        }
+        self.count -= 1;
+        self.first.pop_front().unwrap()
+    }
+
+    fn remove_back(&mut self) -> Vec<u8>
+        requires { 0 < length self.old }
+        ensures { self.old ≡ self.new ++ [ result ] }
+    {
+        if self.last.is_empty() {
+            if self.middle.is_empty() {
+                self.last = mem::replace(&mut self.first, Block::new());
+            } else {
+                self.last = pull_back(&mut self.middle);
+            }
+        }
+        self.count -= 1;
+        pull_back(&mut self.last)
+    }
+
+    pub fn pop_front(&mut self) -> Option<Vec<u8>>
+        ensures first { result ≡ get_elem? self.old 0 }
+        ensures rest { self.new ≡ drop 1 self.old }
+    {
+        if self.is_empty() { return None; }
+        Some(self.remove_front())
+    }
+
+    pub fn pop_back(&mut self) -> Option<Vec<u8>>
+        ensures last { result ≡ get_elem? self.old (length self.old - 1) }
+        ensures rest { self.new ≡ take (length self.old - 1) self.old }
+    {
+        if self.is_empty() { return None; }
+        Some(self.remove_back())
+    }
+
+    pub fn at(&self, i: usize) -> &[u8]
+        requires { i < length self.now }
+        ensures { get_elem? self.now i ≡ Some result.now }
+    {
+        let first = self.first.len();
+        if i < first { return self.first[i].as_slice(); }
+        let rest = i - first;
+        let block = rest / WIDTH;
+        if block < self.middle.len() {
+            return self.middle[block][rest % WIDTH].as_slice();
+        }
+        self.last[rest - self.middle.len() * WIDTH].as_slice()
+    }
+}
