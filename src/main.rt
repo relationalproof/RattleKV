@@ -347,32 +347,32 @@ impl Client {
         })
     }
 
-    // Keep the 32-slot initialization out of the common small request path.
-    #[inline(never)]
-    fn many<D: Database>(db: &mut D, input: &[u8], count: usize, pos: usize, out: &mut Vec<u8>) -> Result<usize, resp::Failure> {
-        let empty: &[u8] = b"";
-        let mut args = [empty; resp::MAX_ARGS];
-        let used = resp::items(input, pos, &mut args[..count])?;
-        db.command(&args[..count], out);
-        Ok(used)
-    }
-
-    fn one<D: Database>(db: &mut D, input: &[u8], out: &mut Vec<u8>) -> Result<usize, resp::Failure> {
+    fn one<'a, D: Database>(db: &mut D, input: &'a [u8],
+                             wide: &mut Option<[&'a [u8]; resp::MAX_ARGS]>,
+                             out: &mut Vec<u8>) -> Result<usize, resp::Failure> {
         let (count, pos) = resp::array(input)?;
         let empty: &[u8] = b"";
-        let mut args = [empty; 3];
-        if count > args.len() { return Client::many(db, input, count, pos, out); }
-        let used = resp::items(input, pos, &mut args[..count])?;
-        db.command(&args[..count], out);
+        let mut small = [empty; 3];
+        let args = if count <= small.len() {
+            &mut small[..count]
+        } else {
+            if wide.is_none() { *wide = Some([empty; resp::MAX_ARGS]); }
+            &mut wide.as_mut().unwrap()[..count]
+        };
+        let used = resp::items(input, pos, args)?;
+        db.command(args, out);
         Ok(used)
     }
 
     // Borrow complete frames straight from the read buffer. Stop before
     // the next frame when a reply has filled the current output batch.
     fn dispatch<D: Database>(db: &mut D, input: &[u8], out: &mut Vec<u8>) -> Result<usize, ()> {
+        // Initialize the wide argument array only on demand, once per batch.
+        // Each successful parse fills the entire prefix passed to command.
+        let mut wide = None;
         let mut pos = 0;
         while pos < input.len() && out.len() < REPLY_TARGET {
-            match Client::one(db, &input[pos..], out) {
+            match Client::one(db, &input[pos..], &mut wide, out) {
                 Ok(used) => {
                     if db.moving() { break; }
                     pos += used;
