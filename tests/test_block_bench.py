@@ -23,6 +23,20 @@ class BlockBench(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(report)
 
+    def test_hybrid_requires_promotion_window_and_distinct_binary(self):
+        report = dict(fixture(), candidate="Hybrid")
+        with self.assertRaisesRegex(ValueError, "different binaries"):
+            validate(report)
+        report["sha256"]["Hybrid"] = report["sha256"].pop("Prototype")
+        for row in report["samples"]:
+            if row["server"] == "Prototype":
+                row["server"] = "Hybrid"
+        with self.assertRaisesRegex(ValueError, "windows"):
+            validate(report)
+        for row in report["samples"]:
+            row["windows"][:0] = [dict(size=512, phase=p) for p in ("before", "cross", "after")]
+        validate(report)
+
     def test_include_outer_growth(self):
         report = fixture()
         report["samples"][0]["windows"] = report["samples"][0]["windows"][:3]

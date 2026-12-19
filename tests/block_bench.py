@@ -1,4 +1,4 @@
-"""Compare verified, prototype and flat list storage with single-loop Redis."""
+"""Compare alternative and flat list storage with single-loop Redis."""
 import argparse
 import hashlib
 import json
@@ -66,9 +66,18 @@ def workload(port, pid, cpus, counts):
     return rows
 
 
+def layouts(candidate):
+    if candidate == "Hybrid":
+        return ("Flat", "Hybrid", "Verified", "Redis"), (512, *CROSSINGS)
+    if candidate == "Prototype":
+        return MODES, CROSSINGS
+    raise ValueError("unknown list layout")
+
+
 def validate(report):
+    modes, crossings = layouts(report.get("candidate", "Prototype"))
     hashes = report["sha256"]
-    if set(hashes) != set(MODES[:-1]) or len(set(hashes.values())) != 3:
+    if set(hashes) != set(modes[:-1]) or len(set(hashes.values())) != 3:
         raise ValueError("expected three different binaries")
     if (report["small_keys"], report["value_bytes"], report["clients_per_generator"]) != (SMALL, SIZE, CLIENTS):
         raise ValueError("unexpected dataset")
@@ -76,7 +85,7 @@ def validate(report):
     rows = report["samples"]
     if report["rounds"] <= 0 or report["rounds"] % 4:
         raise ValueError("expected complete rotations")
-    for (i, mode), row in zip(rotation(report["rounds"], MODES), rows, strict=True):
+    for (i, mode), row in zip(rotation(report["rounds"], modes), rows, strict=True):
         if (i, mode) != (row["round"], row["server"]):
             raise ValueError("unexpected rotation")
         if mode != "Redis" and row["commands"][0]["huge_kib"] != 0:
@@ -85,7 +94,7 @@ def validate(report):
             if (r["command"], r["requests"], r["pipeline"]) != (op, count, DEPTH) or not r["seconds"] > 0:
                 raise ValueError("unexpected workload")
         if [(w["size"], w["phase"]) for w in row["windows"]] != [
-                (n, p) for n in CROSSINGS for p in ("before", "cross", "after")]:
+                (n, p) for n in crossings for p in ("before", "cross", "after")]:
             raise ValueError("unexpected windows")
 
 
@@ -93,12 +102,13 @@ def summarize(report):
     validate(report)
     rows = report["samples"]
     print(f"Median busy {median(r['host_busy_fraction'] for row in rows for r in row['commands']):.1%}")
-    for mode in MODES:
+    modes, crossings = layouts(report.get("candidate", "Prototype"))
+    for mode in modes:
         group = [r for r in rows if r["server"] == mode]
         print(mode, "KiB for singletons and large list process",
               median(r["small_kib"] for r in group), median(r["commands"][0]["final_anon_kib"] for r in group))
         print("crossing CPU ns", *[median(w["cpu_ns"] for r in group for w in r["windows"]
-                                         if w["size"] == n and w["phase"] == "cross") for n in CROSSINGS])
+                                         if w["size"] == n and w["phase"] == "cross") for n in crossings])
         for j, op in enumerate(COUNTS):
             data = [r["commands"][j] for r in group]
             print(op, round(aggregate(data)), "p99 ms", round(median(tail(r, "p99_latency_ms") for r in data), 3))
@@ -106,7 +116,9 @@ def summarize(report):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--prototype", type=Path, required=True)
+    variant = parser.add_mutually_exclusive_group(required=True)
+    variant.add_argument("--prototype", type=Path)
+    variant.add_argument("--hybrid", type=Path, help="compare hybrid lists and include the promotion window")
     parser.add_argument("--verified", type=Path, required=True)
     parser.add_argument("--server-cpu", type=int, required=True)
     parser.add_argument("--client-cpus", type=int, nargs=4, required=True)
@@ -119,16 +131,19 @@ def main():
         parser.error("choose five distinct CPUs and a positive multiple of four rounds")
     if "RATTLEKV_POLL_BUDGET" in os.environ:
         parser.error("unset RATTLEKV_POLL_BUDGET")
-    builds = dict(Flat=ROOT / "bazel-bin/rattlekv", Prototype=args.prototype, Verified=args.verified)
+    candidate = "Hybrid" if args.hybrid else "Prototype"
+    modes, crossings = layouts(candidate)
+    builds = dict(Flat=ROOT / "bazel-bin/rattlekv", Verified=args.verified)
+    builds[candidate] = args.hybrid or args.prototype
     hashes = {k: hashlib.sha256(v.read_bytes()).hexdigest() for k, v in builds.items()}
     if len(set(hashes.values())) != len(builds):
         parser.error("expected different binaries")
     samples = []
-    report = dict(sha256=hashes, server_cpu=args.server_cpu, client_cpus=args.client_cpus,
+    report = dict(candidate=candidate, sha256=hashes, server_cpu=args.server_cpu, client_cpus=args.client_cpus,
                   clients_per_generator=CLIENTS, value_bytes=SIZE, small_keys=SMALL,
                   redis=subprocess.check_output([REDIS / "redis-server", "--version"], text=True).strip(),
                   rounds=args.rounds, long_range=args.long_range, samples=samples)
-    for i, mode in rotation(args.rounds, MODES):
+    for i, mode in rotation(args.rounds, modes):
         kind = "Redis" if mode == "Redis" else "Baseline"
         row = dict(round=i, server=mode)
         for case in ("commands", "windows", "small_kib"):
@@ -137,7 +152,7 @@ def main():
                 if case == "commands":
                     row[case] = workload(port, pid, args.client_cpus, workload_counts(args.long_range))
                 elif case == "windows":
-                    row[case] = boundaries(port, pid, CROSSINGS)
+                    row[case] = boundaries(port, pid, crossings)
                 else:
                     row[case] = singletons(port, pid)
         samples.append(row)
