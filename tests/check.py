@@ -1040,6 +1040,29 @@ def keep_frames(port):
     ]
 
 
+def short_string_frames(ref, port):
+    key, other = b"short:\0", b"short:other"
+    deadline = b"4102444800123"
+    requests = [(b"DEL", key, other)]
+    for size in (*range(26), 64, 23, 24, 0):
+        value = bytes((i * 127) % 256 for i in range(size))
+        requests.extend([
+            (b"MSET", key, value, other, value[::-1]), (b"MGET", key, other),
+            (b"STRLEN", key), (b"TYPE", key), (b"GETRANGE", key, b"-5", b"-1"),
+            (b"GETEX", key, b"PXAT", deadline), (b"SET", key, b"blocked", b"NX", b"GET"),
+            (b"PEXPIRETIME", key), (b"SET", key, value, b"KEEPTTL"),
+            (b"APPEND", key, b"\0x"), (b"GET", key), (b"PEXPIRETIME", key),
+            (b"SET", key, value, b"PXAT", deadline), (b"SETRANGE", key, b"23", b"z"),
+            (b"GET", key), (b"PEXPIRETIME", key), (b"GETDEL", other), (b"GET", other),
+            (b"SET", key, value), (b"GETSET", key, b"41"), (b"INCR", key),
+            (b"SET", key, b"-1"), (b"INCR", key), (b"GET", key),
+            (b"SET", key, value), (b"INCR", key), (b"GET", key),
+        ])
+    requests.append((b"DEL", key, other))
+    for req, want, got in zip(requests, check_stream(ref, requests), check_stream(port, requests), strict=True):
+        assert want == got, (req, want, got)
+
+
 def overwrite_frames(port):
     # Exercise growth, equal widths, shrinking and zero in both maps.
     key, h, field = b"replace:string", b"replace:hash", b"\0field"
@@ -1206,6 +1229,8 @@ def main():
             else:
                 assert expected == actual, (i, requests[i], expected, actual)
         print(f"PASS {len(requests)} RESP2 replies matched Redis 7.2.4")
+        short_string_frames(ref, port)
+        print("PASS short binary strings, 23/24-byte transitions, ranges, counters and expiry against Redis")
         mset_expiry_frames(ref, port)
         print("PASS MSET duplicate keys, failed writes and mixed expiry deadlines against Redis")
         set_get_frames(ref, port)
