@@ -60,18 +60,10 @@ pub fn extended(db: &mut Store, args: &[&[u8]], now: i64, set: bool, out: &mut V
     let mut deadline = None;
     let mut base = now;
     if let Some((unit, bytes)) = opts.expiry {
-        let value = match integer::parse(bytes) {
-            Some(n) => n,
-            None => return out.extend_from_slice(integer::INVALID),
-        };
         if base == 0 { base = expiry::now_ms(); }
-        deadline = match unit.deadline(value, base) {
-            Some(t) if value > 0 => Some(t),
-            _ => {
-                let name = if set { "set" } else { "getex" };
-                return write!(out, "-ERR invalid expire time in '{}' command\r\n", name).unwrap();
-            }
-        };
+        let name = if set { "set" } else { "getex" };
+        deadline = positive_deadline(unit, bytes, base, name, out);
+        if deadline.is_none() { return; }
     }
     if !set || opts.get { crate::get(db, key, out); }
     if set {
@@ -91,5 +83,33 @@ pub fn extended(db: &mut Store, args: &[&[u8]], now: i64, set: bool, out: &mut V
         else { db.schedule(key, when); }
     } else if opts.persist {
         db.persist(key);
+    }
+}
+
+fn positive_deadline(unit: Time, bytes: &[u8], now: i64, name: &str, out: &mut Vec<u8>) -> Option<i64> {
+    let value = match integer::parse(bytes) {
+        Some(n) => n,
+        None => {
+            out.extend_from_slice(integer::INVALID);
+            return None;
+        }
+    };
+    match unit.deadline(value, now) {
+        Some(t) if value > 0 => Some(t),
+        _ => {
+            write!(out, "-ERR invalid expire time in '{}' command\r\n", name).unwrap();
+            None
+        }
+    }
+}
+
+pub fn setex(db: &mut Store, args: &[&[u8]], now: i64, millis: bool, out: &mut Vec<u8>) {
+    let (unit, name) = if millis { (Time::Millis, "psetex") } else { (Time::Seconds, "setex") };
+    if args.len() != 4 { return crate::wrong(out, name); }
+    let base = if now == 0 { expiry::now_ms() } else { now };
+    if let Some(when) = positive_deadline(unit, args[2], base, name, out) {
+        kv::put(&mut db.rows, args[1], args[3]);
+        db.schedule(args[1], when);
+        out.extend_from_slice(b"+OK\r\n");
     }
 }

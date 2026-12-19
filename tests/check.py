@@ -118,6 +118,25 @@ def commands():
 
 
 def string_options():
+    key = b"swap\x00"
+    for cmd, duration in [(b"setex", b"120"), (b"PSETEX", b"120000")]:
+        yield (cmd, key, b"1")
+        yield (cmd, key, b"1", b"v", b"extra")
+        yield (b"GETDEL", key)
+        yield (b"GETSET", key, b"first")
+        yield (cmd, key, duration, b"\xff")
+        for invalid in (b"-1", b"0", b"01", b"9223372036854775807", b"bad"):
+            yield (cmd, key, invalid, b"wrong")
+            yield (b"TTL", key)
+            yield (b"GET", key)
+        yield (b"GETSET", key)
+        yield (b"gEtSeT", key, b"renewed")
+        yield (b"PTTL", key)
+        yield (cmd, key, duration, b"")
+        yield (b"GETDEL", key, b"extra")
+        yield (b"getdel", key)
+        yield (b"PTTL", key)
+
     key = b"options\x00"
     yield (b"GETEX",)
     common = [(b"EX",), (b"PX", b"0"), (b"PX", b"9223372036854775807"),

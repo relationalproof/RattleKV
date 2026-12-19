@@ -60,6 +60,16 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         if n > 3 { return strings::extended(db, args, now, true, out); }
         db.put(args[1], args[2]);
         out.extend_from_slice(b"+OK\r\n");
+    } else if cmd.eq_ignore_ascii_case(b"GETSET") {
+        if n != 3 { return wrong(out, "getset"); }
+        get(db, args[1], out);
+        db.put(args[1], args[2]);
+    } else if cmd.eq_ignore_ascii_case(b"GETDEL") {
+        if n != 2 { return wrong(out, "getdel"); }
+        get(db, args[1], out);
+        db.remove(args[1]);
+    } else if cmd.eq_ignore_ascii_case(b"SETEX") || cmd.eq_ignore_ascii_case(b"PSETEX") {
+        strings::setex(db, args, now, cmd.eq_ignore_ascii_case(b"PSETEX"), out);
     } else if cmd.eq_ignore_ascii_case(b"GETEX") {
         if n < 2 { return wrong(out, "getex"); }
         strings::extended(db, args, now, false, out);

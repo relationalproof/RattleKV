@@ -52,6 +52,8 @@ deadline. MGET then returns `running` and `1`. If you need a client, run
 | --- | --- | --- |
 | Connection | `PING`, `ECHO` | Optional message for PING |
 | Strings | `GET`, `SET`, `GETEX` | SET supports NX, XX, GET, KEEPTTL and the four expiry options. GETEX can set a deadline or clear it with PERSIST. |
+| Read and modify | `GETDEL`, `GETSET` | Return the previous value and delete or replace it in one command. |
+| Timed writes | `SETEX`, `PSETEX` | Set a value with a positive lifetime in seconds or milliseconds. |
 | Conditional writes | `SETNX`, `MSETNX` | All keys must be absent. A single conflict prevents every write. |
 | Multiple keys | `MGET`, `MSET` | Up to 31 reads or 15 key-value pairs. MSET validates all pairs before writing. The last duplicate wins. |
 | Counters | `INCR`, `DECR`, `INCRBY`, `DECRBY` | Signed 64-bit decimal values. A missing counter starts at zero. |
