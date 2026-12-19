@@ -139,7 +139,8 @@ def cardinality_commands():
                  (b"LIMIT\x00ignored", b"2"), (b"limit", b"1", b"x")]:
         yield (b"sintercard", b"2", a, b, *tail)
     for cap in (b"0", b"1", b"2", b"3", b"4", b"04", b"-1", b"x", b"9223372036854775807"):
-        for keys in [(a,), (a, b, a), (a, b"missing", bad), (a, b"missing")]:
+        for keys in [(a,), (a, b), (b, a), (a, a), (a, b, a), (a, b"missing", bad),
+                     (a, b"missing"), (b"missing", bad), (bad, a)]:
             yield (b"SINTERCARD", str(len(keys)).encode(), *keys, b"limit", cap)
     yield (b"SINTERCARD", b"30", *([a] * 30))
     yield (b"DEL", a, b, bad)
