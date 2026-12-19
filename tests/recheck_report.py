@@ -2,7 +2,7 @@
 import argparse
 import json
 from pathlib import Path
-from statistics import median
+from statistics import mean, median
 
 from owner_bench import schedule
 from parse_instructions import CYCLE_EVENTS
@@ -63,6 +63,29 @@ def validate(report):
     return names, cases, rounds, counted
 
 
+def elapsed_parts(row):
+    # Wall time per completed command. The residual includes epoll sleep,
+    # client startup and the small gap between the two clock snapshots.
+    wall = row["seconds"] * 1e9 / row["requests"]
+    run = row["thread_ms"][0] * 1e6 / row["requests"]
+    wait = row["runnable_wait_ms"][0] * 1e6 / row["requests"]
+    return wall, run, wait, wall - run - wait
+
+
+def paired_time(rows, before, after):
+    """Split single-thread throughput changes into additive ns per command."""
+    old, new = ([r for r in rows if r["server"] == name] for name in (before, after))
+    groups = {"slower": [], "faster": [], "tied": []}
+    for a, b in zip(old, new, strict=True):
+        if a["round"] != b["round"] or a["cores"] != 1 or b["cores"] != 1:
+            raise ValueError("need matched single-thread trials")
+        delta = tuple(y - x for x, y in zip(elapsed_parts(a), elapsed_parts(b), strict=True))
+        groups["slower" if delta[0] > 0 else "faster" if delta[0] < 0 else "tied"].append(delta)
+    for label, values in groups.items():
+        if values:
+            yield label, len(values), tuple(map(mean, zip(*values, strict=True)))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
@@ -101,6 +124,17 @@ def main():
                 if base != after:
                     ratio, wins = paired_rate(group, base, after)
                     print(case, cores, depth, "vs", base, f"{ratio:.3f}x", f"{wins}/{rounds}")
+        if any(cores == 1 for _, cores, _ in cases):
+            print(f"\n### Single-thread mean changes in ns per command, {after} minus {before}\n")
+            print("| Workload | Depth | Outcome | Rounds | Elapsed | CPU | Runnable wait | Other |")
+            print("|---|---:|---|---:|---:|---:|---:|---:|")
+            for case, cores, depth in cases:
+                if cores != 1:
+                    continue
+                group = [r for r in rows if (r["layout"], r["cores"], r["pipeline"]) == (case, cores, depth)]
+                for label, count, changes in paired_time(group, before, after):
+                    values = " | ".join(f"{v:+.1f}" for v in changes)
+                    print(f"| {case} | {depth} | {label} | {count} | {values} |")
     for title, measure, fmt in metrics:
         print(f"\n### {title}\n")
         labels = ["Workload", "CPUs", "Depth", *names, f"{after} vs {before}", "Wins"]

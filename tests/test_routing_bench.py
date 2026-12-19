@@ -15,7 +15,7 @@ from owner_bench import (DISPATCH_CASES, DISPATCH_HOT_CASES, DOUBLE_MODES, DOUBL
                          observe_loops, resume, run, schedule)
 from parse_instructions import counters
 from recheck import GET, INTERSECTION, PARSER, REGRESSIONS, ROLLING, requests
-from recheck_report import validate as validate_recheck
+from recheck_report import paired_time, validate as validate_recheck
 from shard_bench import pin_threads, thread_ns
 from shard_writes import counter
 from support import bulk
@@ -233,6 +233,21 @@ class Recheck(unittest.TestCase):
             report["samples"].pop()
             with self.assertRaisesRegex(ValueError, "rotation"):
                 validate_recheck(report)
+
+    def test_paired_time(self):
+        def row(i, name, seconds, cpu, wait):
+            return dict(round=i, server=name, cores=1, requests=1000000, seconds=seconds,
+                        thread_ms=[cpu], runnable_wait_ms=[wait])
+
+        rows = [row(1, "a", 1, 700, 100), row(1, "b", 2, 800, 800),
+                row(2, "b", 1, 600, 300), row(2, "a", 2, 700, 500),
+                row(3, "a", 1, 500, 100), row(3, "b", 1, 500, 200)]
+        self.assertEqual(list(paired_time(rows, "a", "b")), [
+            ("slower", 1, (1000, 100, 700, 200)), ("faster", 1, (-1000, -100, -200, -700)),
+            ("tied", 1, (0, 0, 100, -100))])
+        for change in (dict(round=4), dict(cores=4)):
+            with patch.dict(rows[-1], change), self.assertRaisesRegex(ValueError, "matched"):
+                list(paired_time(rows, "a", "b"))
 
     def test_long_get_controls(self):
         report = self.report(GET)
