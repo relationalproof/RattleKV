@@ -1,0 +1,32 @@
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -350,12 +350,12 @@
+     fn one<'a, D: Database>(db: &mut D, input: &'a [u8],
+                              wide: &mut Option<[&'a [u8]; resp::MAX_ARGS]>,
+                              out: &mut Vec<u8>) -> Result<usize, resp::Failure> {
+-        if resp::short_pair(input) {
++        let (count, pos) = resp::array(input)?;
++        if count == 2 && resp::short_pair(input) {
+             let (start, end) = resp::item(input, 13)?;
+             db.command(&[&input[8..11], &input[start..end]], out);
+             return Ok(end + 2);
+         }
+-        let (count, pos) = resp::array(input)?;
+         let empty: &[u8] = b"";
+         let mut small = [empty; 3];
+         let args = if count <= small.len() {
+--- a/src/resp.rt
++++ b/src/resp.rt
+@@ -76,10 +76,10 @@
+     Ok((pos, end))
+ }
+
+-// Check the exact array and first bulk headers together. The verb
++// The array count is already two, so its canonical header is four bytes. The verb
+ // remains opaque. A short or malformed prefix uses the regular parser.
+ #[inline]
+ pub fn short_pair(input: &[u8]) -> bool {
+-    input.len() >= 13 && &input[..8] == b"*2\r\n$3\r\n"
++    input.len() >= 13 && &input[4..8] == b"$3\r\n"
+         && input[11] == b'\r' && input[12] == b'\n'
+ }
