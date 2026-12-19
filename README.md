@@ -270,6 +270,12 @@ reached 1.26× and 2.51× single-threaded Redis in the same experiment.
 Adaptive did not consistently beat both fixed buffering policies.
 It remains opt-in.
 
+A [reply channel experiment](results/reply-check.md) held the batch
+thresholds fixed. Skipping the early reply check raised median matched
+throughput by 4.7% on long split MSET pipelines at depth 16. Owner
+scheduling delays also tracked the earlier regressions. The two
+additional policies are available only in the test build.
+
 [Rolling dispatch](results/rolling.md) raised median SINTERCARD LIMIT 10
 throughput by 23.3% and 15.0% over double buffering on the same build
 at depth 16. Worst-generator p99 fell 34.3% and 20.1%. Both runs had

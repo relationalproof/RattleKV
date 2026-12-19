@@ -190,9 +190,8 @@ For SINTERCARD at depth 16, Adaptive and Rolling saw 59.1% and 58.4%
 of queue plus execution time elapse before receiving. Adaptive spent
 1,933 ns per entry waiting after execution versus Rolling's 1,205 ns.
 Descheduling can contribute to both intervals. This probe cannot isolate
-the cost of the extra channel check. A useful next control would hold the
-size thresholds fixed and vary only whether the frontend checks the
-reply channel before polling.
+the cost of the extra channel check. The [follow-up experiment](reply-check.md) held the size
+thresholds fixed and varied the check and delivery timing separately.
 
 ## Reproduction
 
