@@ -979,6 +979,23 @@ def header_widths(port):
                 assert sock.recv(1) == b""
 
 
+def mset_expiry_frames(ref, port):
+    a, b, c = b"batch:\0a", b"batch:b", b"batch:c"
+    deadline = b"4102444800123"
+    requests = [(b"DEL", a, b, c)]
+    for keys in ((), (a,), (a, b, c), (b,), ()):
+        requests.extend([(b"MSET", a, b"old", b, b"old", c, b"old"),
+                         *((b"PEXPIREAT", key, deadline) for key in keys),
+                         (b"MSETNX", a, b"blocked", b, b"blocked"),
+                         (b"MSET", a, b"invalid", b),
+                         (b"MGET", a, b, c), *((b"PEXPIRETIME", key) for key in (a, b, c)),
+                         (b"MSET", a, b"one", b, b"two", a, b"last"),
+                         (b"MGET", a, b, c), *((b"PEXPIRETIME", key) for key in (a, b, c)),
+                         (b"PERSIST", c), (b"PERSIST", c), (b"DEL", a, b, c)])
+    for req, want, got in zip(requests, check_stream(ref, requests), check_stream(port, requests), strict=True):
+        assert want == got, (req, want, got)
+
+
 def set_get_frames(ref, port):
     key = b"set-get:\0"
     flags = [
@@ -1189,6 +1206,8 @@ def main():
             else:
                 assert expected == actual, (i, requests[i], expected, actual)
         print(f"PASS {len(requests)} RESP2 replies matched Redis 7.2.4")
+        mset_expiry_frames(ref, port)
+        print("PASS MSET duplicate keys, failed writes and mixed expiry deadlines against Redis")
         set_get_frames(ref, port)
         print("PASS SET GET option order, conditions, syntax, value and exact deadline against Redis")
         with ThreadPoolExecutor(max_workers=8) as pool:
