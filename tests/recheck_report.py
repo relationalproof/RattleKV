@@ -164,6 +164,12 @@ def main():
                 if base != after:
                     ratio, wins = paired_rate(group, base, after)
                     print(case, cores, depth, "vs", base, f"{ratio:.3f}x", f"{wins}/{rounds}")
+        if "Redis" in names and before != "Redis":
+            print(f"\n### {before} throughput against Redis by matched round\n")
+            for case, cores, depth in cases:
+                group = [r for r in rows if (r["layout"], r["cores"], r["pipeline"]) == (case, cores, depth)]
+                ratio, wins = paired_rate(group, "Redis", before)
+                print(case, cores, depth, "vs Redis", f"{ratio:.3f}x", f"{wins}/{rounds}")
         if "placement" in report:
             print(f"\n### Matched throughput with at most {quiet.MAX_WAIT:.0%} runnable wait "
                   f"and {quiet.MAX_BUSY:.0%} sibling activity across all builds\n")
