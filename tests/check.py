@@ -434,6 +434,45 @@ def concurrent_pairs(port, *, fields=False):
         list(pool.map(worker, range(4)))
 
 
+def concurrent_lists(port):
+    key = b"concurrent:list"
+    gate = Barrier(8, timeout=10)
+
+    def tokens(i, j):
+        return [bytes([i, j, k, 255]) for k in range(3)]
+
+    def worker(i):
+        with connect(port) as s:
+            gate.wait()
+            s.sendall(b"".join(frame(b"LPUSH", key, *tokens(i, j)) for j in range(128)))
+            lengths = [int(read_reply(s)[1:]) for _ in range(128)]
+            gate.wait()
+            s.sendall(frame(b"RPOP", key, b"3") * 128)
+            return lengths, [read_reply(s) for _ in range(128)]
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(worker, range(8)))
+    assert sorted(n for lengths, _ in results for n in lengths) == list(range(3, 3073, 3))
+    # Each counted pop must return all three elements of one LPUSH, in
+    # argument order. Every producer's binary token must appear once.
+    expected = [b"*3\r\n" + b"".join(map(bulk, tokens(i, j))) for i in range(8) for j in range(128)]
+    assert sorted(r for _, replies in results for r in replies) == sorted(expected)
+    assert list(check_stream(port, [(b"TYPE", key)])) == [b"+none\r\n"]
+
+
+def large_list(port):
+    key = b"large:list"
+    values = [bytes([i]) * (256 * 1024) for i in range(6)]
+    with connect(port) as s:
+        for i, value in enumerate(values, 1):
+            s.sendall(frame(b"RPUSH", key, value))
+            assert read_reply(s) == b":%d\r\n" % i
+        s.sendall(frame(b"LRANGE", key, b"0", b"-1") + frame(b"RPOP", key, b"9") + frame(b"PING"))
+        assert read_reply(s) == b"*6\r\n" + b"".join(map(bulk, values))
+        assert read_reply(s) == b"*6\r\n" + b"".join(map(bulk, reversed(values)))
+        assert read_reply(s) == b"+PONG\r\n"
+
+
 def deep_pipeline(port, depth):
     # Unlike redis-benchmark, change every payload and validate every
     # reply. At depth 512 both request and reply batches cross 64 KiB.
@@ -743,6 +782,10 @@ def main():
         for depth in (128, 256, 512):
             deep_pipeline(port, depth)
             print(f"PASS 16,384 replies with changing binary values at depth {depth}")
+        concurrent_lists(port)
+        print("PASS 1,024 concurrent LPUSH and counted RPOP groups across eight clients")
+        large_list(port)
+        print("PASS pipelined 1.5 MiB LRANGE and reverse RPOP replies")
         concurrent_counters(port)
         print("PASS 4,096 distinct INCR results across eight clients")
         multikey_race(port)
