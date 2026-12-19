@@ -262,6 +262,13 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Direct RESP count encoding](results/collection-counts.md) reduced
+store-owner instructions by 16–18% for HSET, SADD and LPUSH. At
+pipeline depth 16, aggregate single-core throughput reached 1.79×,
+1.65× and 1.34× Redis 7.2.4 respectively. LPUSH still had higher
+tail latency than Redis. Host utilization exceeded 97% at the median
+in both the single-core and four-core comparisons.
+
 [Checking for a byte vector first](results/bytes-first.md) improved
 aggregate throughput by 5.7% and 6.3% on two CPU groups. Four-key
 MSET with 64-byte values over 262,144 resident keys reached
