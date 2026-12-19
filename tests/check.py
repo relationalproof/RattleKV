@@ -764,6 +764,36 @@ def command_names(port, *, strict_length=True):
         assert reply.startswith(b"-ERR unknown command"), (request, reply)
 
 
+def write_names(port, *, strict_length=True):
+    key = b"write:sentinel"
+    requests = []
+    expected = []
+    for verb, delta in ((b"INCR", 1), (b"DECR", -1), (b"MSET", 0)):
+        args = (key,) if delta else (key, b"7")
+        for mask in range(16):
+            cmd = bytes(c + 32 if mask & (1 << i) else c for i, c in enumerate(verb))
+            requests.extend([(b"SET", key, b"0"), (cmd, *args), (b"GET", key)])
+            expected.extend([b"+OK\r\n", b":%d\r\n" % delta if delta else b"+OK\r\n",
+                             bulk(str(delta or 7).encode())])
+        variants = [verb[:-1], b" " + verb, verb + b" "]
+        if strict_length:
+            variants.append(verb + b"\0")
+        for i in range(4):
+            for byte in range(256):
+                cmd = verb[:i] + bytes([byte]) + verb[i + 1:]
+                if cmd.upper() not in (verb, b"MGET"):
+                    variants.append(cmd)
+        requests.extend((cmd, *args) for cmd in variants)
+        expected.extend([None] * len(variants))
+        requests.append((b"GET", key))
+        expected.append(bulk(str(delta or 7).encode()))
+    for req, want, got in zip(requests, expected, check_stream(port, requests), strict=True):
+        if want is None:
+            assert got.startswith(b"-"), (req, got)
+        else:
+            assert got == want, (req, want, got)
+
+
 def pop_names(port, *, strict_length=True):
     key = b"pop:sentinel"
     invalid = set()
@@ -900,10 +930,12 @@ def main():
             try:
                 counter_boundaries(target)
                 command_names(target, strict_length=name != "Redis")
+                write_names(target, strict_length=name != "Redis")
                 pop_names(target, strict_length=name != "Redis")
             except AssertionError as error:
                 raise AssertionError(f"{name} command name check failed: {error}") from error
         print("PASS decimal counter replies and stored values across signed 64-bit widths")
+        print("PASS all INCR/DECR/MSET casings and single-byte lookalikes")
         print("PASS all LPOP/RPOP casings and single-byte lookalikes preserve list semantics")
         print("PASS binary GET/SET lookalikes are rejected and preserve the stored value")
         if args.server in ("Uring", "Multishot"):

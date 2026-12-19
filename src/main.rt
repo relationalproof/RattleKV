@@ -122,8 +122,8 @@ fn exists<V: ReadView>(db: &V, args: &[&[u8]], out: &mut Vec<u8>) {
 fn mset<V: WriteView>(db: &mut V, args: &[&[u8]], out: &mut Vec<u8>) {
     let cmd = args[0];
     let n = args.len();
-    let single = cmd.eq_ignore_ascii_case(b"SETNX");
-    let nx = single || cmd.eq_ignore_ascii_case(b"MSETNX");
+    let single = cmd.len() == 5 && cmd.eq_ignore_ascii_case(b"SETNX");
+    let nx = single || (cmd.len() == 6 && cmd.eq_ignore_ascii_case(b"MSETNX"));
     if single && n != 3 { return wrong(out, "setnx"); }
     let pairs = match bounds::mset_pairs(n) {
         Some(k) => k,
@@ -164,6 +164,12 @@ fn matches_three(cmd: &[u8], lower: &[u8; 3]) -> bool {
         && cmd[1].to_ascii_lowercase() == lower[1] && cmd[2].to_ascii_lowercase() == lower[2]
 }
 
+fn matches_four(cmd: &[u8], lower: &[u8; 4]) -> bool {
+    cmd.len() == 4 && cmd[0].to_ascii_lowercase() == lower[0]
+        && cmd[1].to_ascii_lowercase() == lower[1] && cmd[2].to_ascii_lowercase() == lower[2]
+        && cmd[3].to_ascii_lowercase() == lower[3]
+}
+
 fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
     let now = db.refresh(args);
     let cmd = args[0];
@@ -176,6 +182,14 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         if n > 3 { return strings::extended(db, args, now, true, out); }
         db.put(args[1], args[2]);
         out.extend_from_slice(b"+OK\r\n");
+    } else if matches_four(cmd, b"incr") {
+        if n != 2 { return wrong(out, "incr"); }
+        integer::change(&mut db.rows, args[1], 1, out);
+    } else if matches_four(cmd, b"decr") {
+        if n != 2 { return wrong(out, "decr"); }
+        integer::change(&mut db.rows, args[1], -1, out);
+    } else if matches_four(cmd, b"mset") {
+        mset(db, args, out);
     } else if !cmd.is_empty() && matches!(cmd[0].to_ascii_lowercase(), b'l' | b'r') {
         lists::execute(db, args, out);
     } else if cmd.eq_ignore_ascii_case(b"APPEND") {
@@ -212,8 +226,7 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         strings::extended(db, args, now, false, out);
     } else if cmd.eq_ignore_ascii_case(b"MGET") {
         mget(db, args, out);
-    } else if cmd.eq_ignore_ascii_case(b"MSET") || cmd.eq_ignore_ascii_case(b"MSETNX")
-        || cmd.eq_ignore_ascii_case(b"SETNX") {
+    } else if cmd.eq_ignore_ascii_case(b"MSETNX") || cmd.eq_ignore_ascii_case(b"SETNX") {
         mset(db, args, out);
     } else if !cmd.is_empty() && (cmd[0] == b'H' || cmd[0] == b'h') {
         hashes::execute(db, args, out);
@@ -255,12 +268,6 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
     } else if cmd.eq_ignore_ascii_case(b"PERSIST") {
         if n != 2 { return wrong(out, "persist"); }
         out.extend_from_slice(if db.persist(args[1]) { b":1\r\n" } else { b":0\r\n" });
-    } else if cmd.eq_ignore_ascii_case(b"INCR") {
-        if n != 2 { return wrong(out, "incr"); }
-        integer::change(&mut db.rows, args[1], 1, out);
-    } else if cmd.eq_ignore_ascii_case(b"DECR") {
-        if n != 2 { return wrong(out, "decr"); }
-        integer::change(&mut db.rows, args[1], -1, out);
     } else if cmd.eq_ignore_ascii_case(b"INCRBY") || cmd.eq_ignore_ascii_case(b"DECRBY") {
         let subtract = cmd.eq_ignore_ascii_case(b"DECRBY");
         if n != 3 { return wrong(out, if subtract { "decrby" } else { "incrby" }); }
