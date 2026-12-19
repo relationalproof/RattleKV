@@ -12,7 +12,7 @@ from bench import CLIENTS, KEYS, OPTION_COMMANDS, SIZE
 from owner_bench import run, schedule
 from parse_instructions import CYCLE_EVENTS, sample
 from shard_bench import pin_threads
-from support import REDIS, running_server
+from support import REDIS, connect, frame, running_server
 
 # Workload, number of server CPUs, pipeline depth.
 GET = [("GET", 1, depth) for depth in (1, 16)]
@@ -34,6 +34,19 @@ def requests(case, depth, *, long_get=False):
     return 320000 if case == "SET" else 64000
 
 
+def background_ttl(port, *, seed):
+    # Keep the deadline index populated while all measured keys remain persistent.
+    key, deadline = b"outside:mset", b"4102444800123"
+    if seed:
+        request, expected = frame(b"SET", key, b"1", b"PXAT", deadline), b"+OK\r\n"
+    else:
+        request, expected = frame(b"PEXPIRETIME", key), b":" + deadline + b"\r\n"
+    with connect(port) as sock, sock.makefile("rb") as stream:
+        sock.sendall(request)
+        if stream.readline(64) != expected:
+            raise ValueError("unexpected MSET background deadline")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server-cpus", type=int, nargs=4)
@@ -52,9 +65,12 @@ def main():
     workloads.add_argument("--rolling", action="store_true", help="recheck GET, split MSET and SINTERCARD on rolling dispatch")
     workloads.add_argument("--intersection", action="store_true", help="control tenth hit on one and four CPUs")
     workloads.add_argument("--parser", action="store_true", help="test parser workloads instead of prior regressions")
+    parser.add_argument("--background-ttl", action="store_true", help="keep an unrelated key expiring during --mset")
     parser.add_argument("--rounds", type=int, default=6)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.background_ttl and not args.mset:
+        parser.error("--background-ttl needs --mset")
     if args.require_quiet and not args.auto_cpus:
         parser.error("--require-quiet needs --auto-cpus")
     if args.auto_cpus:
@@ -102,7 +118,7 @@ def main():
     if args.options:
         report["workload"] = "options"
     if args.mset:
-        report["workload"] = "mset"
+        report["workload"] = "mset-ttl" if args.background_ttl else "mset"
     if args.get:
         report["workload"] = "long-get"
     if args.rolling:
@@ -121,12 +137,16 @@ def main():
             options = dict(dispatch=4, buffers=report.get("buffers", 2)) if path and cores == 4 else {}
             with running_server(kind, ",".join(map(str, cpus)), path, **options) as (port, pid):
                 pin_threads(pid, cpus, kind)
+                if args.background_ttl:
+                    background_ttl(port, seed=True)
                 stats = {}
                 metrics_args = counters
                 if args.auto_cpus:
                     metrics_args = dict(measurement=quiet.observe(placement["siblings"], stats))
                 count = requests(case, depth, long_get=args.get)
                 row = collect(port, pid, args.client_cpus, case, depth, count, **metrics_args)
+                if args.background_ttl:
+                    background_ttl(port, seed=False)
                 row.update(stats)
                 rows.append(dict(round=i + 1, server=name, cores=cores, **row))
                 print(i + 1, name, case, cores, depth, row.get("instructions", row.get("rps")), flush=True)

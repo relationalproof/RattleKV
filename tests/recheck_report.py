@@ -20,7 +20,7 @@ def validate(report):
     if "buffers" in report and (report["buffers"] != "rolling" or "tenth_match" not in report):
         raise ValueError("unexpected buffer configuration")
     if "workload" in report:
-        workloads = {"long-get": GET, "options": OPTIONS, "mset": MSET}
+        workloads = {"long-get": GET, "options": OPTIONS, "mset": MSET, "mset-ttl": MSET}
         if report["workload"] not in workloads or "tenth_match" in report:
             raise ValueError("unexpected workload")
         cases = workloads[report["workload"]]
@@ -107,6 +107,8 @@ def main():
     report = json.loads(args.input.read_text())
     names, cases, rounds, counted = validate(report)
     rows = report["samples"]
+    if report.get("workload") == "mset-ttl":
+        print("One unrelated key has an active deadline throughout each sample.")
     print(f'Median host CPU utilization was {median(r["host_busy_fraction"] for r in rows):.1%}.')
     if counted:
         metrics = [("User instructions per command", lambda r: sum(r["instructions"]) / r["requests"], ",.1f")]
