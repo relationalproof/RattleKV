@@ -710,6 +710,32 @@ def conditional_race(port):
         assert read_reply(s) == bulk(winners[0])
 
 
+def swap_race(port):
+    key = b"swap:race\0"
+    initial = b"initial"
+    gate = Barrier(12, timeout=5)
+    assert list(check_stream(port, [(b"SET", key, initial, b"EXAT", b"4102444800")])) == [b"+OK\r\n"]
+
+    def replace(i):
+        token = bytes([i, 255]) * (1 if i % 3 == 0 else 128)
+        args = ((b"GETSET", key, token) if i % 2 else
+                (b"SET", key, token, b"XX", b"GET", b"KEEPTTL"))
+        with connect(port) as s:
+            gate.wait()
+            s.sendall(frame(*args))
+            return bulk(token), read_reply(s)
+
+    # Walk backwards from the final value. Every replacement must
+    # have observed its immediate predecessor, with no skipped writes.
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        previous = dict(pool.map(replace, range(12)))
+    current, ttl = check_stream(port, [(b"GETEX", key), (b"TTL", key)])
+    assert ttl == b":-1\r\n"
+    for _ in range(12):
+        current = previous.pop(current)
+    assert current == bulk(initial) and not previous
+
+
 def hash_race(port):
     gate = Barrier(12, timeout=5)
 
@@ -1165,6 +1191,8 @@ def main():
         print("PASS exactly one SMOVE destination across 12 competing clients")
         hash_race(port)
         print("PASS one HSETNX winner across 12 clients")
+        swap_race(port)
+        print("PASS all 12 concurrent GETSET and SET XX GET replies form one sequence")
         conditional_race(port)
         print("PASS exactly one winner across 12 SET NX clients")
         for target in (ref, port):
