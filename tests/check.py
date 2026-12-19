@@ -1,4 +1,5 @@
 """Compare RESP2 bytes from the same seeded command stream and check framing."""
+import argparse
 import random
 import socket
 import subprocess
@@ -796,12 +797,15 @@ def mixed_frames(port):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--server", choices=["RattleKV", "Uring", "JoinedEpoll"], default="RattleKV")
+    args = parser.parse_args()
     requests = (list(commands()) + list(deadline_commands()) + list(string_options())
                 + list(byte_ranges()) + list(mixed_commands()) + list(mixed_strings())
                 + list(hash_commands()) + list(mixed_hashes()) + list(set_commands())
                 + list(algebra_commands()) + list(move_commands()) + list(cardinality_commands())
                 + list(mixed_sets()) + list(list_commands()) + list(pop_commands()) + list(mixed_lists()))
-    with server("Redis") as ref, running_server("RattleKV") as (port, pid):
+    with server("Redis") as ref, running_server(args.server) as (port, pid):
         for i, (expected, actual) in enumerate(zip(check_stream(ref, requests),
                                                   check_stream(port, requests), strict=True)):
             if requests[i][0].upper() in UNORDERED and expected.startswith(b"*"):
@@ -814,7 +818,7 @@ def main():
         with ThreadPoolExecutor(max_workers=8) as pool:
             list(pool.map(lambda i: peer(port, i), range(16)))
         print("PASS split writes, large pipelines, concurrent clients and reconnects")
-        for name, target in (("Redis", ref), ("RattleKV", port)):
+        for name, target in (("Redis", ref), (args.server, port)):
             try:
                 command_names(target)
                 pop_names(target)

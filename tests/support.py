@@ -9,6 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REDIS = ROOT / "build/redis-7.2.4/src"
+URING = ROOT / "build/rattlekv-uring"
 HOST = "127.0.0.1"
 
 
@@ -42,6 +43,10 @@ def running_server(name, cpu=None, baseline=None, *, poll_budget=None, stdout=su
     if name == "Redis":
         cmd = [REDIS / "redis-server", "--port", str(port), "--bind", HOST,
                "--save", "", "--appendonly", "no"]
+    elif name in ("Uring", "JoinedEpoll"):
+        cmd = [URING, str(port)]
+        if name == "JoinedEpoll":
+            cmd.append("--epoll")
     elif name in ("RattleKV", "Auto"):
         cmd = [ROOT / "bazel-bin/rattlekv", str(port)]
     elif name == "Baseline" and baseline is not None:
