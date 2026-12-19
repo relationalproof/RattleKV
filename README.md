@@ -31,10 +31,11 @@ build/redis-7.2.4/src/redis-cli -p 6380 MGET second missing first second
 
 The event loop probes for ready sockets once before sleeping. When a probe
 finds work or a wakeup returns multiple sockets, the next wait allows up
-to 128 nonblocking epoll calls before sleeping. This can avoid a sleep and
+to four nonblocking epoll calls before sleeping. This can avoid a sleep and
 wakeup between adjacent requests at the cost of CPU time under load.
 
-Set `RATTLEKV_POLL_BUDGET=0` for blocking waits, or use a decimal count up to
+Set `RATTLEKV_POLL_BUDGET=128` for the previous polling behavior,
+`RATTLEKV_POLL_BUDGET=0` for blocking waits, or use a decimal count up to
 65535. This is a count of attempts, so its duration depends on the host.
 For example, on a shared machine you can start the server with
 

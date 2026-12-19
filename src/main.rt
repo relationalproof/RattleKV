@@ -282,7 +282,7 @@ fn main() -> io::Result<()> {
     listener.set_nonblocking(true)?;
     let poll_budget = match std::env::var("RATTLEKV_POLL_BUDGET") {
         Ok(value) => value.parse::<u16>().expect("invalid poll budget") as usize,
-        Err(_) => 128,
+        Err(_) => 4,
     };
     let mut poll = epoll::Poll::new(poll_budget)?;
     let listen_fd = listener.as_raw_fd() as u32;
