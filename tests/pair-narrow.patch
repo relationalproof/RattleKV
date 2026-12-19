@@ -7,7 +7,7 @@
 -        if resp::short_pair(input) {
 +        let (count, pos) = resp::array(input)?;
 +        if count == 2 && resp::short_pair(input) {
-             let (start, end) = resp::item(input, 13)?;
+             let (start, end) = resp::pair_item(input)?;
              db.command(&[&input[8..11], &input[start..end]], out);
              return Ok(end + 2);
          }

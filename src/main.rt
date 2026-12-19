@@ -351,7 +351,7 @@ impl Client {
                              wide: &mut Option<[&'a [u8]; resp::MAX_ARGS]>,
                              out: &mut Vec<u8>) -> Result<usize, resp::Failure> {
         if resp::short_pair(input) {
-            let (start, end) = resp::item(input, 13)?;
+            let (start, end) = resp::pair_item(input)?;
             db.command(&[&input[8..11], &input[start..end]], out);
             return Ok(end + 2);
         }
