@@ -1,9 +1,9 @@
-"""Check rotations and setup subtraction for the single-threaded intersection probe."""
+"""Check rotations and setup subtraction for the single-threaded intersection and GET probes."""
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 
-from card_probe import CASES, FRONTEND, order, summarize
+from card_probe import CASES, FRONTEND, GET_CASES, order, summarize
 from map_probe import counters
 
 
@@ -23,6 +23,22 @@ class CardProbe(unittest.TestCase):
         for builds, rounds in [(names, 2), (names, 0), (["old", "old"], 2)]:
             with self.assertRaises(ValueError):
                 list(order(builds, rounds))
+
+    def test_get_pipelines(self):
+        builds = {"one": "a", "two": "b"}
+        rows = []
+        for i, depth, n, name in order(list(builds), 2, GET_CASES):
+            rows.append(dict(round=i, pipeline=depth, iterations=n, build=name,
+                             instructions=n * 80 + 9, cycles=n * 40 + 5,
+                             setup=dict(instructions=9, cycles=5)))
+        report = dict(sha256=builds, rounds=2, samples=rows, workload="GET")
+        self.assertEqual([r["pipeline"] for r in rows[::2]], [1, 16, 16, 1])
+        with redirect_stdout(StringIO()) as out:
+            summarize(report)
+        self.assertIn("16 80.0 80.0", out.getvalue())
+        rows[-1]["pipeline"] = 8
+        with self.assertRaisesRegex(ValueError, "rotation"):
+            summarize(report)
 
     def test_subtract_setup(self):
         builds = {"one": "a", "two": "b"}

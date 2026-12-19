@@ -1,4 +1,4 @@
-"""Compare SINTERCARD builds on one CPU without sockets, RESP parsing or dispatch."""
+"""Compare SINTERCARD handlers or GET pipelines on one CPU without sockets."""
 import argparse
 import hashlib
 import json
@@ -16,16 +16,17 @@ FRONTEND = EVENTS + ("branch-misses:u", "de_no_dispatch_per_slot.no_ops_from_fro
 # Tenth hit, operations per process. Amortize startup and set construction
 # over roughly the same number of member visits in each case.
 CASES = [(10, 524288), (21, 262144), (100, 65536)]
+GET_CASES = [(1, 1000000), (16, 1000000)]
 
 
-def order(names, rounds):
+def order(names, rounds, cases=CASES):
     if len(names) < 2 or len(set(names)) != len(names) or rounds < 1 or rounds % len(names):
         raise ValueError("use full rotations of distinct builds")
     for i in range(rounds):
         shift = i % len(names)
-        for rank, count in CASES if i % 2 == 0 else reversed(CASES):
+        for case, count in cases if i % 2 == 0 else reversed(cases):
             for name in names[shift:] + names[:shift]:
-                yield i + 1, rank, count, name
+                yield i + 1, case, count, name
 
 
 def summarize(report):
@@ -33,27 +34,30 @@ def summarize(report):
     rows = report["samples"]
     if len(set(report["sha256"].values())) != len(names):
         raise ValueError("expected distinct binaries")
-    expected = list(order(names, report["rounds"]))
-    if expected != [(r["round"], r["rank"], r["iterations"], r["build"]) for r in rows]:
+    if report.get("workload", "SINTERCARD") not in ("GET", "SINTERCARD"):
+        raise ValueError("unexpected workload")
+    cases, key = (GET_CASES, "pipeline") if report.get("workload") == "GET" else (CASES, "rank")
+    expected = list(order(names, report["rounds"], cases))
+    if expected != [(r["round"], r[key], r["iterations"], r["build"]) for r in rows]:
         raise ValueError("unexpected workload or incomplete rotation")
     events = FRONTEND if report.get("frontend") else EVENTS
     for event in events:
         field = event.removesuffix(":u")
         print(field, "per call", *names)
-        for rank, count in CASES:
+        for case, count in cases:
             values = [[(r[field] - r["setup"][field]) / count for r in rows
-                       if r["rank"] == rank and r["build"] == name] for name in names]
+                       if r[key] == case and r["build"] == name] for name in names]
             if any(n <= 0 for group in values for n in group):
                 raise ValueError("invalid counter")
-            print(rank, *(round(median(v), 1) for v in values))
+            print(case, *(round(median(v), 1) for v in values))
             for name, previous in zip(names[:-1], values[:-1], strict=True):
                 wins = sum(x < y for x, y in zip(values[-1], previous, strict=True))
                 print(f"  vs {name} {median(values[-1]) / median(previous) - 1:+.1%} ({wins}/{len(previous)})")
 
 
-def measure(cpu, path, rank, iterations, events):
+def measure(cpu, path, case, iterations, events):
     cmd = ["taskset", "-c", str(cpu), "perf", "stat", "-x,", "--no-big-num",
-           "-e", "{" + ",".join(events) + "}", "--", path, "probe", str(rank), str(iterations)]
+           "-e", "{" + ",".join(events) + "}", "--", path, "probe", str(case), str(iterations)]
     result = subprocess.run(cmd, stderr=subprocess.PIPE, text=True, env=dict(os.environ, LC_ALL="C"))
     if result.returncode:
         raise RuntimeError(f"{cmd} failed\n{result.stderr}")
@@ -63,6 +67,7 @@ def measure(cpu, path, rank, iterations, events):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cpu", type=int)
+    parser.add_argument("--get", action="store_true", help="use get-probe.patch at depths 1 and 16")
     parser.add_argument("--frontend", action="store_true", help="also measure AMD dispatch slots and cache misses")
     parser.add_argument("--rounds", type=int, default=9)
     parser.add_argument("--builds", type=Path, nargs="+")
@@ -82,11 +87,15 @@ def main():
     events = FRONTEND if args.frontend else EVENTS
     if args.frontend:
         report["frontend"] = True
-    for i, rank, count, name in order(list(builds), args.rounds):
-        # A run with zero calls still builds, verifies and drops both sets.
-        setup = measure(args.cpu, builds[name], rank, 0, events)
-        total = measure(args.cpu, builds[name], rank, count, events)
-        rows.append(dict(round=i, rank=rank, iterations=count, build=name, setup=setup, **total))
+    cases, key = CASES, "rank"
+    if args.get:
+        report["workload"] = "GET"
+        cases, key = GET_CASES, "pipeline"
+    for i, case, count, name in order(list(builds), args.rounds, cases):
+        # Zero calls still construct, verify and drop the workload.
+        setup = measure(args.cpu, builds[name], case, 0, events)
+        total = measure(args.cpu, builds[name], case, count, events)
+        rows.append(dict(round=i, iterations=count, build=name, setup=setup, **{key: case}, **total))
     summarize(report)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
 

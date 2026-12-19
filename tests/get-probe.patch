@@ -1,0 +1,58 @@
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -493,7 +493,55 @@
+     e.kind() == io::ErrorKind::WouldBlock || e.kind() == io::ErrorKind::Interrupted
+ }
+
++// Replay a permutation of resident keys without sockets or epoll.
++fn get_probe(depth: usize, iterations: usize) {
++    use std::hint::black_box;
++    assert!(depth == 1 || depth == 16);
++    assert!(iterations % depth == 0);
++    let mut db = Store::new();
++    let mut inputs = Vec::new();
++    let mut out = Vec::new();
++    for i in 0..10000 / depth {
++        let mut input = Vec::new();
++        let mut replies = Vec::new();
++        for j in 0..depth {
++            let id = ((i * depth + j) * 7919) % 10000;
++            let mut n = id;
++            let mut key = [b'0'; 16];
++            key[..4].copy_from_slice(b"key:");
++            for k in 0..4 {
++                key[15 - k] = b'0' + (n % 10) as u8;
++                n /= 10;
++            }
++            let mut value = [b'x'; 64];
++            value[..16].copy_from_slice(&key);
++            db.put(&key, &value);
++            input.extend_from_slice(b"*2\r\n$3\r\nGET\r\n");
++            bulk(&mut input, &key);
++            bulk(&mut replies, &value);
++        }
++        out.clear();
++        assert!(Client::dispatch(&mut db, &input, &mut out) == Ok(input.len()));
++        assert!(out == replies);
++        inputs.push(input);
++    }
++    assert!(db.rows.len() == 10000);
++    for i in 0..iterations / depth {
++        let input = black_box(&inputs[i % inputs.len()]);
++        out.clear();
++        let used = Client::dispatch(&mut db, input, &mut out);
++        assert!(used == Ok(input.len()) && out.len() == depth * 71);
++        black_box(&out);
++    }
++}
++
+ fn main() -> io::Result<()> {
++    if std::env::args().nth(1).unwrap() == "probe" {
++        let depth = std::env::args().nth(2).unwrap().parse::<usize>().unwrap();
++        let iterations = std::env::args().nth(3).unwrap().parse::<usize>().unwrap();
++        get_probe(depth, iterations);
++        return Ok(());
++    }
+     let port = std::env::args().nth(1).unwrap_or_else(|| "6380".to_string());
+     let listener = TcpListener::bind(("127.0.0.1", port.parse::<u16>().expect("invalid port")))?;
+     let poll_budget = match std::env::var("RATTLEKV_POLL_BUDGET") {
