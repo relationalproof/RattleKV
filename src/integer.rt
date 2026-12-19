@@ -24,23 +24,34 @@ pub fn parse(bytes: &[u8]) -> Option<i64> {
 
 // The payload of a RESP integer is also the canonical stored string.
 // Leave room for the marker, sign, 19 decimal digits and CRLF.
-fn encode(value: i64, frame: &mut [u8; 23]) -> usize {
+fn encode(mut n: u64, negative: bool, frame: &mut [u8; 23]) -> usize {
     frame[21] = b'\r';
     frame[22] = b'\n';
     let mut pos = 21;
-    let mut n = value.unsigned_abs();
     loop {
         pos -= 1;
         frame[pos] = b'0' + (n % 10) as u8;
         n /= 10;
         if n == 0 { break; }
     }
-    if value < 0 {
+    if negative {
         pos -= 1;
         frame[pos] = b'-';
     }
     frame[pos - 1] = b':';
     pos
+}
+
+// Most collection writes change a single field or member. Append the
+// entire RESP integer at once, including for longer list lengths.
+pub fn count(out: &mut Vec<u8>, value: usize) {
+    if value < 10 {
+        out.extend_from_slice(&[b':', b'0' + value as u8, b'\r', b'\n']);
+    } else {
+        let mut frame = [0u8; 23];
+        let pos = encode(value as u64, false, &mut frame);
+        out.extend_from_slice(&frame[pos - 1..]);
+    }
 }
 
 pub fn change(db: &mut Rows, key: &[u8], delta: i64, out: &mut Vec<u8>) {
@@ -61,7 +72,7 @@ pub fn change(db: &mut Rows, key: &[u8], delta: i64, out: &mut Vec<u8>) {
     match current.checked_add(delta) {
         Some(next) => {
             let mut frame = [0u8; 23];
-            let pos = encode(next, &mut frame);
+            let pos = encode(next.unsigned_abs(), next < 0, &mut frame);
             if let Some(bytes) = slot {
                 kv::overwrite(bytes, &frame[pos..21]);
             } else {

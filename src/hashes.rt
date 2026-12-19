@@ -34,7 +34,7 @@ fn set(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         }
     };
     if legacy { out.extend_from_slice(b"+OK\r\n"); }
-    else { write!(out, ":{}\r\n", added).unwrap(); }
+    else { crate::integer::count(out, added); }
 }
 
 fn delete(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {

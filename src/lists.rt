@@ -21,7 +21,7 @@ fn push(db: &mut Store, args: &[&[u8]], left: bool, out: &mut Vec<u8>) {
             len
         }
     };
-    write!(out, ":{}\r\n", len).unwrap();
+    integer::count(out, len);
 }
 
 fn pop(db: &mut Store, args: &[&[u8]], left: bool, out: &mut Vec<u8>) {
