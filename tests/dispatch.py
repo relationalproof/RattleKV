@@ -30,6 +30,8 @@ def invalid_modes():
     settings += [{"RATTLEKV_DISPATCH": "4", "RATTLEKV_" + key: "4"} for key in conflicts]
     settings += [{"RATTLEKV_DISPATCH": "4", "RATTLEKV_DISPATCH_BUFFERS": n} for n in ("0", "3", "x")]
     settings.append({"RATTLEKV_DISPATCH_BUFFERS": "2"})
+    settings.append({"RATTLEKV_DISPATCH_PARSE": "io"})
+    settings.append({"RATTLEKV_DISPATCH": "4", "RATTLEKV_DISPATCH_PARSE": "bad"})
     for options in settings:
         result = subprocess.run([ROOT / "bazel-bin/rattlekv", "0"], timeout=5, capture_output=True,
                                 env={**env, **options})
@@ -66,8 +68,42 @@ def burst(port, pid, size, empty=None):
                 assert peer.recv(1) == b""
 
 
-def races(buffers):
-    with running_server("RattleKV", dispatch=4, buffers=buffers) as (port, pid), ExitStack() as stack:
+def parser_tails(port):
+    key = b"count\0\xff"
+    add = frame(b"INCR", key)
+    ping = frame(b"PING")
+    with connect(port) as s:
+        assert request(s, b"SET", key, b"0") == b"+OK\r\n"
+        # Land on both sides of a 256-argument budget, including a
+        # two-argument command that cannot fit in the remaining slot.
+        for value, n in enumerate((254, 255, 256, 257), 1):
+            s.sendall(ping * n + add + frame(b"ECHO", b""))
+            expected = b"+PONG\r\n" * n + b":%d\r\n" % value + bulk(b"")
+            assert receive(s, len(expected)) == expected
+        # An incomplete frame leaves no offsets behind in the next batch.
+        pair = frame(b"MSET", b"a", b"v", b"b", b"w")
+        s.sendall(add + pair[:-1])
+        assert receive(s, 4) == b":5\r\n"
+        s.sendall(pair[-1:] + frame(b"MGET", *([b"b"] * 31)) + add)
+        expected = b"+OK\r\n*31\r\n" + bulk(b"w") * 31 + b":6\r\n"
+        assert receive(s, len(expected)) == expected
+        # Each GET alone fills the reply budget. Parsed tail commands
+        # must resume exactly once, including the final protocol error.
+        data = b"x" * 65526
+        assert len(bulk(data)) == 65536
+        assert request(s, b"SET", b"fill", data) == b"+OK\r\n"
+        bad = frame(b"SET", key, b"wrong")[:-2] + b"xx"
+        s.sendall((frame(b"GET", b"fill") + add) * 3 + bad + add)
+        expected = b"".join(bulk(data) + b":%d\r\n" % i for i in (7, 8, 9))
+        expected += b"-ERR Protocol error\r\n"
+        assert receive(s, len(expected)) == expected
+        assert s.recv(1) == b""
+    with connect(port) as s:
+        assert request(s, b"GET", key) == bulk(b"9")
+
+
+def races(buffers, parse):
+    with running_server("RattleKV", dispatch=4, buffers=buffers, parse=parse) as (port, pid), ExitStack() as stack:
         clients = distinct_loops(port, pid, stack, loops=3)
         assert len(list(Path(f"/proc/{pid}/task").iterdir())) == 4
         before = registrations(pid)
@@ -80,7 +116,9 @@ def races(buffers):
         deadlines(clients)
         assert registrations(pid) == before
         print("PASS cross-loop increments, snapshots, conditional writes, moves and deadlines")
-    with running_server("RattleKV", dispatch=2, buffers=buffers) as (port, pid):
+    with running_server("RattleKV", dispatch=2, buffers=buffers, parse=parse) as (port, pid):
+        parser_tails(port)
+        print("PASS argument budget, partial frames and errors after full reply buffers")
         pipeline(port, 8)
         expiry(port, 8)
         print("PASS one frontend, large half-closed pipeline and idle expiry")
@@ -96,5 +134,7 @@ def races(buffers):
 if __name__ == "__main__":
     invalid_modes()
     print("PASS invalid dispatch counts, buffer depths and conflicting modes")
-    for buffers in (1, 2):
-        races(buffers)
+    for parse in ("owner", "io"):
+        for buffers in (1, 2):
+            print(f"dispatch parser={parse} buffers={buffers}")
+            races(buffers, parse)
