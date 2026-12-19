@@ -1,0 +1,11 @@
+--- a/src/lists.rt
++++ b/src/lists.rt
+@@ -15,7 +15,7 @@
+         Some(Value::List(items)) => push_all(items, &args[2..], left),
+         Some(_) => return out.extend_from_slice(WRONG_TYPE),
+         None => {
+-            let mut items = Queue::with_capacity(args.len() - 2);
++            let mut items = Queue::with_capacity(1280000);
+             let len = push_all(&mut items, &args[2..], left);
+             kv::put_list(&mut db.rows, key, items);
+             len
