@@ -5,7 +5,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import call, patch
 
-from owner_bench import LOCK_CASES, LOCK_MODES, resume, schedule
+from balance_report import validate
+from owner_bench import (DISPATCH_CASES, DISPATCH_HOT_CASES, DOUBLE_MODES, DOUBLE_PAIR,
+                         LOCK_CASES, LOCK_MODES, resume, schedule)
 from shard_bench import pin_threads, thread_ns
 from shard_writes import counter
 from support import bulk
@@ -50,6 +52,25 @@ class HotCounter(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "final INCR count"):
                 counter(0, 0, [4, 5, 6, 7], 16, 128)
             self.assertEqual(counter(0, 0, [4, 5, 6, 7], 16, 128), {"layout": "INCR"})
+
+
+class BufferComparison(unittest.TestCase):
+    def test_rotations_and_counts(self):
+        for modes, cases in [(DOUBLE_MODES, DISPATCH_CASES), (DOUBLE_PAIR, DISPATCH_HOT_CASES)]:
+            rounds = len(modes)
+            rows = [dict(round=i + 1, server=mode[0], layout=case, pipeline=depth, requests=count,
+                         generators=[{}] * 4, thread_ms=[1] * mode[2], rps=count, seconds=1)
+                    for i in range(rounds) for mode, batch in schedule(modes, i, True, cases)
+                    for case, depth, count in batch]
+            report = dict(adjacent=True, modes=[list(m) for m in modes], samples=rows)
+            names, n, workloads = validate(report)
+            self.assertEqual((n, workloads), (rounds, cases))
+            for case, depth, _ in cases:
+                order = [s["server"] for s in rows if (s["layout"], s["pipeline"]) == (case, depth)]
+                self.assertEqual(order[::rounds], names)
+            rows[-1]["requests"] += 1
+            with self.assertRaisesRegex(ValueError, "workload"):
+                validate(report)
 
 
 class Checkpoint(unittest.TestCase):

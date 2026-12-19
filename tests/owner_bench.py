@@ -48,6 +48,9 @@ DISPATCH_CASES = [("INCR", 1, 160000), ("hot", 1, 160000)] + [
 
 DISPATCH_HOT_CASES = [("INCR", 16, 1920000), ("hot", 16, 1920000)]
 
+DOUBLE_PAIR = [DISPATCH_MODES[-1], ("Double", "RattleKV", 4, {"dispatch": 4, "buffers": 2})]
+DOUBLE_MODES = [*DISPATCH_MODES[:2], *DOUBLE_PAIR]
+
 LOCK_GET_CASES = [("GET", 16, 1280000)]
 LOCK_GET_MODES = [m for m in LOCK_MODES if m[0] in ("Hybrid", "Locks")]
 
@@ -142,6 +145,8 @@ def main():
     parser.add_argument("--server-cpus", type=int, nargs=4, required=True)
     parser.add_argument("--client-cpus", type=int, nargs=4, required=True)
     comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument("--double", action="store_true", help="compare dispatch buffer depths and both Redis modes")
+    comparison.add_argument("--double-hot", action="store_true", help="alternate buffer depths on longer hot pipelines")
     comparison.add_argument("--dispatch-hot", action="store_true", help="triple depth-16 INCR and hot MSET run lengths")
     comparison.add_argument("--dispatch", action="store_true", help="compare one store owner and three I/O loops")
     comparison.add_argument("--locks-get", action="store_true", help="alternate Hybrid and Locks on random GET")
@@ -176,12 +181,16 @@ def main():
     if args.dispatch or args.dispatch_hot:
         modes = DISPATCH_MODES
         workloads = DISPATCH_HOT_CASES if args.dispatch_hot else DISPATCH_CASES
+    if args.double:
+        modes, workloads = DOUBLE_MODES, DISPATCH_CASES
+    if args.double_hot:
+        modes, workloads = DOUBLE_PAIR, DISPATCH_HOT_CASES
     if args.locks:
         modes, workloads = LOCK_MODES, LOCK_CASES
     if args.locks_get:
         modes, workloads = LOCK_GET_MODES, LOCK_GET_CASES
     adjacent = any((args.paired, args.hybrid, args.equal_cpus, args.balance, args.balance_control,
-                    args.locks, args.locks_get, args.dispatch, args.dispatch_hot))
+                    args.locks, args.locks_get, args.dispatch, args.dispatch_hot, args.double, args.double_hot))
     if args.connection_baseline:
         modes.append(("Connection", "Baseline", 4, {"owners": 4, "owner_streak": 4}))
     if args.rounds is None:
