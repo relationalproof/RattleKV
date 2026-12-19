@@ -24,6 +24,32 @@ fn push(db: &mut Store, args: &[&[u8]], left: bool, out: &mut Vec<u8>) {
     write!(out, ":{}\r\n", len).unwrap();
 }
 
+fn pop(db: &mut Store, args: &[&[u8]], left: bool, out: &mut Vec<u8>) {
+    if args.len() < 2 || args.len() > 3 {
+        return wrong(out, if left { "lpop" } else { "rpop" });
+    }
+    let counted = args.len() == 3;
+    let requested = if counted {
+        match integer::parse(args[2]) {
+            Some(count) if count >= 0 => count as usize,
+            _ => return out.extend_from_slice(b"-ERR value is out of range, must be positive\r\n"),
+        }
+    } else { 1 };
+    let key = args[1];
+    let items = match db.rows.get_mut(key) {
+        Some(Value::List(items)) => items,
+        Some(_) => return out.extend_from_slice(WRONG_TYPE),
+        None => return out.extend_from_slice(if counted { b"*-1\r\n" } else { b"$-1\r\n" }),
+    };
+    let count = requested.min(items.len());
+    if counted { write!(out, "*{}\r\n", count).unwrap(); }
+    for _ in 0..count {
+        let bytes = kv::pop(items, left).unwrap();
+        bulk(out, &bytes);
+    }
+    if items.is_empty() { db.remove(key); }
+}
+
 fn range(items: &Queue, start: i64, stop: i64, out: &mut Vec<u8>) {
     let len = items.len() as i64;
     let first = if start < 0 { (len + start).max(0) } else { start };
@@ -39,6 +65,8 @@ pub fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
     let cmd = args[0];
     if cmd.eq_ignore_ascii_case(b"LPUSH") { return push(db, args, true, out); }
     if cmd.eq_ignore_ascii_case(b"RPUSH") { return push(db, args, false, out); }
+    if cmd.eq_ignore_ascii_case(b"LPOP") { return pop(db, args, true, out); }
+    if cmd.eq_ignore_ascii_case(b"RPOP") { return pop(db, args, false, out); }
     let bounds = if cmd.eq_ignore_ascii_case(b"LRANGE") {
         if args.len() != 4 { return wrong(out, "lrange"); }
         match (integer::parse(args[2]), integer::parse(args[3])) {

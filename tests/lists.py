@@ -49,3 +49,44 @@ def list_commands():
     yield (b"EXPIRETIME", key)
     yield (b"GET", key)
     yield (b"DEL", key)
+
+
+def pop_commands():
+    key = b"queue:\xff\x00"
+    for cmd in (b"LPOP", b"RPOP"):
+        yield (cmd,)
+        yield (cmd, key, b"1", b"1")
+        for setup in [None, (b"SET", key, b"str"), (b"SADD", key, b"1"),
+                      (b"HSET", key, b"f", b"v"),
+                      (b"RPUSH", key, b"first", b"", b"\xff\0", b"\r\n", b"last")]:
+            yield (b"DEL", key)
+            if setup:
+                yield setup
+                yield (b"EXPIREAT", key, b"4102444800")
+            for count in [*BAD, MIN, b"-1", b"0", None, b"1", b"2", MAX]:
+                yield (cmd.lower(), key) if count is None else (cmd, key, count)
+                yield (b"LRANGE", key, b"0", b"-1")
+                yield (b"EXPIRETIME", key)
+            yield (b"TYPE", key)
+        yield (b"RPUSH", key, b"new")
+        yield (b"TTL", key)
+        yield (cmd, key)
+        yield (b"EXISTS", key)
+
+
+def mixed_lists():
+    import random
+
+    rng = random.Random(4132)
+    key = b"list:mix"
+    for i in range(2048):
+        values = [rng.randbytes(rng.randrange(20)) for _ in range(3)]
+        start, stop = [str(rng.randint(-20, 20)).encode() for _ in range(2)]
+        count = str(rng.randint(0, 7)).encode()
+        yield rng.choice([(b"LPUSH", key, *values), (b"RPUSH", key, *values),
+                          (b"LPUSH", key, values[0]), (b"RPUSH", key, values[-1]),
+                          (b"LPOP", key, count), (b"RPOP", key, count),
+                          (b"LPOP", key), (b"RPOP", key), (b"LRANGE", key, start, stop)])
+        yield (b"LLEN", key)
+        yield (b"LRANGE", key, b"0", b"-1")
+    yield (b"DEL", key)
