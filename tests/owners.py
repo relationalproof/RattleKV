@@ -40,7 +40,7 @@ def handoffs(port, pid, threshold):
             before = current(pid)
             count = (turn // 4) * (2 * threshold if threshold > 1 else 1)
             if threshold > 1:
-                # Four separate round trips cannot trigger a burst handoff.
+                # Separate round trips cannot trigger a burst handoff.
                 for _ in range(threshold):
                     count += 1
                     assert request(s, b"INCR", key) == b":%d\r\n" % count
@@ -82,17 +82,17 @@ def pipeline(port, threshold):
         assert not s.recv(1)
 
 
-def expiry(port):
+def expiry(port, threshold=4):
     # Schedule on one loop, migrate, then close. A future wakeup still
     # belongs to the scheduling loop, and overwriting must cancel the timer.
     a, b, c = [binary_key(i, b"expiry") for i in range(3)]
     with connect(port) as s:
-        s.sendall(frame(b"SET", a, b"a") * 4)
-        assert receive(s, 20) == b"+OK\r\n" * 4
+        s.sendall(frame(b"SET", a, b"a") * threshold)
+        assert receive(s, 5 * threshold) == b"+OK\r\n" * threshold
         assert request(s, b"SET", b, b"b", b"PX", b"150") == b"+OK\r\n"
         assert request(s, b"SET", a, b"v", b"PX", b"150") == b"+OK\r\n"
-        s.sendall(frame(b"SET", c, b"c") * 4)
-        assert receive(s, 20) == b"+OK\r\n" * 4
+        s.sendall(frame(b"SET", c, b"c") * threshold)
+        assert receive(s, 5 * threshold) == b"+OK\r\n" * threshold
         assert request(s, b"MSET", a, b"new", c, b"ok") == b"+OK\r\n"
     time.sleep(0.25)
     with connect(port) as s:
