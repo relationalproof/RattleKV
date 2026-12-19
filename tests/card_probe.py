@@ -1,4 +1,4 @@
-"""Compare SINTERCARD handlers or GET pipelines on one CPU without sockets."""
+"""Compare SINTERCARD handlers or string pipelines on one CPU without sockets."""
 import argparse
 import hashlib
 import json
@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 from statistics import median
 
+from bench import OPTION_COMMANDS
 from map_probe import EVENTS, counters
 
 # Optional AMD counters. Require one group throughout each process.
@@ -17,6 +18,9 @@ FRONTEND = EVENTS + ("branch-misses:u", "de_no_dispatch_per_slot.no_ops_from_fro
 # over roughly the same number of member visits in each case.
 CASES = [(10, 524288), (21, 262144), (100, 65536)]
 GET_CASES = [(1, 1000000), (16, 1000000)]
+OPTION_CASES = [(name, 500000) for name in ("GET", *OPTION_COMMANDS)]
+WORKLOADS = {"SINTERCARD": (CASES, "rank"), "GET": (GET_CASES, "pipeline"),
+             "options": (OPTION_CASES, "command")}
 
 
 def order(names, rounds, cases=CASES):
@@ -34,9 +38,10 @@ def summarize(report):
     rows = report["samples"]
     if len(set(report["sha256"].values())) != len(names):
         raise ValueError("expected distinct binaries")
-    if report.get("workload", "SINTERCARD") not in ("GET", "SINTERCARD"):
+    workload = report.get("workload", "SINTERCARD")
+    if workload not in WORKLOADS:
         raise ValueError("unexpected workload")
-    cases, key = (GET_CASES, "pipeline") if report.get("workload") == "GET" else (CASES, "rank")
+    cases, key = WORKLOADS[workload]
     expected = list(order(names, report["rounds"], cases))
     if expected != [(r["round"], r[key], r["iterations"], r["build"]) for r in rows]:
         raise ValueError("unexpected workload or incomplete rotation")
@@ -70,7 +75,11 @@ def measure(cpu, path, case, iterations, events):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cpu", type=int)
-    parser.add_argument("--get", action="store_true", help="use get-probe.patch at depths 1 and 16")
+    workloads = parser.add_mutually_exclusive_group()
+    workloads.add_argument("--get", dest="workload", action="store_const", const="GET",
+                           help="use get-probe.patch at depths 1 and 16")
+    workloads.add_argument("--options", dest="workload", action="store_const", const="options",
+                           help="use options-probe.patch at depth 16")
     parser.add_argument("--frontend", action="store_true", help="also measure AMD dispatch slots and cache misses")
     parser.add_argument("--rounds", type=int, default=9)
     parser.add_argument("--builds", type=Path, nargs="+")
@@ -90,10 +99,9 @@ def main():
     events = FRONTEND if args.frontend else EVENTS
     if args.frontend:
         report["frontend"] = True
-    cases, key = CASES, "rank"
-    if args.get:
-        report["workload"] = "GET"
-        cases, key = GET_CASES, "pipeline"
+    cases, key = WORKLOADS[args.workload or "SINTERCARD"]
+    if args.workload:
+        report["workload"] = args.workload
     for i, case, count, name in order(list(builds), args.rounds, cases):
         # Zero calls still construct, verify and drop the workload.
         setup = measure(args.cpu, builds[name], case, 0, events)

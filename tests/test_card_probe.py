@@ -3,7 +3,7 @@ import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 
-from card_probe import CASES, FRONTEND, GET_CASES, order, summarize
+from card_probe import CASES, FRONTEND, GET_CASES, OPTION_CASES, order, summarize
 from map_probe import counters
 
 
@@ -37,6 +37,19 @@ class CardProbe(unittest.TestCase):
             summarize(report)
         self.assertIn("16 80.0 80.0", out.getvalue())
         rows[-1]["pipeline"] = 8
+        with self.assertRaisesRegex(ValueError, "rotation"):
+            summarize(report)
+
+    def test_option_replay(self):
+        builds = {"a": "one", "b": "two"}
+        rows = [dict(round=i, command=cmd, iterations=n, build=name,
+                     instructions=101*n, cycles=51*n, setup=dict(instructions=n, cycles=n))
+                for i, cmd, n, name in order(list(builds), 2, OPTION_CASES)]
+        report = dict(sha256=builds, rounds=2, samples=rows, workload="options")
+        with redirect_stdout(StringIO()) as out:
+            summarize(report)
+        self.assertIn("SET KEEPTTL 100.0 100.0", out.getvalue())
+        rows[-1]["iterations"] -= 1
         with self.assertRaisesRegex(ValueError, "rotation"):
             summarize(report)
 

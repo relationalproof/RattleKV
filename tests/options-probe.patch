@@ -1,0 +1,90 @@
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -493,7 +493,87 @@
+     e.kind() == io::ErrorKind::WouldBlock || e.kind() == io::ErrorKind::Interrupted
+ }
+
++// Compare resident string operations at fixed pipeline depth without I/O.
++fn option_probe(command: &str, iterations: usize) {
++    use std::hint::black_box;
++    assert!(iterations % 10000 == 0);
++    let mut db = Store::new();
++    let mut out = Vec::new();
++    let mut inputs = Vec::new();
++    let keep = command == "SET KEEPTTL";
++    let read = command == "GET" || command == "GETEX";
++    let unchanged = read || command == "SET NX GET";
++    let replacement = [b'y'; 64];
++    let mut replies = Vec::new();
++    for batch in 0..625 {
++        let mut input = Vec::new();
++        replies.clear();
++        for j in 0..16 {
++            let mut n = ((batch * 16 + j) * 7919) % 10000;
++            let mut key = [b'0'; 16];
++            key[..4].copy_from_slice(b"key:");
++            for k in 0..4 {
++                key[15 - k] = b'0' + (n % 10) as u8;
++                n /= 10;
++            }
++            let mut value = [b'x'; 64];
++            value[..16].copy_from_slice(&key);
++            db.put(&key, &value);
++            let prefix: &[u8] = match command {
++                "GET" => b"*2\r\n$3\r\nGET\r\n",
++                "GETEX" => b"*2\r\n$5\r\nGETEX\r\n",
++                "GETSET" => b"*3\r\n$6\r\nGETSET\r\n",
++                "SET GET" | "SET KEEPTTL" => b"*4\r\n$3\r\nSET\r\n",
++                "SET XX GET" | "SET NX GET" => b"*5\r\n$3\r\nSET\r\n",
++                _ => panic!("unexpected command"),
++            };
++            input.extend_from_slice(prefix);
++            bulk(&mut input, &key);
++            if !read { bulk(&mut input, &replacement); }
++            if command == "SET XX GET" { bulk(&mut input, b"XX"); }
++            if command == "SET NX GET" { bulk(&mut input, b"NX"); }
++            if keep {
++                bulk(&mut input, b"KEEPTTL");
++                replies.extend_from_slice(b"+OK\r\n");
++            } else {
++                if !read && command != "GETSET" { bulk(&mut input, b"GET"); }
++                bulk(&mut replies, &value);
++            }
++        }
++        out.clear();
++        assert!(Client::dispatch(&mut db, &input, &mut out) == Ok(input.len()));
++        assert!(out == replies);
++        inputs.push(input);
++    }
++    let reply_size = replies.len();
++    for i in 0..iterations / 16 {
++        let input = black_box(&inputs[i % inputs.len()]);
++        out.clear();
++        assert!(Client::dispatch(&mut db, input, &mut out) == Ok(input.len()));
++        assert!(out.len() == reply_size);
++        black_box(&out);
++    }
++    assert!(db.rows.len() == 10000);
++    for (key, value) in db.rows.iter() {
++        let mut expected = replacement;
++        if unchanged {
++            expected = [b'x'; 64];
++            expected[..16].copy_from_slice(key);
++        }
++        match value {
++            Value::Bytes(bytes) => assert!(&bytes[..] == &expected),
++            _ => panic!("missing string"),
++        }
++    }
++}
++
+ fn main() -> io::Result<()> {
++    if std::env::args().nth(1).unwrap() == "probe" {
++        let command = std::env::args().nth(2).unwrap();
++        let iterations = std::env::args().nth(3).unwrap().parse::<usize>().unwrap();
++        option_probe(&command, iterations);
++        return Ok(());
++    }
+     let port = std::env::args().nth(1).unwrap_or_else(|| "6380".to_string());
+     let listener = TcpListener::bind(("127.0.0.1", port.parse::<u16>().expect("invalid port")))?;
+     let poll_budget = match std::env::var("RATTLEKV_POLL_BUDGET") {
