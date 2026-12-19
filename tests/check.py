@@ -532,6 +532,10 @@ def list_array_framing(port):
     def array(items):
         return b"*%d\r\n" % len(items) + b"".join(map(bulk, items))
 
+    # Exercise decimal carries in the longer bulk headers on both ends.
+    for i, size in enumerate((999, 1000, 9999, 10000, 99999, 100000)):
+        values[48 + i] = bytes([i]) * size
+        values[-49 - i] = bytes([255 - i]) * size
     with connect(port) as sock:
         for pop in (b"LPOP", b"RPOP"):
             for start in range(0, len(values), 16):
