@@ -199,7 +199,10 @@ and 64 connections. Across GET, SET and SINTERCARD LIMIT 10 at depths 1
 and 16, four workers served 1.66–2.20× as many requests per second as
 default RattleKV in the six-round run. They also used more CPU per request.
 The report includes both default Redis and Redis with four I/O threads,
-tail latency and the effect of changing host load.
+tail latency and the effect of changing host load. In a
+[separate SINTERCARD run](results/shards.md#sintercard-repeat-under-lighter-load),
+four workers reached 2.83× default Redis throughput at depth 1 and 5.45×
+at depth 16.
 
 An [optional io_uring build](experiments/uring/README.md) runs the same
 Rattle command engine behind a C driver. The [RPOP comparison](results/uring.md)

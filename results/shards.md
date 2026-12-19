@@ -89,6 +89,26 @@ percentile would require combining the underlying histograms.
 | SET | 16 | 3.467 | 5.911 | 1.371 | 1.667 | 1.907 | 2.247 |
 | SINTERCARD | 16 | 4.235 | 7.595 | 2.935 | 2.767 | 2.311 | 2.871 |
 
+## SINTERCARD repeat under lighter load
+
+A [second six-round run](shards-limit.json) isolated the same two SINTERCARD
+workloads. It used the same binary, CPU placement, key pair and stopping
+position. Median host utilization fell to 54.6%, ranging from 18.0% to 95.7%.
+Four workers beat both Redis configurations in every round at both depths.
+Against default Redis, the median throughput ratios were 2.83× and 5.45×.
+Against default RattleKV, they were 2.03× and 1.96×.
+
+| Command | Depth | Redis | Redis I/O 4 | Default | W1 | W2 | W4 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| SINTERCARD | 1 | 267,986 | 245,532 | 373,000 | 344,899 | 474,718 | 757,616 |
+| SINTERCARD | 16 | 801,114 | 547,992 | 2,226,036 | 1,830,169 | 2,884,893 | 4,368,848 |
+
+At depth 1, median server CPU per operation rose from 1.516 µs on default
+RattleKV to 2.109 µs with four workers. At depth 16 it rose from 0.352
+to 0.586 µs. Worst-generator p99 improved from 0.919 to 0.703 ms and
+from 1.603 to 1.455 ms. The change in latency across runs reinforces
+the need to check tail behavior under the intended load.
+
 ## Reproduce the comparison
 
 Build the [standalone server](../README.md#run-locally) and the pinned
@@ -104,6 +124,8 @@ python3 tests/check.py --workers 4
 python3 tests/shards.py
 python3 tests/shard_bench.py --server-cpus 8 9 10 11 --client-cpus 12 13 14 15 \
     --rounds 6 --output build/shards.json
+python3 tests/shard_bench.py --server-cpus 8 9 10 11 --client-cpus 12 13 14 15 \
+    --rounds 6 --sintercard-only --output build/shards-limit.json
 ```
 
 The [raw samples](shards.json) include server binary identification,
