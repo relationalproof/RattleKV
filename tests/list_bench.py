@@ -19,13 +19,13 @@ VALUE = b"v" * SIZE
 CASES = [(1, 160000), (16, 640000)]
 
 
-def run(port, cpu, depth, count, command):
+def run(port, cpu, depth, count, command, *, prefix=()):
     cmd = ["taskset", "-c", str(cpu), REDIS / "redis-benchmark", "--csv",
            "-p", str(port), "-c", str(CLIENTS), "-P", str(depth), "-n", str(count),
            command, KEY]
     if command == "LPUSH":
         cmd.append(VALUE)
-    text = subprocess.check_output(cmd, text=True, timeout=60)
+    text = subprocess.check_output([*prefix, *cmd], text=True, timeout=60)
     row, = csv.DictReader(io.StringIO(text))
     if row["test"].split()[0] != command:
         raise ValueError(text)
