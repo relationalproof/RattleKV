@@ -16,7 +16,6 @@ struct Inbox {
 pub struct Transport {
     id: usize,
     inboxes: Arc<Vec<Inbox>>,
-    load: Option<Arc<crate::hybrid::Load>>,
 }
 
 impl Transport {
@@ -118,26 +117,28 @@ impl Owner<'_> {
     }
 }
 
-fn run(socket: TcpListener, poll: epoll::Poll, link: Transport, stores: &[RwLock<Store>], threshold: Option<u8>) -> io::Result<()> {
-    let Some(threshold) = threshold else {
-        let db = crate::hybrid::Hybrid::new(stores, link.id, link.inboxes.len(), link.load.clone());
-        return event_loop(socket, poll, db, Some(link));
-    };
-    let owner = Owner { id: link.id, stores, local: None, dest: None, armed: 0,
-                        candidate: 0, streak: 0, threshold };
-    event_loop(socket, poll, owner, Some(link))
+#[derive(Clone)]
+pub enum Mode {
+    Owners(u8),
+    Hybrid(Option<Arc<crate::hybrid::Load>>),
 }
 
-pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize, hybrid: bool, balance: bool) -> io::Result<()> {
-    let load = if balance { Some(Arc::new(crate::hybrid::Load::new(count))) } else { None };
-    let threshold = if hybrid { None } else {
-        let threshold = match std::env::var("RATTLEKV_OWNER_STREAK") {
-            Ok(value) => value.parse::<u8>().expect("invalid owner streak"),
-            Err(_) => 4,
-        };
-        assert!(threshold > 0, "expected owner streak of 1..255");
-        Some(threshold)
-    };
+fn run(socket: TcpListener, poll: epoll::Poll, link: Transport,
+       stores: &[RwLock<Store>], mode: Mode) -> io::Result<()> {
+    match mode {
+        Mode::Hybrid(load) => {
+            let db = crate::hybrid::Hybrid::new(stores, link.id, link.inboxes.len(), load);
+            event_loop(socket, poll, db, Some(link))
+        }
+        Mode::Owners(threshold) => {
+            let owner = Owner { id: link.id, stores, local: None, dest: None, armed: 0,
+                                candidate: 0, streak: 0, threshold };
+            event_loop(socket, poll, owner, Some(link))
+        }
+    }
+}
+
+pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize, mode: Mode) -> io::Result<()> {
     listener.set_nonblocking(true)?;
     let mut stores = Vec::new();
     let mut polls = Vec::new();
@@ -147,7 +148,7 @@ pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize, hybrid:
         inboxes.push(Inbox { poll: poll.registration(), pending: Mutex::new(HashMap::new()) });
         polls.push(poll);
     }
-    let partitions = if hybrid { shards::SHARDS } else { count };
+    let partitions = if matches!(mode, Mode::Hybrid(_)) { shards::SHARDS } else { count };
     for _ in 0..partitions {
         stores.push(RwLock::new(Store::new()));
     }
@@ -156,11 +157,12 @@ pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize, hybrid:
     while polls.len() > 1 {
         let socket = listener.try_clone()?;
         let poll = polls.pop().unwrap();
-        let link = Transport { id: polls.len(), inboxes: inboxes.clone(), load: load.clone() };
+        let link = Transport { id: polls.len(), inboxes: inboxes.clone() };
+        let worker = mode.clone();
         let shared = stores.clone();
         thread::spawn(move || {
-            run(socket, poll, link, &shared, threshold).expect("owner loop failed");
+            run(socket, poll, link, &shared, worker).expect("owner loop failed");
         });
     }
-    run(listener, polls.pop().unwrap(), Transport { id: 0, inboxes, load }, &stores, threshold)
+    run(listener, polls.pop().unwrap(), Transport { id: 0, inboxes }, &stores, mode)
 }

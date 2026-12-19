@@ -481,13 +481,19 @@ fn main() -> io::Result<()> {
                 "choose only one of hybrid, owners or workers");
         let count = value.parse::<usize>().expect("invalid hybrid count");
         assert!(count > 0 && count <= 64, "expected 1..64 hybrid loops");
-        return owners::serve(listener, poll_budget, count, true, balance);
+        let load = if balance { Some(std::sync::Arc::new(hybrid::Load::new(count))) } else { None };
+        return owners::serve(listener, poll_budget, count, owners::Mode::Hybrid(load));
     }
     if let Ok(value) = std::env::var("RATTLEKV_OWNERS") {
         assert!(std::env::var("RATTLEKV_WORKERS").is_err(), "choose either owners or workers");
         let count = value.parse::<usize>().expect("invalid owner count");
         assert!(count > 0 && count <= 64, "expected 1..64 owners");
-        return owners::serve(listener, poll_budget, count, false, false);
+        let threshold = match std::env::var("RATTLEKV_OWNER_STREAK") {
+            Ok(value) => value.parse::<u8>().expect("invalid owner streak"),
+            Err(_) => 4,
+        };
+        assert!(threshold > 0, "expected owner streak of 1..255");
+        return owners::serve(listener, poll_budget, count, owners::Mode::Owners(threshold));
     }
     if let Ok(value) = std::env::var("RATTLEKV_WORKERS") {
         let count = value.parse::<usize>().expect("invalid worker count");
