@@ -1,0 +1,89 @@
+--- a/src/dispatch.rt
++++ b/src/dispatch.rt
+@@ -55,6 +55,8 @@
+     Double,
+     Rolling,
+     Adaptive,
++    Threshold,
++    Deferred,
+ }
+
+ struct Batch {
+@@ -86,9 +88,12 @@
+     }
+ }
+
+-fn complete(replies: &Receiver<Batch>, poll: &epoll::Poll, clients: &mut [Option<Client>],
++fn complete(held: &mut Option<Batch>, replies: &Receiver<Batch>, poll: &epoll::Poll, clients: &mut [Option<Client>],
+             placement: &Option<Arc<Placement>>) -> Batch {
+-    let batch = replies.recv().expect("store owner exited");
++    let batch = match held.take() {
++        Some(reply) => reply,
++        None => replies.recv().expect("store owner exited"),
++    };
+     deliver(batch, poll, clients, placement)
+ }
+
+@@ -113,6 +118,9 @@
+     let mut clients: Vec<Option<Client>> = Vec::new();
+     let mut chunk = [0u8; 65536];
+     let mut batch = Batch::new(worker, parse_io);
++    // Deferred removes a ready reply but delivers it at the same point
++    // in the next turn as Threshold. It still occupies a buffer slot.
++    let mut held: Option<Batch> = None;
+     let mut spare = Some(Batch::new(worker, parse_io));
+     loop {
+         // A missing spare means one batch is still with the owner.
+@@ -165,28 +173,35 @@
+         // Once both buffers are out, always take the oldest reply before
+         // polling again. A turn with no new work drains the last reply.
+         if !batch.clients.is_empty() {
+-            let adaptive = mode == Buffers::Adaptive && batch.substantial();
++            let adaptive = (mode == Buffers::Adaptive || mode == Buffers::Threshold ||
++                            mode == Buffers::Deferred) && batch.substantial();
+             assert!(submit.send(batch).is_ok());
+             if mode == Buffers::Rolling || adaptive {
+                 batch = match spare.take() {
+                     Some(free) => free,
+-                    None => complete(&replies, &poll, &mut clients, &placement),
++                    None => complete(&mut held, &replies, &poll, &mut clients, &placement),
+                 };
+                 // Exactly one batch remains. Prefer an available reply
+                 // over another poll. An empty channel permits one poll.
+-                if adaptive {
++                if adaptive && mode != Buffers::Threshold {
+                     match replies.try_recv() {
+-                        Ok(reply) => spare = Some(deliver(reply, &poll, &mut clients, &placement)),
++                        Ok(reply) => {
++                            if mode == Buffers::Deferred {
++                                held = Some(reply);
++                            } else {
++                                spare = Some(deliver(reply, &poll, &mut clients, &placement));
++                            }
++                        }
+                         Err(mpsc::TryRecvError::Empty) => {}
+                         Err(mpsc::TryRecvError::Disconnected) => panic!("store owner exited"),
+                     }
+                 }
+                 continue;
+             }
+-            batch = complete(&replies, &poll, &mut clients, &placement);
++            batch = complete(&mut held, &replies, &poll, &mut clients, &placement);
+         }
+         if spare.is_none() {
+-            spare = Some(complete(&replies, &poll, &mut clients, &placement));
++            spare = Some(complete(&mut held, &replies, &poll, &mut clients, &placement));
+         }
+     }
+ }
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -517,6 +517,8 @@
+             Some("2") => dispatch::Buffers::Double,
+             Some("rolling") => dispatch::Buffers::Rolling,
+             Some("adaptive") => dispatch::Buffers::Adaptive,
++            Some("threshold") => dispatch::Buffers::Threshold,
++            Some("deferred") => dispatch::Buffers::Deferred,
+             _ => panic!("expected RATTLEKV_DISPATCH_BUFFERS=1, 2, rolling or adaptive"),
+         };
+         let parse_io = match parser.as_deref() {
