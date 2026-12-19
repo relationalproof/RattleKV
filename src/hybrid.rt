@@ -64,9 +64,10 @@ impl<'a> Hybrid<'a> {
 
     fn visit_remote(&self, owner: usize, moving: bool) -> bool {
         if self.held.is_some() { return false; }
-        // Wait for the second matching write to avoid a shared counter
-        // read on random keys. Reconsider after releasing the batch.
-        if self.streak != 2 && !moving { return true; }
+        // Check multi-shard pressure before paying for a guard vector
+        // twice. For a single shard, skip the probe on random writes.
+        let probe = if self.candidate.is_power_of_two() { 2 } else { 1 };
+        if self.streak != probe && !moving { return true; }
         match &self.load {
             Some(load) => load.available(self.id, owner, moving),
             None => true,
