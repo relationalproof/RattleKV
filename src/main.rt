@@ -300,6 +300,8 @@ struct Client {
 
 // Keep the single-store path statically dispatched, including the io_uring bridge.
 trait Database {
+    fn opened(&mut self) {}
+    fn closed(&mut self) {}
     fn command(&mut self, args: &[&[u8]], out: &mut Vec<u8>);
     fn timeout(&mut self) -> u32;
     // A routed command stays in the input buffer until the destination
@@ -466,18 +468,26 @@ fn main() -> io::Result<()> {
         Ok(value) => epoll::Budget::Fixed(value.parse::<u16>().expect("invalid poll budget") as usize),
         Err(_) => epoll::Budget::Fixed(4),
     };
+    let balance = match std::env::var("RATTLEKV_HYBRID_BALANCE") {
+        Ok(value) => {
+            assert!(value == "1" && std::env::var("RATTLEKV_HYBRID").is_ok(),
+                    "RATTLEKV_HYBRID_BALANCE=1 requires RATTLEKV_HYBRID");
+            true
+        }
+        Err(_) => false,
+    };
     if let Ok(value) = std::env::var("RATTLEKV_HYBRID") {
         assert!(std::env::var("RATTLEKV_WORKERS").is_err() && std::env::var("RATTLEKV_OWNERS").is_err(),
                 "choose only one of hybrid, owners or workers");
         let count = value.parse::<usize>().expect("invalid hybrid count");
         assert!(count > 0 && count <= 64, "expected 1..64 hybrid loops");
-        return owners::serve(listener, poll_budget, count, true);
+        return owners::serve(listener, poll_budget, count, true, balance);
     }
     if let Ok(value) = std::env::var("RATTLEKV_OWNERS") {
         assert!(std::env::var("RATTLEKV_WORKERS").is_err(), "choose either owners or workers");
         let count = value.parse::<usize>().expect("invalid owner count");
         assert!(count > 0 && count <= 64, "expected 1..64 owners");
-        return owners::serve(listener, poll_budget, count, false);
+        return owners::serve(listener, poll_budget, count, false, false);
     }
     if let Ok(value) = std::env::var("RATTLEKV_WORKERS") {
         let count = value.parse::<usize>().expect("invalid worker count");
@@ -518,6 +528,7 @@ fn event_loop<D: Database>(listener: TcpListener, mut poll: epoll::Poll, mut db:
                             let index = key as usize;
                             while clients.len() <= index { clients.push(None); }
                             clients[index] = Some(client);
+                            db.opened();
                         }
                     }
                     Err(e) if retry(&e) || e.kind() == io::ErrorKind::ConnectionAborted => {}
@@ -534,7 +545,7 @@ fn event_loop<D: Database>(listener: TcpListener, mut poll: epoll::Poll, mut db:
                 if let Some(Some(client)) = clients.get_mut(index) {
                     match client.ready(&mut db, &mut chunk, &poll).unwrap_or(Action::Close) {
                         Action::Keep => {}
-                        Action::Close => clients[index] = None,
+                        Action::Close => { db.closed(); clients[index] = None; }
                         Action::Move(dest) => {
                             poll.remove(fd)?;
                             let client = clients[index].take().unwrap();

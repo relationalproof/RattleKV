@@ -86,7 +86,7 @@
 -                    match client.ready(&mut db, &mut chunk, &poll).unwrap_or(Action::Close) {
 +                    match client.ready(&mut db, &mut chunk, &poll, sample && i == 0).unwrap_or(Action::Close) {
                          Action::Keep => {}
-                         Action::Close => clients[index] = None,
+                         Action::Close => { db.closed(); clients[index] = None; }
                          Action::Move(dest) => {
 @@ -536,5 +552,12 @@
                  }

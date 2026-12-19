@@ -37,7 +37,7 @@ def receive(sock, n):
 
 @contextlib.contextmanager
 def running_server(name, cpu=None, baseline=None, *, poll_budget=None, workers=None, owners=None,
-                   owner_streak=None, hybrid=None, stdout=subprocess.DEVNULL):
+                   owner_streak=None, hybrid=None, balance=False, stdout=subprocess.DEVNULL):
     with socket.socket() as s:
         s.bind((HOST, 0))
         port = s.getsockname()[1]
@@ -69,6 +69,11 @@ def running_server(name, cpu=None, baseline=None, *, poll_budget=None, workers=N
         env.pop("RATTLEKV_OWNERS", None)
         env.pop("RATTLEKV_OWNER_STREAK", None)
         env.pop("RATTLEKV_HYBRID", None)
+        env.pop("RATTLEKV_HYBRID_BALANCE", None)
+        if balance:
+            if hybrid is None:
+                raise ValueError("balance requires hybrid")
+            env["RATTLEKV_HYBRID_BALANCE"] = "1"
         if hybrid is not None:
             if (name not in ("RattleKV", "Baseline") or not 1 <= hybrid <= 64
                     or workers is not None or owners is not None):

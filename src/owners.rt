@@ -16,6 +16,7 @@ struct Inbox {
 pub struct Transport {
     id: usize,
     inboxes: Arc<Vec<Inbox>>,
+    load: Option<Arc<crate::hybrid::Load>>,
 }
 
 impl Transport {
@@ -119,7 +120,7 @@ impl Owner<'_> {
 
 fn run(socket: TcpListener, poll: epoll::Poll, link: Transport, stores: &[RwLock<Store>], threshold: Option<u8>) -> io::Result<()> {
     let Some(threshold) = threshold else {
-        let db = crate::hybrid::Hybrid::new(stores, link.id, link.inboxes.len());
+        let db = crate::hybrid::Hybrid::new(stores, link.id, link.inboxes.len(), link.load.clone());
         return event_loop(socket, poll, db, Some(link));
     };
     let owner = Owner { id: link.id, stores, local: None, dest: None, armed: 0,
@@ -127,7 +128,8 @@ fn run(socket: TcpListener, poll: epoll::Poll, link: Transport, stores: &[RwLock
     event_loop(socket, poll, owner, Some(link))
 }
 
-pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize, hybrid: bool) -> io::Result<()> {
+pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize, hybrid: bool, balance: bool) -> io::Result<()> {
+    let load = if balance { Some(Arc::new(crate::hybrid::Load::new(count))) } else { None };
     let threshold = if hybrid { None } else {
         let threshold = match std::env::var("RATTLEKV_OWNER_STREAK") {
             Ok(value) => value.parse::<u8>().expect("invalid owner streak"),
@@ -154,11 +156,11 @@ pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize, hybrid:
     while polls.len() > 1 {
         let socket = listener.try_clone()?;
         let poll = polls.pop().unwrap();
-        let link = Transport { id: polls.len(), inboxes: inboxes.clone() };
+        let link = Transport { id: polls.len(), inboxes: inboxes.clone(), load: load.clone() };
         let shared = stores.clone();
         thread::spawn(move || {
             run(socket, poll, link, &shared, threshold).expect("owner loop failed");
         });
     }
-    run(listener, polls.pop().unwrap(), Transport { id: 0, inboxes }, &stores, threshold)
+    run(listener, polls.pop().unwrap(), Transport { id: 0, inboxes, load }, &stores, threshold)
 }

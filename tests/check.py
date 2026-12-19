@@ -834,11 +834,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", choices=["RattleKV", "Uring", "JoinedEpoll", "Multishot"], default="RattleKV")
     modes = parser.add_mutually_exclusive_group()
+    parser.add_argument("--balance", action="store_true", help="limit handoffs to busy hybrid loops")
     modes.add_argument("--hybrid", type=int, help="exercise adaptive socket handoff across shared shards")
     modes.add_argument("--owners", type=int, help="exercise owner routing and socket handoff")
     parser.add_argument("--owner-streak", type=int, help="remote visits required for socket handoff")
     modes.add_argument("--workers", type=int, help="exercise the sharded epoll server")
     args = parser.parse_args()
+    if args.balance and args.hybrid is None:
+        parser.error("--balance requires --hybrid")
     requests = (list(commands()) + list(deadline_commands()) + list(string_options())
                 + list(byte_ranges()) + list(mixed_commands()) + list(mixed_strings())
                 + list(hash_commands()) + list(mixed_hashes()) + list(set_commands())
@@ -846,7 +849,7 @@ def main():
                 + list(mixed_sets()) + list(list_commands()) + list(pop_commands()) + list(mixed_lists()))
     with server("Redis") as ref, running_server(
             args.server, workers=args.workers, owners=args.owners, hybrid=args.hybrid,
-            owner_streak=args.owner_streak) as (port, pid):
+            owner_streak=args.owner_streak, balance=args.balance) as (port, pid):
         for i, (expected, actual) in enumerate(zip(check_stream(ref, requests),
                                                   check_stream(port, requests), strict=True)):
             if requests[i][0].upper() in UNORDERED and expected.startswith(b"*"):

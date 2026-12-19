@@ -1,7 +1,40 @@
 // Keep one shared store per logical shard. Only the connection changes
 // loops, and only after repeated writes to the same set of shards.
 use crate::{Database, Store, execute, shards};
-use std::sync::{RwLock, RwLockWriteGuard};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, RwLock, RwLockWriteGuard};
+
+// Count clients from accept until close, including sockets in transit.
+// These counters only guide placement. The inbox and shard locks still
+// synchronize socket publication and data access.
+pub struct Load {
+    total: AtomicUsize,
+    clients: Vec<AtomicUsize>,
+}
+
+impl Load {
+    pub fn new(count: usize) -> Self {
+        let mut clients = Vec::new();
+        for _ in 0..count { clients.push(AtomicUsize::new(0)); }
+        Load { total: AtomicUsize::new(0), clients }
+    }
+
+    // A preliminary check lets a busy destination stay out of the rest
+    // of a run. Recheck and reserve a slot atomically at actual handoff.
+    fn available(&self, source: usize, dest: usize, reserve: bool) -> bool {
+        let mean = self.total.load(Ordering::Relaxed) / self.clients.len();
+        let target = &self.clients[dest];
+        let current = target.load(Ordering::Relaxed);
+        if !crate::bounds::admit_handoff(current, mean) { return false; }
+        if !reserve { return true; }
+        // Losing the race just defers migration for this burst.
+        if target.compare_exchange(current, current + 1, Ordering::Relaxed, Ordering::Relaxed).is_err() {
+            return false;
+        }
+        self.clients[source].fetch_sub(1, Ordering::Relaxed);
+        true
+    }
+}
 
 enum Held<'a> {
     One(RwLockWriteGuard<'a, Store>),
@@ -12,6 +45,7 @@ pub struct Hybrid<'a> {
     stores: &'a [RwLock<Store>],
     id: usize,
     masks: Vec<u64>,
+    load: Option<Arc<Load>>,
     armed: u64,
     dest: Option<usize>,
     candidate: u64,
@@ -21,11 +55,22 @@ pub struct Hybrid<'a> {
 }
 
 impl<'a> Hybrid<'a> {
-    pub fn new(stores: &'a [RwLock<Store>], id: usize, count: usize) -> Self {
+    pub fn new(stores: &'a [RwLock<Store>], id: usize, count: usize, load: Option<Arc<Load>>) -> Self {
         let mut masks = vec![0u64; count];
         for i in 0..stores.len() { masks[i % count] |= 1u64 << i; }
-        Hybrid { stores, id, masks, armed: 0, dest: None, candidate: 0,
+        Hybrid { stores, id, masks, load, armed: 0, dest: None, candidate: 0,
                  streak: 0, pressure: false, held: None }
+    }
+
+    fn visit_remote(&self, owner: usize, moving: bool) -> bool {
+        if self.held.is_some() { return false; }
+        // Wait for the second matching write to avoid a shared counter
+        // read on random keys. Reconsider after releasing the batch.
+        if self.streak != 2 && !moving { return true; }
+        match &self.load {
+            Some(load) => load.available(self.id, owner, moving),
+            None => true,
+        }
     }
 
     fn reset(&mut self) {
@@ -39,6 +84,20 @@ impl<'a> Hybrid<'a> {
 }
 
 impl Database for Hybrid<'_> {
+    fn opened(&mut self) {
+        if let Some(load) = &self.load {
+            load.total.fetch_add(1, Ordering::Relaxed);
+            load.clients[self.id].fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    fn closed(&mut self) {
+        if let Some(load) = &self.load {
+            load.clients[self.id].fetch_sub(1, Ordering::Relaxed);
+            load.total.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+
     fn command(&mut self, args: &[&[u8]], out: &mut Vec<u8>) {
         let cmd = args[0];
         if args.len() == 2 && crate::matches_three(cmd, b"get") {
@@ -63,10 +122,11 @@ impl Database for Hybrid<'_> {
 
         self.candidate = mask;
         self.streak += 1;
-        if owner != self.id {
+        let moving = self.streak >= (if self.pressure { 4 } else { 8 });
+        if owner != self.id && self.visit_remote(owner, moving) {
             // A failed try_write on an earlier visit cuts the wait in half.
             // The destination must execute the triggering frame exactly once.
-            if self.streak >= (if self.pressure { 4 } else { 8 }) {
+            if moving {
                 self.dest = Some(owner);
                 return;
             }
@@ -80,6 +140,8 @@ impl Database for Hybrid<'_> {
             return;
         }
 
+        // A declined handoff uses the same bounded, ordered locking
+        // as a local burst, without sending this frame to another loop.
         if self.held.is_none() {
             self.held = Some(if mask.is_power_of_two() {
                 Held::One(self.stores[first].write().unwrap())
