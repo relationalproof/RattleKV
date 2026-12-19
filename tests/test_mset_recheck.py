@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from owner_bench import schedule
 from parse_instructions import CYCLE_EVENTS
-from recheck import MSET, background_ttl, requests
+from recheck import LONG_SPLIT, MSET, background_ttl, requests
 from recheck_report import paired_time, validate
 
 
@@ -41,6 +41,12 @@ class MsetRecheck(unittest.TestCase):
             self.assertEqual(validate(dict(report, workload=workload)), (list(builds), MSET, 2, True))
         self.assertEqual({(r["layout"], r["cores"]) for r in rows},
                          {("hot", 1), ("split", 1), ("hot", 4), ("split", 4)})
+        split = [dict(r, requests=3200000) for r in rows if r["layout"] == "split" and r["cores"] == 4]
+        extended = dict(report, workload="long-split", samples=split)
+        self.assertEqual(validate(extended), (list(builds), LONG_SPLIT, 2, True))
+        split[0]["requests"] = 640000
+        with self.assertRaisesRegex(ValueError, "workload"):
+            validate(extended)
         for change in (dict(layout="split"), dict(cores=4), dict(seconds=0),
                        dict(runnable_wait_ms=[-1]), dict(runnable_wait_ms=[])):
             with self.assertRaises(ValueError):

@@ -7,7 +7,7 @@ from statistics import mean, median
 import quiet
 from owner_bench import schedule
 from parse_instructions import CYCLE_EVENTS
-from recheck import GET, INTERSECTION, MSET, OPTIONS, PARSER, REGRESSIONS, ROLLING, requests
+from recheck import GET, INTERSECTION, LONG_SPLIT, MSET, OPTIONS, PARSER, REGRESSIONS, ROLLING, requests
 
 
 def validate(report):
@@ -20,7 +20,8 @@ def validate(report):
     if "buffers" in report and (report["buffers"] != "rolling" or "tenth_match" not in report):
         raise ValueError("unexpected buffer configuration")
     if "workload" in report:
-        workloads = {"long-get": GET, "options": OPTIONS, "mset": MSET, "mset-ttl": MSET}
+        workloads = {"long-get": GET, "long-split": LONG_SPLIT, "options": OPTIONS,
+                     "mset": MSET, "mset-ttl": MSET}
         if report["workload"] not in workloads or "tenth_match" in report:
             raise ValueError("unexpected workload")
         cases = workloads[report["workload"]]
@@ -41,13 +42,14 @@ def validate(report):
         for name, ((case, cores, depth),) in schedule(names, i, True, cases):
             row = next(it)
             key = tuple(row[k] for k in ("round", "server", "layout", "cores", "pipeline", "requests"))
-            if key != (i + 1, name, case, cores, depth, requests(case, depth, long_get=cases == GET)):
+            count = requests(case, depth, long_get=cases == GET, long_split=cases == LONG_SPLIT)
+            if key != (i + 1, name, case, cores, depth, count):
                 raise ValueError(f"unexpected order or workload {key}")
             threads = len(row["thread_ms"])
             if threads < cores or (name != "Redis" and threads != cores) or sum(row["thread_ms"]) <= 0:
                 raise ValueError(f"unexpected CPU accounting {key}")
             if counted:
-                if cases == MSET and (row["seconds"] <= 0 or len(row["runnable_wait_ms"]) != threads
+                if cases in (MSET, LONG_SPLIT) and (row["seconds"] <= 0 or len(row["runnable_wait_ms"]) != threads
                                       or any(t < 0 for t in row["runnable_wait_ms"])):
                     raise ValueError(f"inconsistent scheduler data {key}")
                 for event in events:
@@ -120,7 +122,7 @@ def main():
                 ("Main thread branches per command", lambda r: r["branches"][0] / r["requests"], ",.1f"),
                 ("Main thread branch misses per command", lambda r: r["branch-misses"][0] / r["requests"], ".2f"),
             ])
-        if cases == MSET:
+        if cases in (MSET, LONG_SPLIT):
             metrics.append(("Main thread runnable wait in ns per command",
                             lambda r: r["runnable_wait_ms"][0] * 1e6 / r["requests"], ",.1f"))
     else:

@@ -16,6 +16,7 @@ from support import REDIS, connect, frame, running_server
 
 # Workload, number of server CPUs, pipeline depth.
 GET = [("GET", 1, depth) for depth in (1, 16)]
+LONG_SPLIT = [("split", 4, 16)]
 MSET = [(layout, cores, 16) for cores in (1, 4) for layout in ("hot", "split")]
 OPTIONS = [(cmd, 1, 16) for cmd in ("GET", *OPTION_COMMANDS)]
 INTERSECTION = [("SINTERCARD", cores, depth) for depth in (1, 16) for cores in (1, 4)]
@@ -25,7 +26,9 @@ PARSER = [(case, 1, depth) for depth in (1, 16) for case in ("GET", "SET", "hot"
     ("hot", 4, 16), ("split", 4, 16)]
 
 
-def requests(case, depth, *, long_get=False):
+def requests(case, depth, *, long_get=False, long_split=False):
+    if long_split:
+        return 3200000
     if long_get:
         return 320000 if depth == 1 else 1920000
     # Random SET must visit all 10,000 keys for verify_writes.
@@ -59,6 +62,7 @@ def main():
     metrics.add_argument("--instructions", action="store_true")
     metrics.add_argument("--cycles", action="store_true", help="group cycles, instructions and branch counters")
     workloads = parser.add_mutually_exclusive_group()
+    workloads.add_argument("--long-split", action="store_true", help="run 3.2 million disjoint MSETs on four CPUs")
     workloads.add_argument("--mset", action="store_true", help="compare shared and disjoint MSET on one and four CPUs")
     workloads.add_argument("--options", action="store_true", help="compare GETEX, GETSET and SET options with GET")
     workloads.add_argument("--get", action="store_true", help="longer single-thread GET at depths 1 and 16")
@@ -106,6 +110,8 @@ def main():
         cases = OPTIONS
     if args.mset:
         cases = MSET
+    if args.long_split:
+        cases = LONG_SPLIT
     hashes = {name: hashlib.sha256(p.read_bytes()).hexdigest() for name, p in modes if p}
     if len(set(hashes.values())) != len(hashes):
         parser.error("expected distinct builds")
@@ -119,6 +125,8 @@ def main():
         report["workload"] = "options"
     if args.mset:
         report["workload"] = "mset-ttl" if args.background_ttl else "mset"
+    if args.long_split:
+        report["workload"] = "long-split"
     if args.get:
         report["workload"] = "long-get"
     if args.rolling:
@@ -143,7 +151,7 @@ def main():
                 metrics_args = counters
                 if args.auto_cpus:
                     metrics_args = dict(measurement=quiet.observe(placement["siblings"], stats))
-                count = requests(case, depth, long_get=args.get)
+                count = requests(case, depth, long_get=args.get, long_split=args.long_split)
                 row = collect(port, pid, args.client_cpus, case, depth, count, **metrics_args)
                 if args.background_ttl:
                     background_ttl(port, seed=False)
