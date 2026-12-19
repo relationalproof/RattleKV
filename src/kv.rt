@@ -39,7 +39,7 @@ pub fn remove<V>(rows: &mut HashMap<Vec<u8>, V>, key: &[u8]) -> Option<V>
     rows.remove(key)
 }
 
-fn overwrite(value: &mut Vec<u8>, data: &[u8])
+pub fn overwrite(value: &mut Vec<u8>, data: &[u8])
     ensures { value.new ≡ data.now }
 {
     if value.capacity() / 4 > data.len() {

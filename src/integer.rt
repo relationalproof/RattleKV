@@ -1,4 +1,4 @@
-use crate::kv::Rows;
+use crate::kv::{self, Rows, Value};
 
 pub const INVALID: &[u8] = b"-ERR value is not an integer or out of range\r\n";
 
@@ -33,19 +33,29 @@ fn encode(value: i64, frame: &mut [u8; 23]) -> usize {
 }
 
 pub fn change(db: &mut Rows, key: &[u8], delta: i64, out: &mut Vec<u8>) {
-    let current = match crate::kv::get(db, key) {
+    // Keep the borrowed row through validation. A failed parse or
+    // overflow must leave both the old bytes and their TTL untouched.
+    let slot = match db.get_mut(key) {
+        Some(Value::Bytes(bytes)) => Some(bytes),
+        Some(_) => return out.extend_from_slice(crate::WRONG_TYPE),
+        None => None,
+    };
+    let current = match &slot {
         None => 0,
-        Some(crate::kv::Value::Bytes(bytes)) => match parse(bytes) {
+        Some(bytes) => match parse(bytes) {
             Some(value) => value,
             None => return out.extend_from_slice(INVALID),
         },
-        Some(_) => return out.extend_from_slice(crate::WRONG_TYPE),
     };
     match current.checked_add(delta) {
         Some(next) => {
             let mut frame = [0u8; 23];
             let pos = encode(next, &mut frame);
-            crate::kv::put(db, key, &frame[pos..21]);
+            if let Some(bytes) = slot {
+                kv::overwrite(bytes, &frame[pos..21]);
+            } else {
+                kv::put(db, key, &frame[pos..21]);
+            }
             out.extend_from_slice(&frame[pos - 1..]);
         }
         None => out.extend_from_slice(b"-ERR increment or decrement would overflow\r\n"),
