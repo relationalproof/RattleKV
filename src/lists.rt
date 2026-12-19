@@ -52,6 +52,24 @@ fn pop(db: &mut Store, args: &[&[u8]], left: bool, out: &mut Vec<u8>) {
     if items.is_empty() { db.remove(key); }
 }
 
+fn index(db: &Store, args: &[&[u8]], out: &mut Vec<u8>) {
+    if args.len() != 3 { return wrong(out, "lindex"); }
+    // Redis checks the key and type before parsing this index.
+    let items = match kv::get(&db.rows, args[1]) {
+        Some(Value::List(items)) => items,
+        Some(_) => return out.extend_from_slice(WRONG_TYPE),
+        None => return out.extend_from_slice(b"$-1\r\n"),
+    };
+    let i = match integer::parse(args[2]) {
+        Some(n) => n,
+        None => return out.extend_from_slice(integer::INVALID),
+    };
+    let len = items.len() as i64;
+    let pos = if i < 0 { len + i } else { i };
+    if pos < 0 || pos >= len { return out.extend_from_slice(b"$-1\r\n"); }
+    bulk(out, &items[pos as usize]);
+}
+
 fn range(items: &Queue, start: i64, stop: i64, out: &mut Vec<u8>) {
     let len = items.len() as i64;
     let first = if start < 0 { (len + start).max(0) } else { start };
@@ -74,6 +92,7 @@ pub fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
     }
     if cmd.eq_ignore_ascii_case(b"LPUSH") { return push(db, args, true, out); }
     if cmd.eq_ignore_ascii_case(b"RPUSH") { return push(db, args, false, out); }
+    if cmd.eq_ignore_ascii_case(b"LINDEX") { return index(db, args, out); }
     let bounds = if cmd.eq_ignore_ascii_case(b"LRANGE") {
         if args.len() != 4 { return wrong(out, "lrange"); }
         match (integer::parse(args[2]), integer::parse(args[3])) {

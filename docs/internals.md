@@ -516,7 +516,10 @@ validate it as a nonnegative signed 64-bit integer before
 looking up the key. On a missing key the scalar form returns a null bulk
 string and the counted form returns a null array. For a present list,
 zero returns an empty array and large counts are capped at its length.
-The final pop removes the key and deadline. LRANGE uses an inclusive
+The final pop removes the key and deadline. LINDEX reads one element at a
+zero-based index or counts back from the tail for a negative index. Missing
+keys and out-of-range indexes return a null bulk. Redis checks the type
+before validating the index. LRANGE uses an inclusive
 stop. It clamps a negative start before the head to zero, while a stop
 before the head yields an empty range. Large replies are fully buffered.
 
@@ -684,7 +687,7 @@ Redis 7.2.4 accepted GET with a trailing NUL in one run and rejected it
 in others. The extra length checks for NUL-suffixed GET, SET, INCR, DECR,
 MSET, LPOP and RPOP run against each RattleKV transport independently. They
 require an error and an unchanged value. These cases are separate from
-the 44,174 differential replies.
+the 44,213 differential replies.
 
 Run `python3 tests/proofs.py` to check the proofs against deliberate
 implementation mistakes. This builds a temporary Bazel package under

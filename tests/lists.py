@@ -6,10 +6,10 @@ BAD = [b"+1", b"-0", b"01", b"1\0", b"1.0", b"9223372036854775808", b"-922337203
 
 def list_commands():
     key = b"list:\x00\xff"
-    for cmd, arity in [(b"LPUSH", 3), (b"RPUSH", 3), (b"LLEN", 2), (b"LRANGE", 4)]:
+    for cmd, arity in [(b"LPUSH", 3), (b"RPUSH", 3), (b"LLEN", 2), (b"LINDEX", 3), (b"LRANGE", 4)]:
         for n in range(arity - 1):
             yield (cmd, *[key] * n)
-        if cmd in (b"LLEN", b"LRANGE"):
+        if cmd in (b"LLEN", b"LINDEX", b"LRANGE"):
             yield (cmd, *[key] * arity)
     for setup in [None, (b"SET", key, b"str"), (b"HSET", key, b"f", b"v"), (b"SADD", key, b"x")]:
         yield (b"DEL", key)
@@ -20,6 +20,8 @@ def list_commands():
         yield (b"LLEN", key)
         yield (b"LRANGE", key, b"0", b"-1")
         yield (b"LRANGE", key, b"bad", b"1")
+        yield (b"LINDEX", key, b"bad")
+        yield (b"LINDEX", key, b"0")
         yield (b"TYPE", key)
     yield (b"DEL", key)
     yield (b"lPuSh", key, b"", b"x", b"\r\n\xff", b"x")
@@ -28,6 +30,9 @@ def list_commands():
     yield (b"TYPE", key)
     yield (b"llen", key)
     indices = [MIN, b"-7", b"-6", b"-5", b"-1", b"0", b"1", b"5", b"6", b"7", MAX]
+    for index in indices + BAD + [b"-3", b"2", b"4"]:
+        yield (b"lInDeX", key, index)
+    yield (b"EXPIRETIME", key)
     for start in indices:
         for stop in indices:
             yield (b"lrange", key, start, stop)
@@ -45,6 +50,8 @@ def list_commands():
         values = [bytes([i, j]) * 30 for j in range(30)]
         yield (b"LPUSH" if i % 2 else b"RPUSH", key, *values)
     yield (b"LRANGE", key, MIN, MAX)
+    for index in (b"-967", b"-966", b"-1", b"0", b"965", b"966"):
+        yield (b"LINDEX", key, index)
     yield (b"SET", key, b"bytes", b"XX", b"KEEPTTL")
     yield (b"EXPIRETIME", key)
     yield (b"GET", key)

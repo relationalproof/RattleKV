@@ -186,7 +186,7 @@ RPOP returns `first` and `second`. After the next push, LPOP returns
 | Hash writes | `HSET`, `HSETNX`, `HMSET`, `HDEL` | HSET accepts up to 15 pairs and counts new fields. Deleting the last field removes the key. |
 | Hash reads | `HGET`, `HMGET`, `HGETALL`, `HLEN`, `HEXISTS`, `HSTRLEN` | HMGET accepts up to 30 fields. HGETALL returns field/value pairs in unspecified order. |
 | List writes | `LPUSH`, `RPUSH` | Insert up to 30 binary elements at one end and return the new length. |
-| List reads | `LLEN`, `LRANGE` | Ranges include both endpoints. Negative indexes count from the tail. |
+| List reads | `LLEN`, `LINDEX`, `LRANGE` | Ranges include both endpoints. Negative indexes count from the tail. |
 | List pops | `LPOP`, `RPOP` | Return one bulk string or, with a count, an array in removal order. Removing the last element deletes the key. |
 | Set writes | `SADD`, `SREM`, `SMOVE` | Add or remove up to 30 members. SMOVE transfers one member atomically. |
 | Set reads | `SISMEMBER`, `SMISMEMBER`, `SCARD`, `SMEMBERS` | SMISMEMBER follows argument order. SMEMBERS returns unique members in unspecified order. |
@@ -238,7 +238,7 @@ Redis data types, scripting, replication and clustering are outside the current 
   the bounds and update rules for both adaptive polling modes, and the
   admission threshold and loop ranking for hybrid handoffs.
 - [Differential and integration tests](tests/check.py) exercise the full server.
-  The suite compares 44,174 RESP2 replies with Redis. For unordered replies,
+  The suite compares 44,213 RESP2 replies with Redis. For unordered replies,
   it validates framing and compares hash pairs or set members. Tests cover
   concurrent writes, backpressure, expiration and pipelines up to depth 512.
 
