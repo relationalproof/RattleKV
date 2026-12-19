@@ -222,6 +222,14 @@ python3 tests/proofs.py
 
 ## Performance
 
+The [load-aware handoff experiment](results/balance.md) compares two
+ways that traffic can concentrate on one loop. At depth 16, separate
+groups of MSET keys on disjoint shards gained 49.2% and 79.6% over
+Hybrid in two runs when all groups preferred the same loop. When
+every client wrote the same four keys, the busiest thread's CPU share
+fell from 99.4% to about 28%, but total CPU per command rose 85–88%.
+The option remains off by default.
+
 The [hybrid experiment](results/hybrid.md) compares four routing and
 server configurations over eight rounds. At pipeline depth 16, random
 SET reached 9.76M commands/s with Hybrid, 4.08M with shard owners and
