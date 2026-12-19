@@ -61,7 +61,7 @@ RATTLEKV_POLL_BUDGET=0 ./bazel-bin/rattlekv 6380
 - Maximum 32 arguments including the command and 1 MiB per encoded request.
   Invalid frames close that connection. Error text can differ from Redis.
 - One level-triggered Linux [epoll loop](src/epoll.rt) owns all clients and the hash map.
-  Each turn reads at most 16 KiB and stops dispatching after replies reach 64 KiB.
+  Each turn reads at most 64 KiB and stops dispatching after replies reach 64 KiB.
   Complete requests are parsed directly from the shared read buffer. Only
   incomplete requests and deferred pipeline tails need per-client input storage.
   A single MGET reply can approach 31 MiB when a large key is requested repeatedly.

@@ -216,15 +216,15 @@ def concurrent_pairs(port):
         list(pool.map(worker, range(4)))
 
 
-def deep_pipeline(port):
+def deep_pipeline(port, depth):
     # Unlike redis-benchmark, change every payload and validate every
-    # reply. Batches contain 128 commands and cross the read chunk size.
-    rng = random.Random(128)
+    # reply. At depth 512 both request and reply batches cross 64 KiB.
+    rng = random.Random(depth)
     with connect(port) as s:
-        for _ in range(64):
-            items = [(rng.randbytes(16), rng.randbytes(256)) for _ in range(128)]
+        for _ in range(8192 // depth):
+            items = [(rng.randbytes(16), rng.randbytes(256)) for _ in range(depth)]
             s.sendall(b"".join(frame(b"SET", k, v) for k, v in items))
-            assert receive(s, 5 * 128) == b"+OK\r\n" * 128
+            assert receive(s, 5 * depth) == b"+OK\r\n" * depth
             rng.shuffle(items)
             s.sendall(b"".join(frame(b"GET", k) for k, _ in items))
             expected = b"".join(bulk(v) for _, v in items)
@@ -333,8 +333,9 @@ def main():
         print("PASS partial MSET isolation, large MGET and fragmented pipeline tail")
         concurrent_pairs(port)
         print("PASS 4,096 concurrent MSET writes and 4,096 consistent MGET snapshots")
-        deep_pipeline(port)
-        print("PASS 16,384 replies with changing binary values at depth 128")
+        for depth in (128, 256, 512):
+            deep_pipeline(port, depth)
+            print(f"PASS 16,384 replies with changing binary values at depth {depth}")
         conditional_race(port)
         print("PASS exactly one winner across 12 SET NX clients")
         expiration(ref, port, pid)

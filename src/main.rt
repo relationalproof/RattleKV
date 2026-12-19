@@ -248,7 +248,7 @@ fn main() -> io::Result<()> {
     println!("RattleKV listening on {}", listener.local_addr()?);
     let mut db = Store::new();
     let mut clients: HashMap<u32, Client> = HashMap::new();
-    let mut chunk = [0u8; 16384];
+    let mut chunk = [0u8; 65536];
     loop {
         let count = poll.wait(db.timeout())?;
         for i in 0..count {
