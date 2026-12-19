@@ -15,13 +15,14 @@ from rpop_bench import CASES
 from support import ROOT, frame, running_server
 
 
-def build(work, patch="rpop-timers.patch"):
+def build(work, patch="rpop-timers.patch", *extra_patches):
     # The patch only applies to the disposable copy, never to the release target.
     for name in ["src", "proofs"]:
         shutil.copytree(ROOT / name, work / name)
     shutil.copy2(ROOT / "BUILD.bazel", work)
-    subprocess.run(["git", "apply", "--directory", work.relative_to(ROOT),
-                    ROOT / "tests" / patch], cwd=ROOT, check=True)
+    for name in (patch, *extra_patches):
+        subprocess.run(["git", "apply", "--directory", work.relative_to(ROOT),
+                        ROOT / "tests" / name], cwd=ROOT, check=True)
     rattle = (ROOT / os.environ.get("RATTLE_DIR", "../../rattle/rattle")).resolve()
     bazel = Path(os.environ.get("BAZEL", rattle / "build/bazel"))
     subprocess.run([bazel.resolve() if bazel.is_file() else "bazel", "build",

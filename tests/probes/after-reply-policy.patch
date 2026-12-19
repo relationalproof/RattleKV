@@ -1,0 +1,74 @@
+--- a/src/dispatch.rt
++++ b/src/dispatch.rt
+@@ -9,7 +9,7 @@
+ use std::sync::{Arc, Mutex};
+ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
+ use std::thread;
+-use std::time::Duration;
++use std::time::{Duration, Instant};
+
+ // Only connection setup, first readiness and close use the shared table.
+ // Count idle clients and clients on loan to the store until they close.
+@@ -120,11 +120,16 @@
+     let mut batch = Batch::new(worker, parse_io);
+     // Deferred removes a ready reply but delivers it at the same point
+     // in the next turn as Threshold. It still occupies a buffer slot.
++    let mut sequence = 0usize;
+     let mut held: Option<Batch> = None;
+     let mut spare = Some(Batch::new(worker, parse_io));
+     loop {
+         // A missing spare means one batch is still with the owner.
+         // Check for more ready sockets once, without sleeping on epoll.
++        sequence += 1;
++        let sample = sequence % 31 == 0;
++        let overlap = spare.is_none();
++        let mut first = 0usize;
+         let count = poll.wait(if spare.is_some() { u32::MAX } else { 0 })?;
+         // Split a single ready list. Never wait for another socket to fill
+         // the second buffer. Small turns keep the single handoff.
+@@ -133,6 +138,7 @@
+         } else { count };
+         for i in 0..count {
+             if i == split && !batch.clients.is_empty() {
++                first = batch.clients.len();
+                 assert!(submit.send(batch).is_ok());
+                 batch = spare.take().unwrap();
+             }
+@@ -169,6 +175,9 @@
+                 }
+             }
+         }
++        let second = batch.clients.len();
++        let mut outcome = 0;
++        let mut elapsed = 0u128;
+         // Rolling and adaptive can carry a batch into the next turn.
+         // Once both buffers are out, always take the oldest reply before
+         // polling again. A turn with no new work drains the last reply.
+@@ -184,7 +193,13 @@
+                 // Exactly one batch remains. Prefer an available reply
+                 // over another poll. An empty channel permits one poll.
+                 if adaptive && mode != Buffers::Threshold {
+-                    match replies.try_recv() {
++                    let start = if sample { Some(Instant::now()) } else { None };
++                    let result = replies.try_recv();
++                    if let Some(begin) = start {
++                        elapsed = (Instant::now() - begin).as_nanos();
++                        outcome = if result.is_ok() { 2 } else { 1 };
++                    }
++                    match result {
+                         Ok(reply) => {
+                             if mode == Buffers::Deferred {
+                                 held = Some(reply);
+@@ -196,10 +211,12 @@
+                         Err(mpsc::TryRecvError::Disconnected) => panic!("store owner exited"),
+                     }
+                 }
++                if sample { println!("turn {} {} {} {} {}", first, second, if overlap { 1 } else { 0 }, outcome, elapsed); }
+                 continue;
+             }
+             batch = complete(&mut held, &replies, &poll, &mut clients, &placement);
+         }
++        if sample { println!("turn {} {} {} {} {}", first, second, if overlap { 1 } else { 0 }, outcome, elapsed); }
+         if spare.is_none() {
+             spare = Some(complete(&mut held, &replies, &poll, &mut clients, &placement));
+         }
