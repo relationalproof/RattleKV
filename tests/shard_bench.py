@@ -53,6 +53,10 @@ def measure(port, pid, cpus, cmd, depth, requests):
             return limit_bench.run(port, cpu, depth, count)
         return run_client(port, depth, count, cpu, CLIENTS, [cmd])[cmd]
 
+    return measure_load(pid, cpus, cmd, depth, requests, load)
+
+
+def measure_load(pid, cpus, cmd, depth, requests, load):
     with ThreadPoolExecutor(max_workers=len(cpus)) as pool:
         busy, total = host_ticks()
         times = thread_ns(pid)

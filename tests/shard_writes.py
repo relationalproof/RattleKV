@@ -1,0 +1,127 @@
+"""Compare four-key MSET with local, disjoint and contended shard groups."""
+import argparse
+import csv
+import hashlib
+import io
+import json
+import os
+import platform
+import statistics
+import subprocess
+from functools import cache
+from pathlib import Path
+
+from bench import CLIENTS, SIZE
+from shard_bench import measure_load, pin_threads
+from support import REDIS, ROOT, bulk, connect, frame, receive, running_server
+
+MODES = [("Redis", "Redis", None), ("Old1", "Baseline", 1), ("W1", "RattleKV", 1),
+         ("RedisIO4", "RedisIO4", None), ("Old4", "Baseline", 4), ("W4", "RattleKV", 4)]
+CASES = [(layout, depth, count) for depth, count in [(1, 120000), (16, 240000)]
+         for layout in ("local", "split", "hot")]
+
+
+def shard(key):
+    h = 2166136261
+    for byte in key:
+        h = ((h ^ byte) * 16777619) & 0xffffffff
+    return h % 64
+
+
+@cache
+def groups(layout):
+    # Same wire length for every command. Each generator has four keys.
+    pool = [[] for _ in range(64)]
+    for i in range(4096):
+        key = b"mset:%011d" % i
+        pool[shard(key)].append(key)
+    split = [[pool[16 * j + i][0] for j in range(4)] for i in range(4)]
+    if layout == "local":
+        return [pool[i][:4] for i in range(4)]
+    if layout == "split":
+        return split
+    if layout == "hot":
+        return [split[0]] * 4
+    raise ValueError(layout)
+
+
+def pairs(keys, value):
+    return [arg for key in keys for arg in (key, value)]
+
+
+def measure(port, pid, cpus, layout, depth, count):
+    keys = groups(layout)
+    values = [bytes([65 + i]) * SIZE for i in range(4)]
+    # Reset before both the warmup and the measured run.
+    with connect(port) as conn:
+        for group in keys:
+            conn.sendall(frame(b"MSET", *pairs(group, b"-" * SIZE)))
+            if receive(conn, 5) != b"+OK\r\n":
+                raise ValueError("failed to seed MSET")
+
+    def load(cpu):
+        i = cpus.index(cpu)
+        order = keys[i] if i % 2 == 0 else keys[i][::-1]
+        cmd = ["taskset", "-c", str(cpu), REDIS / "redis-benchmark", "--csv",
+               "-p", str(port), "-c", str(CLIENTS), "-n", str(count // len(cpus)),
+               "-P", str(depth), "MSET", *pairs(order, values[i])]
+        text = subprocess.check_output(cmd, text=True, timeout=60)
+        row, = csv.DictReader(io.StringIO(text))
+        if row["test"].split()[0] != "MSET":
+            raise ValueError(text)
+        return {k: float(v) for k, v in row.items() if k != "test"}
+
+    sample = measure_load(pid, cpus, "MSET", depth, count, load)
+    with connect(port) as conn:
+        for i, group in enumerate(keys):
+            allowed = values if layout == "hot" else [values[i]]
+            expected = [b"*4\r\n" + bulk(v) * 4 for v in allowed]
+            conn.sendall(frame(b"MGET", *group))
+            if receive(conn, len(expected[0])) not in expected:
+                raise ValueError("missing or mixed MSET values")
+    return dict(layout=layout, **sample)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--baseline", required=True, type=Path)
+    parser.add_argument("--server-cpus", type=int, nargs=4, required=True)
+    parser.add_argument("--client-cpus", type=int, nargs=4, required=True)
+    parser.add_argument("--rounds", type=int, default=len(MODES))
+    parser.add_argument("--output", type=Path, default=Path("build/shard-writes.json"))
+    args = parser.parse_args()
+    cpus = {*args.server_cpus, *args.client_cpus}
+    if len(cpus) != 8 or not cpus <= os.sched_getaffinity(0) or args.rounds < 1:
+        parser.error("choose eight distinct available CPUs and at least one round")
+    if "RATTLEKV_POLL_BUDGET" in os.environ:
+        parser.error("unset RATTLEKV_POLL_BUDGET")
+    samples = []
+    info = Path("/proc/cpuinfo").read_text().splitlines()
+    report = dict(kernel=platform.release(), server_cpus=args.server_cpus, client_cpus=args.client_cpus,
+                  cpu=next(line.split(":")[1].strip() for line in info if line.startswith("model name")),
+                  clients_per_generator=CLIENTS, keys_per_command=4, value_bytes=SIZE,
+                  baseline_sha256=hashlib.sha256(args.baseline.read_bytes()).hexdigest(),
+                  rattlekv_sha256=hashlib.sha256((ROOT / "bazel-bin/rattlekv").read_bytes()).hexdigest(),
+                  redis=subprocess.check_output([REDIS / "redis-server", "--version"], text=True).strip(),
+                  samples=samples)
+    for i in range(args.rounds):
+        shift = i % len(MODES)
+        for name, kind, workers in MODES[shift:] + MODES[:shift]:
+            cores = workers or (4 if kind == "RedisIO4" else 1)
+            cpus = args.server_cpus[:cores]
+            with running_server(kind, ",".join(map(str, cpus)), args.baseline, workers=workers) as (port, pid):
+                pin_threads(pid, cpus, kind)
+                for case, depth, count in CASES if i % 2 == 0 else reversed(CASES):
+                    measure(port, pid, args.client_cpus, case, depth, count // 10)
+                    row = measure(port, pid, args.client_cpus, case, depth, count)
+                    samples.append(dict(round=i + 1, server=name, **row))
+                    print(i + 1, name, case, depth, round(row["rps"]), flush=True)
+            args.output.write_text(json.dumps(report, indent=2) + "\n")
+    for case, depth, _ in CASES:
+        print(case, depth, {name: round(statistics.median(
+            s["rps"] for s in samples if s["server"] == name and s["layout"] == case
+            and s["pipeline"] == depth)) for name, *_ in MODES})
+
+
+if __name__ == "__main__":
+    main()

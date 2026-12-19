@@ -68,7 +68,7 @@ def running_server(name, cpu=None, baseline=None, *, poll_budget=None, workers=N
         if poll_budget is not None:
             env["RATTLEKV_POLL_BUDGET"] = poll_budget
         if workers is not None:
-            if name != "RattleKV" or not 1 <= workers <= 64:
+            if name not in ("RattleKV", "Baseline") or not 1 <= workers <= 64:
                 raise ValueError((name, workers))
             env["RATTLEKV_WORKERS"] = str(workers)
         proc = subprocess.Popen(cmd, cwd=cwd, stdout=stdout, env=env)
