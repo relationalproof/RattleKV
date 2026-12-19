@@ -26,16 +26,27 @@ CASES = [(case, depth, count if case in ("hot", "split", "cross") else 320000)
          for depth, count in ((1, 160000), (16, 480000))
          for case in ("hot", "split", "cross", "GET", "SET")]
 
+BALANCE_CASES = [("hot", 1, 160000)] + [
+    (case, 16, 640000) for case in ("hot", "skew", "colocated", "split", "cross", "GET", "SET")
+]
+
 CONTROL_CASES = CASES + [("SINTERCARD", depth, 320000) for depth in (1, 16)]
 
 
 def check_layouts():
-    for layout, owners, unique in [("hot", 1, 4), ("split", 1, 16), ("cross", 4, 4)]:
+    for layout, owners, unique in [("hot", 1, 4), ("split", 1, 16), ("cross", 4, 4),
+                                   ("skew", 1, 8), ("colocated", 1, 16)]:
         groups = shard_writes.groups(layout)
         assert len({key for group in groups for key in group}) == unique
         for keys in groups:
             shards = {shard_writes.shard(k) for k in keys}
             assert len(shards) == 4 and len({i % 4 for i in shards}) == owners
+        if layout == "colocated":
+            shards = {shard_writes.shard(k) for group in groups for k in group}
+            assert shards == set(range(0, 64, 4))
+        if layout == "skew":
+            assert groups[0] == groups[1] == groups[2] != groups[3]
+            assert [shard_writes.shard(g[0]) % 4 for g in groups] == [0, 0, 0, 1]
         if layout == "split":
             assert len({shard_writes.shard(group[0]) % 4 for group in groups}) == 4
 
@@ -83,6 +94,7 @@ def main():
     parser.add_argument("--server-cpus", type=int, nargs=4, required=True)
     parser.add_argument("--client-cpus", type=int, nargs=4, required=True)
     comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument("--balance", action="store_true", help="compare hybrid handoff limits on four CPUs")
     comparison.add_argument("--equal-cpus", action="store_true", help="compare Redis and Hybrid on one and four CPUs")
     comparison.add_argument("--hybrid", action="store_true", help="rotate Redis, Shared, Burst and Hybrid per workload")
     comparison.add_argument("--paired", action="store_true", help="run Shared and Burst back to back per workload")
@@ -99,7 +111,12 @@ def main():
         modes = [("Redis", "Redis", 1, {}), ("Hybrid1", "RattleKV", 1, {"hybrid": 1}),
                  ("RedisIO4", "RedisIO4", 4, {}), ("Hybrid", "RattleKV", 4, {"hybrid": 4})]
         workloads = CONTROL_CASES
-    adjacent = args.paired or args.hybrid or args.equal_cpus
+    if args.balance:
+        modes = [("RedisIO4", "RedisIO4", 4, {}), ("Shared", "RattleKV", 4, {"workers": 4}),
+                 ("Hybrid", "RattleKV", 4, {"hybrid": 4}),
+                 ("Balanced", "RattleKV", 4, {"hybrid": 4, "balance": True})]
+        workloads = BALANCE_CASES
+    adjacent = args.paired or args.hybrid or args.equal_cpus or args.balance
     if args.connection_baseline:
         modes.append(("Connection", "Baseline", 4, {"owners": 4, "owner_streak": 4}))
     if args.rounds is None:

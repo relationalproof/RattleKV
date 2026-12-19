@@ -40,6 +40,11 @@ def groups(layout):
         return [pool[i][:4] for i in range(4)]
     if layout == "split":
         return split
+    if layout == "colocated":
+        # Sixteen distinct shards all prefer loop zero with four loops.
+        return [[pool[16 * j + 4 * i][0] for j in range(4)] for i in range(4)]
+    if layout == "skew":
+        return [split[0]] * 3 + [split[1]]
     if layout == "hot":
         return [split[0]] * 4
     if layout == "cross":
@@ -76,8 +81,8 @@ def measure(port, pid, cpus, layout, depth, count):
 
     sample = measure_load(pid, cpus, "MSET", depth, count, load)
     with connect(port) as conn:
-        for i, group in enumerate(keys):
-            allowed = values if layout in ("hot", "cross") else [values[i]]
+        for group in keys:
+            allowed = [v for writer, v in zip(keys, values, strict=True) if writer == group]
             expected = [b"*4\r\n" + bulk(v) * 4 for v in allowed]
             conn.sendall(frame(b"MGET", *group))
             if receive(conn, len(expected[0])) not in expected:
