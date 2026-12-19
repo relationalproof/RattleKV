@@ -1,6 +1,7 @@
 """Compare RESP2 bytes from the same seeded command stream and check framing."""
 import argparse
 import random
+import select
 import socket
 import subprocess
 import time
@@ -759,6 +760,31 @@ def pop_names(port):
     assert replies[-1] == b"*2\r\n" + bulk(b"head") + bulk(b"tail")
 
 
+def ring_capacity(port, pid):
+    # Each confirmed PONG holds one slot with part of a binary ECHO.
+    # The next connection can queue in TCP but has no receive buffer yet.
+    with ExitStack() as stack:
+        peers = [stack.enter_context(connect(port)) for _ in range(512)]
+        for i, sock in enumerate(peers):
+            sock.sendall(frame(b"PING") + frame(b"ECHO", i.to_bytes(2, "little"))[:-1])
+        for sock in peers:
+            assert read_reply(sock) == b"+PONG\r\n"
+        wait_for_sleep(pid)
+        for i in (0, 257, 511):
+            queued = stack.enter_context(connect(port))
+            queued.sendall(frame(b"PING"))
+            # Synchronize with an already accepted socket while the new
+            # socket is waiting, without relying on a fixed sleep.
+            j = i ^ 1
+            peers[j].sendall(b"\n")
+            assert read_reply(peers[j]) == bulk(j.to_bytes(2, "little"))
+            wait_for_sleep(pid)
+            assert not select.select([queued], [], [], 0)[0], "extra connection serviced before a slot was released"
+            peers[i].close()
+            assert read_reply(queued) == b"+PONG\r\n"
+            peers[i] = queued
+
+
 def connection_churn(port):
     # More clients than one epoll batch. Keep partial frames on some sockets
     # while others close mid-frame and get replaced by fresh connections.
@@ -826,6 +852,9 @@ def main():
                 raise AssertionError(f"{name} command name check failed: {error}") from error
         print("PASS all LPOP/RPOP casings and single-byte lookalikes preserve list semantics")
         print("PASS binary GET/SET lookalikes are rejected and preserve the stored value")
+        if args.server == "Uring":
+            ring_capacity(port, pid)
+            print("PASS 512 occupied ring slots, queued accepts and slot reuse")
         connection_churn(port)
         print("PASS 160 interleaved clients with partial frames and mid-request reconnects")
         backpressure(port)
