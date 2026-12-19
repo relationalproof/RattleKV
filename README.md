@@ -201,7 +201,7 @@ memory behavior and polling controls.
 ### Run the checks
 
 After building RattleKV, the following commands build the pinned Redis
-reference locally, run both servers on temporary ports and check sixteen
+reference locally, run both servers on temporary ports and check seventeen
 deliberately broken implementations against their expected proof failures.
 You need Python 3.10+, curl, tar, sha256sum, GNU make and a C toolchain.
 

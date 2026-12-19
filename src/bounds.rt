@@ -88,3 +88,13 @@ pub fn poll_credit(remaining: usize, ready: usize) -> usize
     let next = unused + ready * 6;
     if next > 32 { 32 } else { next }
 }
+
+// Allow small groups to follow their owner. For larger groups, leave
+// half a mean loop's worth of headroom for uneven connection placement.
+// Compare the excess to avoid overflowing when computing the ceiling.
+#[total]
+pub fn admit_handoff(target: usize, mean: usize) -> bool
+    ensures policy { result ≡ ltb target (max 4 (mean + mean / 2)) }
+{
+    target < 4 || target < mean || target - mean < mean / 2
+}
