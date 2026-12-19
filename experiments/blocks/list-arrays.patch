@@ -1,0 +1,23 @@
+--- a/src/lists.rt
++++ b/src/lists.rt
+@@ -44,7 +44,7 @@
+     if counted {
+         let count = requested.min(items.len());
+         write!(out, "*{}\r\n", count).unwrap();
+-        for _ in 0..count { bulk(out, &kv::pop(items, left).unwrap()); }
++        for _ in 0..count { crate::bulk(out, &kv::pop(items, left).unwrap()); }
+     } else {
+         // Empty lists are removed after the final pop.
+         bulk(out, &kv::pop(items, left).unwrap());
+@@ -87,9 +87,9 @@
+         // A logical run can wrap around the deque's physical end.
+         let (a, b) = block.as_slices();
+         let stop = offset + count;
+-        for value in &a[offset.min(a.len())..stop.min(a.len())] { bulk(out, value); }
++        for value in &a[offset.min(a.len())..stop.min(a.len())] { crate::bulk(out, value); }
+         if stop > a.len() {
+-            for value in &b[offset.max(a.len()) - a.len()..stop - a.len()] { bulk(out, value); }
++            for value in &b[offset.max(a.len()) - a.len()..stop - a.len()] { crate::bulk(out, value); }
+         }
+         i += count;
+     }

@@ -10,7 +10,8 @@ in both series.
 
 [Hybrid lists](hybrid-lists.md) store up to 512 elements in one deque.
 A push past that threshold promotes the list into blocks. The
-[Access build](../tests/list-access.patch) keeps the hybrid representation,
+Access build combines the [matcher](../tests/list-match.patch) and
+[short reply encoder](../tests/list-access.patch). It keeps the hybrid representation,
 the existing index bounds checks and the verified push, pop and block
 lookup operations.
 

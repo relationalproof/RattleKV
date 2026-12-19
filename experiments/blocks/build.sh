@@ -3,19 +3,22 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 case "$*" in
-    "") patch=verified-blocks; name=rattlekv-blocks ;;
-    --access) patch=hybrid-lists; name=rattlekv-access ;;
-    --hybrid) patch=hybrid-lists; name=rattlekv-hybrid-lists ;;
-    --prototype) patch=list-blocks; name=rattlekv-prototype ;;
-    *) echo "Usage: $0 [--prototype|--hybrid|--access]" >&2; exit 2 ;;
+    "") patches=(verified-blocks); name=rattlekv-blocks ;;
+    --prototype) patches=(list-blocks); name=rattlekv-prototype ;;
+    --hybrid) patches=(hybrid-lists); name=rattlekv-hybrid-lists ;;
+    --match) patches=(hybrid-lists list-match); name=rattlekv-match ;;
+    --access|--scalar) patches=(hybrid-lists list-match list-access); name=rattlekv-${1#--} ;;
+    *) echo "Usage: $0 [--prototype|--hybrid|--match|--access|--scalar]" >&2; exit 2 ;;
 esac
 mkdir -p build
 pkg=$(mktemp -d build/blocks_XXXXXXXX)
 trap 'rm -rf -- "$pkg"' EXIT
 cp -R BUILD.bazel src proofs "$pkg/"
-git apply --directory "$pkg" "tests/$patch.patch"
-if [[ $* == --access ]]; then
-    git apply --directory "$pkg" tests/list-access.patch
+for patch in "${patches[@]}"; do
+    git apply --directory "$pkg" "tests/$patch.patch"
+done
+if [[ $* == --scalar ]]; then
+    git apply --directory "$pkg" experiments/blocks/list-arrays.patch
 fi
 ./build.sh "//$pkg:rattlekv"
 cp "bazel-bin/$pkg/rattlekv" "$pkg/$name"

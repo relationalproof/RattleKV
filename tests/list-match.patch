@@ -1,0 +1,16 @@
+--- a/src/lists.rt
++++ b/src/lists.rt
+@@ -90,9 +90,12 @@
+             _ => {}
+         }
+     }
++    if cmd.len() == 6 && crate::matches_three(&cmd[..3], b"lin")
++        && crate::matches_three(&cmd[3..], b"dex") {
++        return index(db, args, out);
++    }
+     if cmd.eq_ignore_ascii_case(b"LPUSH") { return push(db, args, true, out); }
+     if cmd.eq_ignore_ascii_case(b"RPUSH") { return push(db, args, false, out); }
+-    if cmd.eq_ignore_ascii_case(b"LINDEX") { return index(db, args, out); }
+     let bounds = if cmd.eq_ignore_ascii_case(b"LRANGE") {
+         if args.len() != 4 { return wrong(out, "lrange"); }
+         match (integer::parse(args[2]), integer::parse(args[3])) {
