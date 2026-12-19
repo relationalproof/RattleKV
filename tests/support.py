@@ -38,7 +38,7 @@ def receive(sock, n):
 @contextlib.contextmanager
 def running_server(name, cpu=None, baseline=None, *, poll_budget=None, workers=None, owners=None,
                    owner_streak=None, hybrid=None, balance=False, locks=False, dispatch=None, buffers=None,
-                   parse=None, stdout=subprocess.DEVNULL):
+                   parse=None, accept=None, stdout=subprocess.DEVNULL):
     with socket.socket() as s:
         s.bind((HOST, 0))
         port = s.getsockname()[1]
@@ -74,6 +74,11 @@ def running_server(name, cpu=None, baseline=None, *, poll_budget=None, workers=N
         env.pop("RATTLEKV_DISPATCH", None)
         env.pop("RATTLEKV_DISPATCH_BUFFERS", None)
         env.pop("RATTLEKV_DISPATCH_PARSE", None)
+        env.pop("RATTLEKV_DISPATCH_ACCEPT", None)
+        if accept is not None:
+            if dispatch is None or accept not in ("shared", "balanced"):
+                raise ValueError((dispatch, accept))
+            env["RATTLEKV_DISPATCH_ACCEPT"] = accept
         if parse is not None:
             if dispatch is None or parse not in ("owner", "io"):
                 raise ValueError((dispatch, parse))

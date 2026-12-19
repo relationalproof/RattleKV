@@ -503,6 +503,7 @@ fn main() -> io::Result<()> {
         Err(_) => epoll::Budget::Fixed(4),
     };
     let balance = std::env::var("RATTLEKV_HYBRID_BALANCE").ok();
+    let accept = std::env::var("RATTLEKV_DISPATCH_ACCEPT").ok();
     let parser = std::env::var("RATTLEKV_DISPATCH_PARSE").ok();
     let buffers = std::env::var("RATTLEKV_DISPATCH_BUFFERS").ok();
     if let Ok(value) = std::env::var("RATTLEKV_DISPATCH") {
@@ -521,8 +522,14 @@ fn main() -> io::Result<()> {
             Some("io") => true,
             _ => panic!("expected RATTLEKV_DISPATCH_PARSE=owner or io"),
         };
-        return dispatch::serve(listener, poll_budget, count, depth, parse_io);
+        let balanced = match accept.as_deref() {
+            None | Some("shared") => false,
+            Some("balanced") => true,
+            _ => panic!("expected RATTLEKV_DISPATCH_ACCEPT=shared or balanced"),
+        };
+        return dispatch::serve(listener, poll_budget, count, depth, parse_io, balanced);
     }
+    assert!(accept.is_none(), "RATTLEKV_DISPATCH_ACCEPT requires RATTLEKV_DISPATCH");
     assert!(parser.is_none(), "RATTLEKV_DISPATCH_PARSE requires RATTLEKV_DISPATCH");
     assert!(buffers.is_none(), "RATTLEKV_DISPATCH_BUFFERS requires RATTLEKV_DISPATCH");
     if let Ok(value) = std::env::var("RATTLEKV_HYBRID") {
@@ -566,20 +573,21 @@ fn worker_loop<D: Database>(listener: TcpListener, poll_budget: epoll::Budget, d
     event_loop(listener, epoll::Poll::new(poll_budget)?, db, None)
 }
 
-fn accept_client(listener: &TcpListener, poll: &epoll::Poll, clients: &mut Vec<Option<Client>>) -> io::Result<bool> {
+fn accept_socket(listener: &TcpListener) -> io::Result<Option<Client>> {
     match listener.accept() {
-        Ok((stream, _)) => {
-            let key = stream.as_raw_fd() as u32;
-            if let Ok(client) = Client::new(stream) {
-                poll.add(key)?;
-                let index = key as usize;
-                while clients.len() <= index { clients.push(None); }
-                clients[index] = Some(client);
-                return Ok(true);
-            }
-        }
-        Err(e) if retry(&e) || e.kind() == io::ErrorKind::ConnectionAborted => {}
-        Err(e) => return Err(e),
+        Ok((stream, _)) => Ok(Client::new(stream).ok()),
+        Err(e) if retry(&e) || e.kind() == io::ErrorKind::ConnectionAborted => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+fn accept_client(listener: &TcpListener, poll: &epoll::Poll, clients: &mut Vec<Option<Client>>) -> io::Result<bool> {
+    if let Some(client) = accept_socket(listener)? {
+        let fd = client.stream.as_raw_fd() as u32;
+        poll.add(fd)?;
+        while clients.len() <= fd as usize { clients.push(None); }
+        clients[fd as usize] = Some(client);
+        return Ok(true);
     }
     Ok(false)
 }

@@ -46,8 +46,12 @@ impl Poll {
     }
 
     pub fn add(&self, fd: u32) -> io::Result<()> {
+        Poll::register(&self.fd, fd)
+    }
+
+    pub fn register(target: &OwnedFd, fd: u32) -> io::Result<()> {
         let bytes = event(fd, READ);
-        check(linux::epoll_ctl_add(self.fd.as_raw_fd() as u32, 1, fd, Some(&bytes)))?;
+        check(linux::epoll_ctl_add(target.as_raw_fd() as u32, 1, fd, Some(&bytes)))?;
         Ok(())
     }
 

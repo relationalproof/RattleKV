@@ -3,6 +3,7 @@ import os
 import signal
 import socket
 import subprocess
+import time
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -19,7 +20,6 @@ def registrations(pid):
         sockets = {int(line.split()[1]) for line in path.read_text().splitlines() if line.startswith("tfd:")}
         if sockets:
             loops[path.name] = sockets
-    assert len(loops) == 3
     return loops
 
 
@@ -30,12 +30,66 @@ def invalid_modes():
     settings += [{"RATTLEKV_DISPATCH": "4", "RATTLEKV_" + key: "4"} for key in conflicts]
     settings += [{"RATTLEKV_DISPATCH": "4", "RATTLEKV_DISPATCH_BUFFERS": n} for n in ("0", "3", "x")]
     settings.append({"RATTLEKV_DISPATCH_BUFFERS": "2"})
+    settings.append({"RATTLEKV_DISPATCH_ACCEPT": "balanced"})
+    settings.append({"RATTLEKV_DISPATCH": "4", "RATTLEKV_DISPATCH_ACCEPT": "bad"})
     settings.append({"RATTLEKV_DISPATCH_PARSE": "io"})
     settings.append({"RATTLEKV_DISPATCH": "4", "RATTLEKV_DISPATCH_PARSE": "bad"})
     for options in settings:
         result = subprocess.run([ROOT / "bazel-bin/rattlekv", "0"], timeout=5, capture_output=True,
                                 env={**env, **options})
         assert result.returncode and b"dispatch" in result.stderr.lower(), result
+
+
+def wait_counts(pid, counts):
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            loops = registrations(pid)
+        except FileNotFoundError:
+            loops = {}  # A socket closed between listing and reading fdinfo.
+        # Each loop has one copy of the listener.
+        if sorted(len(fds) - 1 for fds in loops.values()) == counts:
+            return loops
+        if time.monotonic() >= deadline:
+            raise AssertionError((counts, loops))
+        time.sleep(0.005)
+
+
+def placement(parse, buffers):
+    with running_server("RattleKV", dispatch=4, buffers=buffers, parse=parse,
+                        accept="balanced") as (port, pid), ExitStack() as stack:
+        before = wait_counts(pid, [0, 0, 0])
+        groups = {loop: [] for loop in before}
+        for _ in range(12):
+            peer = stack.enter_context(connect(port))
+            assert request(peer, b"PING") == b"+PONG\r\n"
+            after = registrations(pid)
+            loop, = [key for key in before if after[key] != before[key]]
+            groups[loop].append(peer)
+            before = after
+        assert sorted(map(len, groups.values())) == [4, 4, 4]
+        # Empty one loop via both receive EOF and a final error reply.
+        for i, peer in enumerate(next(iter(groups.values()))):
+            if i % 2:
+                assert request(peer, b"PING") == b"+PONG\r\n"
+                peer.sendall(frame(b"PING")[:-2] + b"xx")
+                assert receive(peer, 21) == b"-ERR Protocol error\r\n"
+                assert peer.recv(1) == b""
+            peer.close()
+        wait_counts(pid, [0, 4, 4])
+        # Idle sockets count before their first read. Close one unread
+        # and fill the gap again while the other two loops stay occupied.
+        idle = [stack.enter_context(connect(port)) for _ in range(4)]
+        wait_counts(pid, [4, 4, 4])
+        idle.pop().close()
+        wait_counts(pid, [3, 4, 4])
+        peers = idle + [stack.enter_context(connect(port)) for _ in range(53)]
+        for i, peer in enumerate(peers):
+            peer.sendall(frame(b"ECHO", bytes([i])) + frame(b"PING"))
+        for i, peer in enumerate(peers):
+            expected = bulk(bytes([i])) + b"+PONG\r\n"
+            assert receive(peer, len(expected)) == expected
+        wait_counts(pid, [21, 21, 22])
 
 
 def burst(port, pid, size, empty=None):
@@ -107,6 +161,7 @@ def races(buffers, parse):
         clients = distinct_loops(port, pid, stack, loops=3)
         assert len(list(Path(f"/proc/{pid}/task").iterdir())) == 4
         before = registrations(pid)
+        assert len(before) == 3
         key = b"shared-counter"
         concurrent_increments(clients, key)
         assert request(clients[0], b"GET", key) == bulk(b"256")
@@ -137,4 +192,6 @@ if __name__ == "__main__":
     for parse in ("owner", "io"):
         for buffers in (1, 2):
             print(f"dispatch parser={parse} buffers={buffers}")
+            placement(parse, buffers)
+            print("PASS balanced idle, close, refill and burst placement")
             races(buffers, parse)

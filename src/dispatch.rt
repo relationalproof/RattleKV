@@ -1,13 +1,53 @@
 // Each epoll loop lends up to two batches to the store owner. Registrations never
-// move. Only the originating loop reads, writes or closes these sockets.
-use crate::{Action, Client, Input, Store, accept_client, epoll};
+// move. Only the assigned loop reads, writes or closes these sockets.
+use crate::{Action, Client, Input, Store, accept_client, accept_socket, epoll};
 use crate::parsed::Parsed;
 use std::io;
 use std::net::TcpListener;
-use std::os::fd::AsRawFd;
+use std::collections::HashMap;
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::sync::{Arc, Mutex};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::thread;
 use std::time::Duration;
+
+// Only connection setup, first readiness and close use the shared table.
+// Count idle clients and clients on loan to the store until they close.
+struct Target {
+    poll: Arc<OwnedFd>,
+    live: usize,
+    pending: HashMap<u32, Client>,
+}
+
+struct Placement {
+    targets: Mutex<Vec<Target>>,
+}
+
+impl Placement {
+    fn assign(&self, client: Client) -> io::Result<()> {
+        let fd = client.stream.as_raw_fd() as u32;
+        let mut targets = self.targets.lock().unwrap();
+        let mut dest = 0;
+        for i in 1..targets.len() {
+            if targets[i].live < targets[dest].live { dest = i; }
+        }
+        let target = &mut targets[dest];
+        // A ready socket may wake the other loop immediately. It takes
+        // this same lock before looking up the socket for the first time.
+        epoll::Poll::register(&target.poll, fd)?;
+        assert!(target.pending.insert(fd, client).is_none());
+        target.live += 1;
+        Ok(())
+    }
+
+    fn take(&self, worker: usize, fd: u32) -> Option<Client> {
+        self.targets.lock().unwrap()[worker].pending.remove(&fd)
+    }
+
+    fn closed(&self, worker: usize) {
+        self.targets.lock().unwrap()[worker].live -= 1;
+    }
+}
 
 struct Batch {
     worker: usize,
@@ -32,20 +72,23 @@ impl Batch {
     }
 }
 
-fn complete(replies: &Receiver<Batch>, poll: &epoll::Poll, clients: &mut [Option<Client>]) -> Batch {
+fn complete(replies: &Receiver<Batch>, poll: &epoll::Poll, clients: &mut [Option<Client>],
+            placement: &Option<Arc<Placement>>) -> Batch {
     let mut batch = replies.recv().expect("store owner exited");
     while let Some((mut client, more)) = batch.clients.pop() {
         if let Ok(Action::Keep) = client.deliver(poll, more) {
             let fd = client.stream.as_raw_fd() as usize;
             clients[fd] = Some(client);
+        } else if let Some(table) = placement {
+            table.closed(batch.worker);
         }
     }
     batch
 }
 
-fn frontend(listener: TcpListener, budget: epoll::Budget, worker: usize, double: bool, parse_io: bool,
+fn frontend(listener: TcpListener, mut poll: epoll::Poll, worker: usize, double: bool, parse_io: bool,
+            placement: Option<Arc<Placement>>,
             submit: SyncSender<Batch>, replies: Receiver<Batch>) -> io::Result<()> {
-    let mut poll = epoll::Poll::new(budget)?;
     let listen_fd = listener.as_raw_fd() as u32;
     poll.add(listen_fd)?;
     let mut clients: Vec<Option<Client>> = Vec::new();
@@ -64,10 +107,21 @@ fn frontend(listener: TcpListener, budget: epoll::Budget, worker: usize, double:
             }
             let fd = poll.socket(i);
             if fd == listen_fd {
-                accept_client(&listener, &poll, &mut clients)?;
+                if let Some(table) = &placement {
+                    if let Some(client) = accept_socket(&listener)? { table.assign(client)?; }
+                } else {
+                    accept_client(&listener, &poll, &mut clients)?;
+                }
                 continue;
             }
-            let slot = &mut clients[fd as usize];
+            let index = fd as usize;
+            if index >= clients.len() || clients[index].is_none() {
+                if let Some(table) = &placement {
+                    while clients.len() <= index { clients.push(None); }
+                    clients[index] = table.take(worker, fd);
+                }
+            }
+            let slot = &mut clients[index];
             if let Some(mut client) = slot.take() {
                 match client.receive(&mut chunk) {
                     Ok(Input::Keep) => *slot = Some(client),
@@ -78,7 +132,9 @@ fn frontend(listener: TcpListener, budget: epoll::Budget, worker: usize, double:
                         }
                         batch.clients.push((client, false));
                     }
-                    Ok(Input::Close) | Err(_) => {}
+                    Ok(Input::Close) | Err(_) => {
+                        if let Some(table) = &placement { table.closed(worker); }
+                    }
                 }
             }
         }
@@ -87,27 +143,39 @@ fn frontend(listener: TcpListener, budget: epoll::Budget, worker: usize, double:
         // All clients are back on this loop before we poll again.
         if !batch.clients.is_empty() {
             assert!(submit.send(batch).is_ok());
-            batch = complete(&replies, &poll, &mut clients);
+            batch = complete(&replies, &poll, &mut clients, &placement);
         }
         if spare.is_none() {
-            spare = Some(complete(&replies, &poll, &mut clients));
+            spare = Some(complete(&replies, &poll, &mut clients, &placement));
         }
     }
 }
 
-pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize, buffers: usize, parse_io: bool) -> io::Result<()> {
+pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize, buffers: usize, parse_io: bool,
+             balanced: bool) -> io::Result<()> {
     listener.set_nonblocking(true)?;
+    let mut polls = Vec::new();
+    let mut targets = Vec::new();
+    for _ in 0..count - 1 {
+        let poll = epoll::Poll::new(budget)?;
+        if balanced {
+            targets.push(Target { poll: poll.registration(), live: 0, pending: HashMap::new() });
+        }
+        polls.push(poll);
+    }
+    let placement = if balanced { Some(Arc::new(Placement { targets: Mutex::new(targets) })) } else { None };
     // Both queues must hold every outstanding batch, even if the owner
     // finishes the second while the frontend is still writing the first.
     let (submit, requests) = mpsc::sync_channel::<Batch>((count - 1) * buffers);
     let mut replies = Vec::new();
-    for worker in 0..count - 1 {
+    for (worker, poll) in polls.into_iter().enumerate() {
+        let table = placement.clone();
         let socket = listener.try_clone()?;
         let tx = submit.clone();
         let (reply, rx) = mpsc::sync_channel(buffers);
         replies.push(reply);
         thread::spawn(move || {
-            frontend(socket, budget, worker, buffers == 2, parse_io, tx, rx).expect("dispatch frontend failed");
+            frontend(socket, poll, worker, buffers == 2, parse_io, table, tx, rx).expect("dispatch frontend failed");
         });
     }
     drop(submit);
