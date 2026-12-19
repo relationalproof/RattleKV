@@ -47,6 +47,17 @@ On an empty server, the second SET returns `pending` and keeps the original
 deadline. MGET then returns `running` and `1`. If you need a client, run
 `./build-redis.sh` and use `build/redis-7.2.4/src/redis-cli`.
 
+### Try base pages on Linux
+
+To test LPUSH latency under memory pressure, start a fresh server with
+[transparent huge pages disabled for this process](results/lpush-latency.md).
+The Python 3 launcher preserves the server's environment and leaves the
+host configuration unchanged.
+
+```sh
+./run-base-pages.py 6380
+```
+
 ### Try multiple workers
 
 To try [sharded epoll](docs/internals.md#experimental-epoll-workers),
@@ -261,6 +272,12 @@ python3 tests/proofs.py
 ```
 
 ## Performance
+
+[LPUSH with base pages](results/lpush-latency.md) reached 2.70–2.87
+million commands/s on one CPU at pipeline depth 16, or 2.61–2.72× Redis
+7.2.4. Its worst-generator p99 was lower than Redis in all 16 pairs.
+The shared host was over 99% busy at the median. A separate comparison
+showed a p99 increase against the default, so the launcher is opt-in.
 
 [Direct RESP count encoding](results/collection-counts.md) reduced
 store-owner instructions by 16–18% for HSET, SADD and LPUSH. At
