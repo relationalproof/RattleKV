@@ -104,9 +104,9 @@ def probe_report(data):
               round(100 * (total("polls") - total("productive")) / total("entries"), 2))
 
 
-def sample(binary, args):
+def sample(binary, args, *, schedule=trials, instrument=measure):
     rows = []
-    for i, mode, case, depth, count in trials(args.focus, args.rounds):
+    for i, mode, case, depth, count in schedule(args.focus, args.rounds):
         kind = "RedisIO4" if mode == "RedisIO4" else "Baseline"
         options = {} if kind == "RedisIO4" else dict(dispatch=4, buffers=mode)
         if args.balanced and kind == "Baseline":
@@ -116,7 +116,7 @@ def sample(binary, args):
             pin_threads(pid, args.server_cpus, kind)
             if args.probe:
                 info = dict(round=i, mode=mode, layout=case, pipeline=depth, requests=count)
-                row = run(port, pid, args.client_cpus, case, depth, count, measurement=measure(log, info))
+                row = run(port, pid, args.client_cpus, case, depth, count, measurement=instrument(log, info))
                 rows.append(dict(host_busy_fraction=row["host_busy_fraction"], **info))
             else:
                 row = run(port, pid, args.client_cpus, case, depth, count)
@@ -132,11 +132,11 @@ def sample(binary, args):
                 **({"accept": "balanced"} if args.balanced else {}))
 
 
-def validate(data):
+def validate(data, *, schedule=trials):
     servers, clients = data["server_cpus"], data["client_cpus"]
     if len(servers) != 4 or len(clients) != 4 or len(set(servers + clients)) != 8:
         raise ValueError("invalid CPU groups")
-    order = trials(data["focus"], data["rounds"])
+    order = schedule(data["focus"], data["rounds"])
     for expected, row in zip(order, data["samples"], strict=True):
         if tuple(row[k] for k in ("round", "mode", "layout", "pipeline", "requests")) != expected:
             raise ValueError("unexpected workload or policy order")
@@ -230,8 +230,8 @@ def report(data):
             print(f"{a}/{b}  rate {rate:.3f}x  wins {wins}/{data['rounds']}  p99 {p99:.3f}x")
 
 
-def check(binary):
-    for mode in POLICIES:
+def check(binary, policies=POLICIES):
+    for mode in policies:
         for options in ([], ["--parse", "io", "--accept", "balanced"]):
             print("Checking", mode, *options, flush=True)
             subprocess.run([sys.executable, ROOT / "tests/check.py", "--baseline", binary,
