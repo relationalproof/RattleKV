@@ -56,6 +56,12 @@ def validate(report):
             actual = tuple(sample[k] for k in ("round", "server", "layout", "pipeline", "requests"))
             if actual != (i + 1, name, case, depth, count):
                 raise ValueError(f"unexpected order or workload {actual}")
+            if "Adaptive" in names:
+                waits = sample.get("runnable_wait_ms", [])
+                if (len(waits) != len(sample["thread_ms"]) or any(w < 0 for w in waits)
+                        or not 0 <= sample.get("host_busy_fraction", -1) <= 1
+                        or any(g.get("p99_latency_ms", -1) <= 0 for g in sample["generators"])):
+                    raise ValueError(f"invalid scheduling or latency data {actual}")
             if workloads == PLACEMENT_CASES and name in ("Double", "Least"):
                 if (len(sample.get("runnable_wait_ms", [])) != cores or len(sample["thread_ms"]) != cores
                         or any(wait < 0 for wait in sample["runnable_wait_ms"])):

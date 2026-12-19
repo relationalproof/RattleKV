@@ -178,6 +178,10 @@ class BufferComparison(unittest.TestCase):
                          generators=[{}] * 4, thread_ms=[1] * mode[2], rps=count, seconds=1)
                     for i in range(rounds) for mode, batch in schedule(modes, i, True, cases)
                     for case, depth, count in batch]
+            if modes in (ADAPTIVE_MODES, ADAPTIVE_CONTROL):
+                for row in rows:
+                    row.update(host_busy_fraction=0.6, runnable_wait_ms=[0] * len(row["thread_ms"]),
+                               generators=[{"p99_latency_ms": 1}] * 4)
             if modes == PLACEMENT_MODES:
                 for row in rows:
                     if row["server"] in ("Double", "Least"):
@@ -189,6 +193,13 @@ class BufferComparison(unittest.TestCase):
             for case, depth, _ in cases:
                 order = [s["server"] for s in rows if (s["layout"], s["pipeline"]) == (case, depth)]
                 self.assertEqual(order[::rounds], names)
+            if modes in (ADAPTIVE_MODES, ADAPTIVE_CONTROL):
+                with self.assertRaisesRegex(ValueError, "rotations"):
+                    validate(dict(report, samples=rows[:len(modes) * len(cases)]))
+                for key, bad in (("host_busy_fraction", 1.1), ("runnable_wait_ms", []),
+                                 ("runnable_wait_ms", [-1] * 4), ("generators", [{}] * 4)):
+                    with patch.dict(rows[-1], {key: bad}), self.assertRaisesRegex(ValueError, "scheduling"):
+                        validate(report)
             if modes == PLACEMENT_MODES:
                 with self.assertRaisesRegex(ValueError, "rotations"):
                     validate(dict(report, samples=rows[:len(modes) * len(cases)]))
