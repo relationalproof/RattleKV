@@ -32,7 +32,7 @@ def rotation(rounds, modes=MODES):
 def exchange(sock, wire, expected):
     sock.sendall(wire)
     if receive(sock, len(expected)) != expected:
-        raise ValueError("wrong LPUSH lengths")
+        raise ValueError("unexpected list reply")
 
 
 def fill(sock, start, stop):
@@ -54,12 +54,12 @@ def snapshot(pid):
     return time.clock_gettime_ns((~pid << 3) | 2), wait, faults
 
 
-def boundaries(port, pid):
+def boundaries(port, pid, sizes=SIZES):
     results = []
     wire = frame(b"LPUSH", KEY, VALUE) * DEPTH
     with connect(port) as sock:
         length = 0
-        for size in SIZES:
+        for size in sizes:
             fill(sock, length, size - DEPTH)
             length = size - DEPTH
             for phase in ("before", "cross", "after"):
