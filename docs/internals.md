@@ -20,12 +20,24 @@ Partial writes resume on writable events before more input is read. Output
 allocations above 1 MiB are released once drained. Connection count and
 total memory are unbounded.
 
-The [dispatcher](../src/main.rt) checks the three bytes of GET and SET
-with ASCII case folding after checking the command length. Both use the
-same parser and expiry handling as the other commands. For bulk replies
+The [dispatcher](../src/main.rt) checks GET, SET, INCR, DECR and MSET
+before scanning the remaining commands. It checks the exact length
+before folding ASCII case. All five commands use the common parser and
+expiry handling. For bulk replies
 up to 128 bytes of payload, the encoder builds the header, payload and
 trailing CRLF together on the stack and appends them in one operation.
 Larger payloads bypass the extra stack copy.
+
+[Counter updates](../src/integer.rt) validate the old bytes and check
+for overflow before changing a row. An existing counter keeps its TTL
+and uses the same mutable lookup for reading and writing. Signed values
+and inputs longer than 18 digits go through the signed parser after
+canonical spelling checks. Short nonnegative values use one ASCII pass.
+A 23-byte stack buffer holds the full RESP integer reply, including
+the marker, optional sign, up to 19 digits and CRLF. The store copies
+just the signed digits. The AnTT contract for `kv::overwrite` covers
+that copy. Differential tests exercise the surrounding arithmetic and
+wire format. See the [per-step measurements](../results/execution.md).
 
 The [optional io_uring driver](../experiments/uring/README.md) shares
 the request parser and storage implementation. It has different buffer
@@ -520,14 +532,17 @@ ignore order for SMEMBERS, SINTER, SUNION and SDIFF. SMISMEMBER must
 match Redis byte for byte. Twelve clients compete to move the same member
 to different destinations, or contend for one SET NX or HSETNX. Eight
 clients share a counter and must collectively receive each integer from
-1 through 4,096 exactly once. The suite also checks all ASCII casings of GET
-and SET, invalid command names with single-byte substitutions, and 160
-clients holding partial requests across three waves of reconnects. These
+1 through 4,096 exactly once. Counter tests compare replies and stored
+strings around powers of ten and both signed 64-bit limits. They probe
+all 256 byte values at selected positions in 1, 18 and 19-byte inputs.
+The suite also checks all ASCII casings of GET, SET, INCR, DECR and MSET,
+invalid command names with single-byte substitutions, and 160 clients
+holding partial requests across three waves of reconnects. These
 checks exercise behavior without measuring line or branch coverage.
 
 Redis 7.2.4 accepted GET with a trailing NUL in one run and rejected it
-in others. The extra length checks for NUL-suffixed GET, SET, LPOP and
-RPOP therefore run against every RattleKV transport independently. They
+in others. The extra length checks for NUL-suffixed GET, SET, INCR, DECR,
+MSET, LPOP and RPOP run against each RattleKV transport independently. They
 require an error and an unchanged value. These cases are separate from
 the 44,099 differential replies.
 

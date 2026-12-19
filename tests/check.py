@@ -713,9 +713,6 @@ def move_race(port):
     assert list(check_stream(port, checks)) == replies + [b":0\r\n"]
 
 
-# Redis 7.2.4 can accept a valid command followed by a NUL byte. Keep
-# strict length and state preservation checks for these frames on every
-# RattleKV transport. Compare the other spellings against both servers.
 def counter_boundaries(port):
     # Check both consumers of the decimal digits, including sign changes,
     # every decimal width and the one asymmetric signed magnitude.
@@ -767,6 +764,9 @@ def counter_digits(port):
         assert got == want, (req, want, got)
 
 
+# Redis 7.2.4 can accept a valid command followed by a NUL byte. Keep
+# strict length and state preservation checks for these frames on every
+# RattleKV transport. Compare the other spellings against both servers.
 def command_names(port, *, strict_length=True):
     # Only ASCII case can vary. Probe every possible byte at each position
     # and lengths on both sides of three without matching error text.

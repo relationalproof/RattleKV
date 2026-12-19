@@ -251,6 +251,14 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Counter and command dispatch changes](results/execution.md) raised
+single-threaded INCR throughput from 2.92M to 3.87M/s at pipeline depth
+16. Redis OSS 7.2.4 reached 2.26M/s on the same CPU. RattleKV also
+reached 3.33× Redis on shared-key MSET and 2.46× on SINTERCARD LIMIT 10.
+Only INCR beat the previous build in all six longer rounds. The shared
+host was heavily loaded, and shorter tests showed regressions on
+random GET and some four-thread workloads.
+
 [Moving RESP parsing to the I/O threads](results/parse.md) reduced
 the store owner's user-space instruction count by 27.6% on shared-key
 MSET while raising the server total by 11.4%. At depth 16, median MSET
