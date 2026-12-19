@@ -251,6 +251,13 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Short RESP headers and argument reuse](results/parser.md) reduced
+main thread cycles by 8.7% on pipelined four-key MSET with disjoint
+keys. Random GET used 4.1% more cycles. In an eight-round comparison,
+RattleKV reached 2.38× Redis on single-threaded GET and 6.29× Redis
+with four I/O threads on split MSET. Other CPU placements showed
+smaller gains over Redis and mixed changes against the previous build.
+
 [Counter and command dispatch changes](results/execution.md) raised
 single-threaded INCR throughput from 2.92M to 3.87M/s at pipeline depth
 16. Redis OSS 7.2.4 reached 2.26M/s on the same CPU. RattleKV also

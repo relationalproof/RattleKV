@@ -20,6 +20,20 @@ Partial writes resume on writable events before more input is read. Output
 allocations above 1 MiB are released once drained. Connection count and
 total memory are unbounded.
 
+The [RESP parser](../src/resp.rt) checks one- and two-digit length
+headers directly when five bytes are available. Each digit still passes
+through `bounds::decimal`. The original loop handles shorter fragments
+and longer lengths. Both paths require CRLF and reject leading zeros
+on multi-digit lengths.
+
+The default parser uses three argument slots for short commands. The
+first command with more arguments initializes a 32-slot array on the
+stack. Later wide commands in that input batch reuse it. The parser
+overwrites the full requested prefix before dispatch, and the command
+sees only that prefix. A partial or invalid frame never reaches the
+command handler. No borrowed slice survives the batch. See the
+[parser experiments](../results/parser.md) for costs by pipeline depth.
+
 The [dispatcher](../src/main.rt) checks GET, SET, INCR, DECR and MSET
 before scanning the remaining commands. It checks the exact length
 before folding ASCII case. All five commands use the common parser and
