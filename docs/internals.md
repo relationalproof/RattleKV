@@ -20,11 +20,18 @@ Partial writes resume on writable events before more input is read. Output
 allocations above 1 MiB are released once drained. Connection count and
 total memory are unbounded.
 
-The [RESP parser](../src/resp.rt) checks one- and two-digit length
-headers directly when five bytes are available. Each digit still passes
-through `bounds::decimal`. The original loop handles shorter fragments
-and longer lengths. Both paths require CRLF and reject leading zeros
-on multi-digit lengths.
+The [RESP parser](../src/resp.rt) decodes canonical two-digit bulk
+lengths with [`bounds::two_digits`](../src/bounds.rt) when filling the
+argument array. The shortest such bulk takes 17 bytes including framing.
+The fast path reserves room for the largest one, 106 bytes, within the
+1 MiB frame limit. It checks the marker, both CRLF pairs and the
+available payload before advancing. Keys and values remain opaque.
+
+Fragments, other widths and bulks starting closer to the limit use the
+general decoder. It checks one- and two-digit headers directly when
+five bytes are available, passing each digit through `bounds::decimal`.
+The original loop handles shorter fragments and longer lengths. See
+the [MSET measurements](../results/mset-owner.md).
 
 The default parser recognizes the exact RESP2 prefix `*2\r\n$3\r\n`
 and verifies the CRLF after the three-byte verb. It still validates
@@ -609,7 +616,10 @@ with a single completed frame and verify that the server sleeps again.
 
 The O3 build checks the contracts in [bounds.rt](../src/bounds.rt) using the AnTT
 [default tactic](../proofs/Lib.antt). Decimal accumulation accepts exactly ASCII
-digits whose next value fits the 1 MiB bound. The bulk endpoint calculation
+digits whose next value fits the 1 MiB bound. The two-digit decoder
+accepts precisely an ASCII digit from 1 to 9 followed by one from 0 to
+9 and returns the corresponding length from 10 to 99.
+The bulk endpoint calculation
 succeeds exactly when the payload fits with room for two delimiter bytes.
 The parser checks their contents. Changing the latter guard to reserve just
 one byte caused the build to reject the `valid` clause in a mutation test.

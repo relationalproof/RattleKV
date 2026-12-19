@@ -250,7 +250,7 @@ memory behavior and polling controls.
 ### Run the checks
 
 After building RattleKV, the following commands build the pinned Redis
-reference locally, run both servers on temporary ports and check nineteen
+reference locally, run both servers on temporary ports and check twenty
 deliberately broken implementations against their expected proof failures.
 You need Python 3.10+, curl, tar, sha256sum, GNU make and a C toolchain.
 
@@ -261,6 +261,13 @@ python3 tests/proofs.py
 ```
 
 ## Performance
+
+[Two-digit RESP bulk lengths](results/mset-owner.md) are decoded
+directly in the argument loop. On four-key MSET with disjoint keys,
+the store owner executed 10.4% and 10.9% fewer instructions in two
+runs. The isolated handler used 5.7% fewer cycles. End-to-end MSET
+throughput varied across runs, and single-threaded GET at depth 1
+slowed by 2.9% and 5.4% on the shared host.
 
 [Adaptive dispatch](results/adaptive-dispatch.md) checks batch size
 and reply availability before polling again. In an eight-round control,
