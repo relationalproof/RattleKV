@@ -12,6 +12,7 @@ from rpop_probe import build
 from support import ROOT
 
 MODES = ("get", "put", "copy")
+LOOKUP = ("key", "hash", "get")
 CASES = [(4, width) for width in (8, 16, 64, 256)] + [(16, 16), (256, 16)]
 EVENTS = ("instructions:u", "cycles:u")
 
@@ -30,21 +31,24 @@ def counters(text, events=EVENTS):
     return {key.removesuffix(":u"): value for key, value in counts.items()}
 
 
-def order(rounds):
+def order(rounds, modes=MODES):
     for i in range(rounds):
-        shift = i % len(MODES)
+        shift = i % len(modes)
         for keys, width in CASES if i % 2 == 0 else reversed(CASES):
-            for mode in MODES[shift:] + MODES[:shift]:
+            for mode in modes[shift:] + modes[:shift]:
                 yield i + 1, keys, width, mode
 
 
 def summarize(report):
     rows = report["samples"]
-    expected = list(order(report["rounds"]))
+    modes = tuple(report.get("modes", MODES))
+    if modes not in (MODES, LOOKUP) or report["rounds"] <= 0 or report["rounds"] % len(modes):
+        raise ValueError("unexpected modes or incomplete rounds")
+    expected = list(order(report["rounds"], modes))
     if expected != [(r["round"], r["keys"], r["width"], r["mode"]) for r in rows]:
         raise ValueError("unexpected workload or incomplete rounds")
     for keys, width in CASES:
-        for mode in MODES:
+        for mode in modes:
             group = [r for r in rows if (r["keys"], r["width"], r["mode"]) == (keys, width, mode)]
             print(keys, width, mode, *(round(median(r[field] for r in group) / report["iterations"], 1)
                                       for field in ("instructions", "cycles")))
@@ -52,6 +56,7 @@ def summarize(report):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--lookup", action="store_true", help="isolate key access, hashing and lookup")
     parser.add_argument("--cpu", type=int, required=True)
     parser.add_argument("--rounds", type=int, default=6)
     parser.add_argument("--iterations", type=int, default=1048576)
@@ -73,7 +78,9 @@ def measure(binary, args):
     rows = []
     report = dict(cpu=args.cpu, iterations=args.iterations, rounds=args.rounds,
                   sha256=hashlib.sha256(binary.read_bytes()).hexdigest(), value_bytes=64, samples=rows)
-    for i, keys, width, mode in order(args.rounds):
+    modes = LOOKUP if args.lookup else MODES
+    report["modes"] = list(modes)
+    for i, keys, width, mode in order(args.rounds, modes):
         cmd = ["taskset", "-c", str(args.cpu), "perf", "stat", "-x,", "--no-big-num",
                "-e", "{" + ",".join(EVENTS) + "}", "--", binary, "probe", mode,
                str(width), str(keys), str(args.iterations)]

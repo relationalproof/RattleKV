@@ -1,6 +1,6 @@
 --- a/src/main.rt
 +++ b/src/main.rt
-@@ -493,7 +493,65 @@
+@@ -493,7 +493,76 @@
      e.kind() == io::ErrorKind::WouldBlock || e.kind() == io::ErrorKind::Interrupted
  }
 
@@ -22,7 +22,18 @@
 +        direct.push(value.to_vec());
 +    }
 +    let mut data = [0u8; 64];
-+    if mode == "get" {
++    if mode == "key" {
++        for i in 0..iterations {
++            let key = &names[i % keys][..];
++            black_box(key);
++        }
++    } else if mode == "hash" {
++        use std::hash::BuildHasher;
++        for i in 0..iterations {
++            let key = &names[i % keys][..];
++            black_box(rows.hasher().hash_one(key));
++        }
++    } else if mode == "get" {
 +        for i in 0..iterations {
 +            let key = &names[i % keys];
 +            black_box(kv::get(&rows, key));
