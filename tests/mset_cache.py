@@ -9,6 +9,7 @@ from pathlib import Path
 from statistics import median
 
 from mset_probe import STAGES
+from shard_bench import thread_ns
 from parse_instructions import CACHE_EVENTS, HITS, L1, L2, counting
 
 KEYS = (64, 1024, 16384, 262144)
@@ -32,7 +33,7 @@ def barrier(proc, marker):
         raise RuntimeError("MSET probe did not reach the measurement barrier")
 
 
-def measure(binary, cpu, stage, keys, calls, *, ordered=False):
+def measure(binary, cpu, stage, keys, calls, *, ordered=False, events=CACHE_EVENTS, scheduler=False):
     cmd = ["taskset", "-c", str(cpu), binary, "probe", str(STAGES.index(stage)), str(calls), str(keys)]
     marker = b"ready\n"
     if ordered:
@@ -42,10 +43,14 @@ def measure(binary, cpu, stage, keys, calls, *, ordered=False):
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         try:
             barrier(proc, marker)
-            with counting(proc.pid, counts, CACHE_EVENTS):
+            with counting(proc.pid, counts, events):
+                if scheduler:
+                    start = thread_ns(proc.pid)[str(proc.pid)]
                 proc.stdin.write(b"+")
                 proc.stdin.flush()
                 barrier(proc, marker)
+                if scheduler:
+                    end = thread_ns(proc.pid)[str(proc.pid)]
             proc.stdin.write(b"+")
             proc.stdin.flush()
             if proc.wait(timeout=60):
@@ -55,8 +60,10 @@ def measure(binary, cpu, stage, keys, calls, *, ordered=False):
                 proc.kill()
     # Each probe must have one thread for the whole run.
     result = {}
-    for field in CACHE_EVENTS:
+    for field in events:
         result[field], = counts[field]
+    if scheduler:
+        result.update(cpu_ns=end[0] - start[0], wait_ns=end[1] - start[1])
     return result
 
 
