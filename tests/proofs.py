@@ -13,6 +13,7 @@ from support import ROOT
 MUTATIONS = [
     ("bounds", "prefer_route", "best == 0 && writers < incumbent", "writers < incumbent"),
     ("bounds", "admit_handoff", "target - mean < mean / 2", "target - mean <= mean / 2"),
+    ("bounds", "two_digits", "a < 49 || a > 57", "a < 48 || a > 57"),
     ("bounds", "bulk_end", "size > available - start - 2", "size > available - start - 1"),
     ("bounds", "mset_pairs", "argc < 3 || argc % 2 == 0", "argc < 3"),
     ("bounds", "may_set", "if nx { !present }", "if nx { present }"),
