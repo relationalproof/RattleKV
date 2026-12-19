@@ -3,6 +3,7 @@
 mod bounds;
 mod epoll;
 mod integer;
+mod kv;
 mod resp;
 
 use std::collections::HashMap;
@@ -10,7 +11,7 @@ use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
 
-type Store = HashMap<Vec<u8>, Vec<u8>>;
+type Store = kv::Rows;
 
 fn bulk(out: &mut Vec<u8>, value: &[u8]) {
     out.push(b'$');
@@ -24,24 +25,9 @@ fn wrong(out: &mut Vec<u8>, name: &str) {
 }
 
 fn get(db: &Store, key: &[u8], out: &mut Vec<u8>) {
-    match db.get(key) {
+    match kv::get(db, key) {
         Some(value) => bulk(out, value),
         None => out.extend_from_slice(b"$-1\r\n"),
-    }
-}
-
-fn put(db: &mut Store, key: &[u8], data: &[u8]) {
-    // Keep the key and reuse a similarly sized value buffer on overwrite.
-    // Release oversized allocations when a large value shrinks.
-    if let Some(value) = db.get_mut(key) {
-        if value.capacity() > data.len() * 4 {
-            *value = data.to_vec();
-        } else {
-            value.clear();
-            value.extend_from_slice(data);
-        }
-    } else {
-        db.insert(key.to_vec(), data.to_vec());
     }
 }
 
@@ -63,11 +49,11 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
                     return out.extend_from_slice(b"-ERR syntax error\r\n");
                 }
             }
-            if !bounds::may_set(nx, db.contains_key(args[1])) {
+            if !bounds::may_set(nx, kv::exists(db, args[1])) {
                 return out.extend_from_slice(b"$-1\r\n");
             }
         }
-        put(db, args[1], args[2]);
+        kv::put(db, args[1], args[2]);
         out.extend_from_slice(b"+OK\r\n");
     } else if cmd.eq_ignore_ascii_case(b"MGET") {
         if n < 2 { return wrong(out, "mget"); }
@@ -82,7 +68,7 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         };
         // Dispatch runs to completion before another client can observe the map.
         for i in 0..pairs {
-            put(db, args[2 * i + 1], args[2 * i + 2]);
+            kv::put(db, args[2 * i + 1], args[2 * i + 2]);
         }
         out.extend_from_slice(b"+OK\r\n");
     } else if cmd.eq_ignore_ascii_case(b"INCR") {
@@ -95,14 +81,14 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         if n < 2 { return wrong(out, "exists"); }
         let mut present = 0;
         for i in 1..n {
-            if db.contains_key(args[i]) { present += 1; }
+            if kv::exists(db, args[i]) { present += 1; }
         }
         write!(out, ":{}\r\n", present).unwrap();
     } else if cmd.eq_ignore_ascii_case(b"DEL") {
         if n < 2 { return wrong(out, "del"); }
         let mut deleted = 0;
         for i in 1..n {
-            if db.remove(args[i]).is_some() { deleted += 1; }
+            if kv::remove(db, args[i]).is_some() { deleted += 1; }
         }
         write!(out, ":{}\r\n", deleted).unwrap();
     } else if cmd.eq_ignore_ascii_case(b"PING") {

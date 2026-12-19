@@ -82,6 +82,13 @@ the command. Removing the parity check made the build reject the `valid`
 clause in a mutation test. Tests separately exercise duplicate keys, malformed requests,
 concurrent readers and writers, and large replies.
 
+The server uses the verified [byte map](src/kv.rt) for its storage operations.
+Against Rattle's standard library map model, get returns the lookup result,
+exists tests membership, put stores the supplied bytes, and remove returns
+the previous value and leaves the key absent. Both mutations preserve lookups
+of every other key. The overwrite proof covers buffer reuse and replacement.
+Replacing the copy with a clear caused the build to reject this contract.
+
 The network, command and framing code uses Rattle's Rust dialect. Full parser
 and database semantics are covered only by examples and differential tests.
 These local proofs give no guarantee of full Redis compatibility.

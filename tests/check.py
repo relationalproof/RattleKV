@@ -25,6 +25,13 @@ def commands():
                 (b"exIsts", b"\xff\x00", b"dup", b"absent", b"dup"),
                 (b"EXISTS", *([b"dup"] * 31)), (b"DEL", b"\xff\x00"),
                 (b"EXISTS", b"\xff\x00")]
+    # Exercise both buffer reuse and release on overwrite, plus unrelated keys.
+    yield (b"SET", b"neighbor", b"\0\xff")
+    for data in (b"x" * 8192, b"\0" * 4096, b"\xff", b"", b"\0\r\n"):
+        yield (b"SET", b"row", data)
+        yield (b"MGET", b"neighbor", b"row")
+    yield (b"DEL", b"row")
+    yield (b"MGET", b"row", b"neighbor")
     for options in [(b"NX",), (b"XX",), (b"nx", b"NX"), (b"XX", b"xx"),
                     (b"NX", b"XX"), (b"xx", b"nx"), (b"bad",), (b"NX", b"bad")]:
         yield (b"DEL", b"cond")
