@@ -61,13 +61,13 @@ fn move_member<V: WriteView>(db: &mut V, args: &[&[u8]]) -> Result<bool, ()> {
     Ok(true)
 }
 
-fn emit(members: &Members, out: &mut Vec<u8>) {
+pub fn emit(members: &Members, out: &mut Vec<u8>) {
     write!(out, "*{}\r\n", members.len()).unwrap();
     for (name, _) in members.iter() { bulk(out, name); }
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Operation {
+pub enum Operation {
     Union,
     Intersection,
     Difference,
@@ -158,25 +158,46 @@ pub fn cardinality<V: ReadView>(db: &V, args: &[&[u8]], out: &mut Vec<u8>) {
     }
 }
 
+pub fn read_op(cmd: &[u8]) -> Option<(Operation, &'static str)> {
+    if cmd.eq_ignore_ascii_case(b"SUNION") { Some((Operation::Union, "sunion")) }
+    else if cmd.eq_ignore_ascii_case(b"SINTER") { Some((Operation::Intersection, "sinter")) }
+    else if cmd.eq_ignore_ascii_case(b"SDIFF") { Some((Operation::Difference, "sdiff")) }
+    else { None }
+}
+
+// The result owns its members. Sharded readers can release every lock before
+// encoding a potentially large reply.
+pub fn collect<V: ReadView>(db: &V, keys: &[&[u8]], op: Operation, name: &str,
+                            out: &mut Vec<u8>) -> Option<Members> {
+    if keys.is_empty() {
+        wrong(out, name);
+        return None;
+    }
+    let mut result = Members::new();
+    if combine(db, keys, op, &mut result).is_err() {
+        out.extend_from_slice(WRONG_TYPE);
+        return None;
+    }
+    Some(result)
+}
+
 fn algebra<V: WriteView>(db: &mut V, args: &[&[u8]], out: &mut Vec<u8>) {
     let cmd = args[0];
     if cmd.eq_ignore_ascii_case(b"SINTERCARD") { return cardinality(db, args, out); }
-    let (op, store, name) = if cmd.eq_ignore_ascii_case(b"SUNION") { (Operation::Union, false, "sunion") }
-        else if cmd.eq_ignore_ascii_case(b"SINTER") { (Operation::Intersection, false, "sinter") }
-        else if cmd.eq_ignore_ascii_case(b"SDIFF") { (Operation::Difference, false, "sdiff") }
-        else if cmd.eq_ignore_ascii_case(b"SUNIONSTORE") { (Operation::Union, true, "sunionstore") }
-        else if cmd.eq_ignore_ascii_case(b"SINTERSTORE") { (Operation::Intersection, true, "sinterstore") }
-        else if cmd.eq_ignore_ascii_case(b"SDIFFSTORE") { (Operation::Difference, true, "sdiffstore") }
+    if let Some((op, name)) = read_op(cmd) {
+        if let Some(result) = collect(db, &args[1..], op, name, out) { emit(&result, out); }
+        return;
+    }
+    let (op, name) = if cmd.eq_ignore_ascii_case(b"SUNIONSTORE") { (Operation::Union, "sunionstore") }
+        else if cmd.eq_ignore_ascii_case(b"SINTERSTORE") { (Operation::Intersection, "sinterstore") }
+        else if cmd.eq_ignore_ascii_case(b"SDIFFSTORE") { (Operation::Difference, "sdiffstore") }
         else { return out.extend_from_slice(b"-ERR unknown command\r\n"); };
-    let first = if store { 2 } else { 1 };
-    if args.len() <= first { return wrong(out, name); }
-    let mut result = Members::new();
-    let count = match combine(db, &args[first..], op, &mut result) {
-        Ok(n) => n,
-        Err(()) => return out.extend_from_slice(WRONG_TYPE),
+    if args.len() < 3 { return wrong(out, name); }
+    let result = match collect(db, &args[2..], op, name, out) {
+        Some(result) => result,
+        None => return,
     };
-    if !store { return emit(&result, out); }
-
+    let count = result.len();
     let dest = args[1];
     let db = db.store_mut(dest);
     if count == 0 {
