@@ -79,7 +79,7 @@ RATTLEKV_HYBRID=4 ./bazel-bin/rattlekv 6380
 ```
 
 [Single-store dispatch](docs/internals.md#experimental-single-store-dispatch)
-keeps sockets on their accepting loops. With four threads, three handle
+keeps sockets on their accepting loops by default. With four threads, three handle
 network I/O and one executes every command, including reads.
 
 ```sh
@@ -92,6 +92,10 @@ loop reads the second, enable [double buffering](docs/internals.md#double-buffer
 ```sh
 RATTLEKV_DISPATCH=4 RATTLEKV_DISPATCH_BUFFERS=2 ./bazel-bin/rattlekv 6380
 ```
+
+To assign new clients to the loop with the fewest open connections,
+add [`RATTLEKV_DISPATCH_ACCEPT=balanced`](docs/internals.md#dispatch-connection-placement).
+Existing connections stay on their assigned loops.
 
 To try [RESP parsing on I/O threads](docs/internals.md#parsing-on-io-threads),
 add `RATTLEKV_DISPATCH_PARSE=io` to either Dispatch configuration.

@@ -79,7 +79,7 @@ store and the other N−1 threads run independent epoll loops on the same
 listener. This [experiment](../src/dispatch.rt) separates socket work
 from command execution when every connection writes the same key.
 
-1. Each loop accepts connections and retains their epoll registrations.
+1. By default each loop accepts connections and keeps their registrations.
    It reads ready sockets and appends the bytes to each client's input
    buffer. This adds a copy even for complete frames.
 2. By default the loop sends one batch of clients to the owner per
@@ -91,7 +91,7 @@ from command execution when every connection writes the same key.
    each connection and builds replies using the default store. It checks
    expiry between batches and uses the next deadline to time out an idle
    receive. No shard locks or socket migrations are involved.
-4. Each originating loop flushes the replies. The usual writable events
+4. Each assigned loop flushes the replies. The usual writable events
    resume partial writes and remaining pipeline tails before another read.
 
 A slow command delays every client waiting for the owner. Other sockets
@@ -99,6 +99,34 @@ on the same loop also wait for their batch to return. The channel bounds
 limit outstanding work, while total connections and memory use remain
 unbounded. Tests cover the scheduling protocol. The existing storage
 proofs do not establish concurrency or liveness properties.
+
+### Dispatch connection placement
+
+By default, the first loop to accept a connection also handles its I/O
+(`RATTLEKV_DISPATCH_ACCEPT=shared`). With
+`RATTLEKV_DISPATCH_ACCEPT=balanced`, all loops still accept connections.
+The accepting thread registers each new socket for reads on the loop with
+the fewest live connections. Ties go to the lowest loop index. Placement
+happens once, so a pipeline always returns to the same loop.
+
+A mutex protects the live counts and pending clients. Registration and
+insertion into the pending table share one critical section. If the
+destination wakes immediately, its first lookup waits for publication.
+After that lookup, ready events use the loop's local descriptor array.
+Both EOF during receive and closure during reply delivery release a live
+slot. The count includes idle clients and clients in outstanding batches,
+so an even count can still leave one loop with most of the traffic.
+
+The [dispatch tests](../tests/dispatch.py) empty one loop, refill it
+with idle sockets, close an unread socket and send tagged pipelines
+through a burst of new connections. They inspect Linux epoll registrations
+to check that all 64 live clients end up distributed 21, 21 and 22.
+
+```sh
+python3 tests/check.py --dispatch 4 --buffers 2 --accept balanced
+python3 tests/check.py --dispatch 4 --buffers 2 --accept balanced --parse io
+python3 tests/dispatch.py
+```
 
 ### Double-buffered dispatch
 
