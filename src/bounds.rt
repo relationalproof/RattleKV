@@ -36,3 +36,12 @@ pub fn mset_pairs(argc: usize) -> Option<usize>
     if argc < 3 || argc % 2 == 0 { return None; }
     Some(argc / 2)
 }
+
+// Only called for a conditional SET. NX requires absence, XX presence.
+#[total]
+pub fn may_set(nx: bool, present: bool) -> bool
+    ensures absent { nx ≡ true → result ≡ not present }
+    ensures existing { nx ≡ false → result ≡ present }
+{
+    if nx { !present } else { present }
+}

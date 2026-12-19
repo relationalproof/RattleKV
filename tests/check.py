@@ -25,6 +25,15 @@ def commands():
                 (b"exIsts", b"\xff\x00", b"dup", b"absent", b"dup"),
                 (b"EXISTS", *([b"dup"] * 31)), (b"DEL", b"\xff\x00"),
                 (b"EXISTS", b"\xff\x00")]
+    for options in [(b"NX",), (b"XX",), (b"nx", b"NX"), (b"XX", b"xx"),
+                    (b"NX", b"XX"), (b"xx", b"nx"), (b"bad",), (b"NX", b"bad")]:
+        yield (b"DEL", b"cond")
+        for value in (b"", b"v", b"\x00\xff"):
+            yield (b"SET", b"cond", value, *options)
+            yield (b"GET", b"cond")
+        yield (b"SET", b"cond", b"old")
+        yield (b"SET", b"cond", b"new", *options)
+        yield (b"GET", b"cond")
     for command in (b"incr", b"DeCr"):
         yield (command,)
         yield (command, b"counter", b"extra")
@@ -209,7 +218,7 @@ def boundaries(port):
     with connect(port) as s:
         s.sendall(frame(b"SET", b"k", b"v") + frame(b"SET", b"k", b"other", b"NX"))
         assert read_reply(s) == b"+OK\r\n"
-        assert read_reply(s).startswith(b"-ERR")
+        assert read_reply(s) == b"$-1\r\n"
         s.sendall(frame(b"GET", b"k"))
         assert read_reply(s) == bulk(b"v")
 
@@ -227,6 +236,26 @@ def idle_after_burst(port, pid):
             time.sleep(0.005)
         s.sendall(frame(b"PING"))
         assert read_reply(s) == b"+PONG\r\n"
+
+
+def conditional_race(port):
+    gate = Barrier(12, timeout=5)
+
+    def claim(i):
+        with connect(port) as s:
+            gate.wait()
+            token = str(i).encode()
+            s.sendall(frame(b"SET", b"claim", token, b"NX"))
+            reply = read_reply(s)
+            assert reply in (b"+OK\r\n", b"$-1\r\n")
+            return token if reply == b"+OK\r\n" else None
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        winners = [token for token in pool.map(claim, range(12)) if token is not None]
+    assert len(winners) == 1
+    with connect(port) as s:
+        s.sendall(frame(b"GET", b"claim"))
+        assert read_reply(s) == bulk(winners[0])
 
 
 def main():
@@ -247,8 +276,10 @@ def main():
         print("PASS 4,096 concurrent MSET writes and 4,096 consistent MGET snapshots")
         deep_pipeline(port)
         print("PASS 16,384 replies with changing binary values at depth 128")
+        conditional_race(port)
+        print("PASS exactly one winner across 12 SET NX clients")
         boundaries(port)
-        print("PASS 1 MiB frame limit and unsupported SET option leaves data intact")
+        print("PASS 1 MiB frame limit and failed SET NX leaves data intact")
         for bad in [b"*\r\n", b"*33\r\n", b"*1\r\n$999999999999999999999",
                     b"*1\r\n$4\r\nPINGxx", b"*1\r\n$-1\r\n", b"*x\r\n"]:
             with connect(port) as s:
