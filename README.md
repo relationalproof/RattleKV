@@ -255,6 +255,13 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Counting intersections separately](results/card.md) cut isolated
+SINTERCARD LIMIT 10 user cycles by 14.0% with the tenth match at
+position 21. RattleKV beat Redis 7.2.4 in 24 of 24 paired trials on
+a busy host. At depth 16 it reached 2.87× Redis on one CPU and
+5.11× on four. Four-CPU throughput against the previous RattleKV
+build fell 5.6% in one run and rose 11.1% in another.
+
 [Balancing dispatch connections](results/placement.md) kept all 64 clients
 within one connection of an even split across three I/O loops. Median
 throughput rose 16.7% on disjoint MSET and 21.5% on shared-key MSET.
