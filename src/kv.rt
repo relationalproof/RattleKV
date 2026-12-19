@@ -1,9 +1,11 @@
 #![dialect(Rattle)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+ghost { from native.List use get_elem? };
 ghost { from Rattle.core.specs.Traits.Cmp use list_eq };
 ghost { from Rattle.std.specs.Collections.Hashed use is_some, lookup, referent };
 
+pub type Queue = VecDeque<Vec<u8>>;
 pub type Members = HashMap<Vec<u8>, ()>;
 pub type Fields = HashMap<Vec<u8>, Vec<u8>>;
 
@@ -12,6 +14,7 @@ pub enum Value {
     Bytes(Vec<u8>),
     Hash(Box<Fields>),
     Set(Box<Members>),
+    List(Box<Queue>),
 }
 
 pub type Rows = HashMap<Vec<u8>, Value>;
@@ -55,6 +58,7 @@ pub fn put(rows: &mut Rows, key: &[u8], data: &[u8])
             Value::Bytes(bytes) => overwrite(bytes, data),
             Value::Hash(_) => *value = Value::Bytes(data.to_vec()),
             Value::Set(_) => *value = Value::Bytes(data.to_vec()),
+            Value::List(_) => *value = Value::Bytes(data.to_vec()),
         }
         return;
     }
@@ -107,4 +111,35 @@ pub fn put_set(rows: &mut Rows, key: &[u8], members: Members)
         return;
     }
     rows.insert(key.to_vec(), Value::Set(Box::new(members)));
+}
+
+pub fn put_list(rows: &mut Rows, key: &[u8], items: Queue)
+    ensures stored { lookup rows.new (list_eq eqb key.now) ≡ Some (types.kv-Value.List items) }
+    ensures others { (q : List ℕ) → list_eq eqb key.now q ≡ false → lookup rows.new (list_eq eqb q) ≡ lookup rows.old (list_eq eqb q) }
+{
+    if let Some(current) = rows.get_mut(key) {
+        *current = Value::List(Box::new(items));
+        return;
+    }
+    rows.insert(key.to_vec(), Value::List(Box::new(items)));
+}
+
+// The deque model is the logical sequence, independent of ring wraparound.
+pub fn push(items: &mut Queue, data: &[u8], left: bool)
+    ensures front { left ≡ true → items.new ≡ data.now ∷ items.old }
+    ensures back { left ≡ false → items.new ≡ items.old ++ [ data.now ] }
+    ensures size { length items.new ≡ length items.old + 1 }
+{
+    if left { items.push_front(data.to_vec()); }
+    else { items.push_back(data.to_vec()); }
+}
+
+pub fn pop(items: &mut Queue, left: bool) -> Option<Vec<u8>>
+    ensures first { left ≡ true → result ≡ get_elem? items.old 0 }
+    ensures last { left ≡ false → result ≡ get_elem? items.old (length items.old - 1) }
+    ensures front { left ≡ true → items.new ≡ drop 1 items.old }
+    ensures back { left ≡ false → items.new ≡ take (length items.old - 1) items.old }
+    ensures size { length items.new ≡ length items.old - 1 }
+{
+    if left { items.pop_front() } else { items.pop_back() }
 }

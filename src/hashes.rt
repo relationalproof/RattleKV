@@ -21,11 +21,11 @@ fn set(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
     };
     let key = args[1];
     let added = match db.rows.get_mut(key) {
-        Some(Value::Bytes(_)) | Some(Value::Set(_)) => return out.extend_from_slice(WRONG_TYPE),
         Some(Value::Hash(fields)) => {
             if nx && kv::exists(fields.as_ref(), args[2]) { return out.extend_from_slice(b":0\r\n"); }
             set_pairs(fields, args, count)
         }
+        Some(_) => return out.extend_from_slice(WRONG_TYPE),
         None => {
             let mut fields = Fields::new();
             let added = set_pairs(&mut fields, args, count);
@@ -42,7 +42,6 @@ fn delete(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
     let key = args[1];
     let mut deleted = 0;
     match db.rows.get_mut(key) {
-        Some(Value::Bytes(_)) | Some(Value::Set(_)) => return out.extend_from_slice(WRONG_TYPE),
         Some(Value::Hash(fields)) => {
             for i in 2..args.len() {
                 if kv::remove(fields, args[i]).is_some() { deleted += 1; }
@@ -50,6 +49,7 @@ fn delete(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
             // An empty hash has no key and no deadline in Redis.
             if fields.is_empty() { db.remove(key); }
         }
+        Some(_) => return out.extend_from_slice(WRONG_TYPE),
         None => {}
     }
     write!(out, ":{}\r\n", deleted).unwrap();
@@ -74,8 +74,8 @@ pub fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         return wrong(out, name);
     }
     let fields = match kv::get(&db.rows, args[1]) {
-        Some(Value::Bytes(_)) | Some(Value::Set(_)) => return out.extend_from_slice(WRONG_TYPE),
         Some(Value::Hash(fields)) => Some(fields.as_ref()),
+        Some(_) => return out.extend_from_slice(WRONG_TYPE),
         None => None,
     };
     if name == "hlen" {
