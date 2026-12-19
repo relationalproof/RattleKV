@@ -333,6 +333,32 @@ def mixed_strings():
     yield (b"DEL", *keys)
 
 
+def collection_counts():
+    h, s, q = b"count:h", b"count:s", b"count:q"
+    names = [bytes([i]) for i in range(30)]
+    # Every attainable count, including zero on the repeated request.
+    for n in range(1, 31):
+        yield (b"DEL", h, s)
+        if n <= 15:
+            pairs = [arg for name in names[:n] for arg in (name, b"v")]
+            yield (b"HSET", h, *pairs)
+            yield (b"HSET", h, *pairs)
+        yield (b"SADD", s, *names[:n])
+        yield (b"SADD", s, *names[:n])
+        yield (b"SREM", s, *names[:n])
+        yield (b"SREM", s, *names[:n])
+    # Cross decimal boundaries on both ends in a pipeline.
+    for start, other in [(b"LPUSH", b"RPUSH"), (b"RPUSH", b"LPUSH")]:
+        yield (b"DEL", q)
+        length = 0
+        for target in (9, 10, 11, 99, 100, 101, 999, 1000, 1001, 9999, 10000, 10001):
+            while length < target:
+                step = min(target - length, len(names))
+                yield (start if target % 2 else other, q, *names[:step])
+                length += step
+    yield (b"DEL", h, s, q)
+
+
 def check_stream(port, requests):
     with connect(port) as s:
         # Drain large ECHO replies before sending another large request.
@@ -1237,7 +1263,8 @@ def main():
                 + list(byte_ranges()) + list(mixed_commands()) + list(mixed_strings())
                 + list(hash_commands()) + list(mixed_hashes()) + list(set_commands())
                 + list(algebra_commands()) + list(move_commands()) + list(cardinality_commands())
-                + list(mixed_sets()) + list(list_commands()) + list(pop_commands()) + list(mixed_lists()))
+                + list(mixed_sets()) + list(list_commands()) + list(pop_commands()) + list(mixed_lists())
+                + list(collection_counts()))
     with server("Redis") as ref, running_server(
             args.server, baseline=args.baseline, workers=args.workers, owners=args.owners, hybrid=args.hybrid,
             owner_streak=args.owner_streak, balance=args.balance, locks=args.locks,
