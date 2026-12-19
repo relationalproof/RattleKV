@@ -262,6 +262,13 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Random four-key MSET](results/mset-cache.md) over 262,144 resident
+keys reached 891,068 commands/s at the median and 6.21× Redis 7.2.4
+IO4 by paired throughput. Both servers used four CPUs and pipeline
+depth 16. In isolated replay, visiting those keys in insertion order
+reduced user cycles by 29.9% compared with a strided sweep. This
+measures the effect of workload order. Server behavior is unchanged.
+
 [Long four-core MSET tests](results/mset-expiry.md) measured 5.47×
 and 6.45× Redis 7.2.4 with threaded reads on two CPU groups. Each
 command wrote four keys at pipeline depth 16. The previous 8.1%
