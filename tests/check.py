@@ -627,6 +627,28 @@ def hash_race(port):
         bulk(winner), b":1\r\n"]
 
 
+def command_names(port):
+    # Only ASCII case can vary. Probe every possible byte at each position
+    # and lengths on both sides of three without matching error text.
+    key = b"command:sentinel"
+    requests = [(b"SET", key, b"original")]
+    for verb in (b"GET", b"SET"):
+        args = (key,) if verb == b"GET" else (key, b"replaced")
+        for i in range(3):
+            for byte in range(256):
+                cmd = verb[:i] + bytes([byte]) + verb[i + 1:]
+                if cmd.upper() not in (b"GET", b"SET"):
+                    requests.append((cmd, *args))
+        for cmd in (b"", verb[:1], verb[:2], verb + b"\0", b" " + verb, verb + b" "):
+            requests.append((cmd, *args))
+    requests.append((b"GET", key))
+    replies = list(check_stream(port, requests))
+    assert len(replies) == len(requests)
+    assert replies[0] == b"+OK\r\n" and replies[-1] == bulk(b"original")
+    for request, reply in zip(requests[1:-1], replies[1:-1], strict=True):
+        assert reply.startswith(b"-ERR unknown command"), (request, reply)
+
+
 def connection_churn(port):
     # More clients than one epoll batch. Keep partial frames on some sockets
     # while others close mid-frame and get replaced by fresh connections.
@@ -679,6 +701,9 @@ def main():
         with ThreadPoolExecutor(max_workers=8) as pool:
             list(pool.map(lambda i: peer(port, i), range(16)))
         print("PASS split writes, large pipelines, concurrent clients and reconnects")
+        for target in (ref, port):
+            command_names(target)
+        print("PASS binary GET/SET lookalikes are rejected and preserve the stored value")
         connection_churn(port)
         print("PASS 160 interleaved clients with partial frames and mid-request reconnects")
         backpressure(port)
