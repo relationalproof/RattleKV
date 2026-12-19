@@ -8,9 +8,11 @@ import statistics
 import subprocess
 from pathlib import Path
 
+import limit_bench
 import shard_bench
 import shard_writes
 from bench import CLIENTS, KEYS, SIZE, preload, verify_writes
+from intersection_bench import populate
 from support import REDIS, ROOT, running_server
 
 MODES = [
@@ -23,6 +25,8 @@ MODES = [
 CASES = [(case, depth, count if case in ("hot", "split", "cross") else 320000)
          for depth, count in ((1, 160000), (16, 480000))
          for case in ("hot", "split", "cross", "GET", "SET")]
+
+CONTROL_CASES = CASES + [("SINTERCARD", depth, 320000) for depth in (1, 16)]
 
 
 def check_layouts():
@@ -37,6 +41,14 @@ def check_layouts():
 
 
 def run(port, pid, cpus, case, depth, count):
+    if case == "SINTERCARD":
+        populate(port)
+        items, hits, _ = limit_bench.configure(port, 2, stop_at_21=True)
+        limit_bench.check(port, items, hits)
+        shard_bench.measure(port, pid, cpus, case, depth, count // 10)
+        row = shard_bench.measure(port, pid, cpus, case, depth, count)
+        limit_bench.check(port, items, hits)
+        return dict(layout=case, **row)
     if case not in ("GET", "SET"):
         shard_writes.measure(port, pid, cpus, case, depth, count // 10)
         return shard_writes.measure(port, pid, cpus, case, depth, count)
@@ -52,8 +64,8 @@ def run(port, pid, cpus, case, depth, count):
     return dict(layout=case, **row)
 
 
-def schedule(modes, i, adjacent):
-    cases = CASES if i % 2 == 0 else CASES[::-1]
+def schedule(modes, i, adjacent, workloads=CASES):
+    cases = workloads if i % 2 == 0 else workloads[::-1]
     shift = i % len(modes)
     order = modes[shift:] + modes[:shift]
     if adjacent:
@@ -71,6 +83,7 @@ def main():
     parser.add_argument("--server-cpus", type=int, nargs=4, required=True)
     parser.add_argument("--client-cpus", type=int, nargs=4, required=True)
     comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument("--equal-cpus", action="store_true", help="compare Redis and Hybrid on one and four CPUs")
     comparison.add_argument("--hybrid", action="store_true", help="rotate Redis, Shared, Burst and Hybrid per workload")
     comparison.add_argument("--paired", action="store_true", help="run Shared and Burst back to back per workload")
     comparison.add_argument("--connection-baseline", type=Path, help="earlier owner build carrying streaks across reads")
@@ -81,7 +94,12 @@ def main():
     if args.hybrid:
         modes = [m for m in MODES if m[0] in ("Redis", "Shared", "Burst")]
         modes.append(("Hybrid", "RattleKV", 4, {"hybrid": 4}))
-    adjacent = args.paired or args.hybrid
+    workloads = CASES
+    if args.equal_cpus:
+        modes = [("Redis", "Redis", 1, {}), ("Hybrid1", "RattleKV", 1, {"hybrid": 1}),
+                 ("RedisIO4", "RedisIO4", 4, {}), ("Hybrid", "RattleKV", 4, {"hybrid": 4})]
+        workloads = CONTROL_CASES
+    adjacent = args.paired or args.hybrid or args.equal_cpus
     if args.connection_baseline:
         modes.append(("Connection", "Baseline", 4, {"owners": 4, "owner_streak": 4}))
     if args.rounds is None:
@@ -100,10 +118,12 @@ def main():
                   redis=subprocess.check_output([REDIS / "redis-server", "--version"], text=True).strip(),
                   rattlekv_sha256=hashlib.sha256((ROOT / "bazel-bin/rattlekv").read_bytes()).hexdigest(),
                   modes=modes, paired=args.paired, adjacent=adjacent, samples=samples)
+    if args.equal_cpus:
+        report.update(set_sizes=[10000, 1000], overlap=500, limit=10, tenth_match=21)
     if args.connection_baseline:
         report["baseline_sha256"] = hashlib.sha256(args.connection_baseline.read_bytes()).hexdigest()
     for i in range(args.rounds):
-        for (name, kind, cores, options), cases in schedule(modes, i, adjacent):
+        for (name, kind, cores, options), cases in schedule(modes, i, adjacent, workloads):
             cpus = args.server_cpus[:cores]
             with running_server(kind, ",".join(map(str, cpus)), args.connection_baseline, **options) as (port, pid):
                 shard_bench.pin_threads(pid, cpus, kind)
@@ -112,7 +132,7 @@ def main():
                     samples.append(dict(round=i + 1, server=name, **row))
                     print(i + 1, name, case, depth, round(row["rps"]), flush=True)
         args.output.write_text(json.dumps(report, indent=2) + "\n")
-    for case, depth, _ in CASES:
+    for case, depth, _ in workloads:
         print(case, depth, {name: round(statistics.median(
             s["rps"] for s in samples if s["server"] == name and s["layout"] == case
             and s["pipeline"] == depth)) for name, *_ in modes})
