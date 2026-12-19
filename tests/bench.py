@@ -43,17 +43,20 @@ def hash_values(port, *, reset):
             raise ValueError("unexpected hash cardinality")
 
 
-def preload(port):
+def preload(port, *, check_only=False):
     # redis-benchmark -r uses a zero-padded 12 digit suffix.
     value = b"x" * SIZE
     with connect(port) as s:
         for i in range(0, KEYS, 100):
             keys = [b"key:%012d" % j for j in range(i, i + 100)]
-            s.sendall(b"".join(frame(b"SET", k, value) for k in keys))
-            assert receive(s, 500) == b"+OK\r\n" * 100
+            if not check_only:
+                s.sendall(b"".join(frame(b"SET", k, value) for k in keys))
+                if receive(s, 500) != b"+OK\r\n" * 100:
+                    raise ValueError("string preload failed")
             s.sendall(b"".join(frame(b"GET", k) for k in keys))
             expect = bulk(value) * 100
-            assert receive(s, len(expect)) == expect
+            if receive(s, len(expect)) != expect:
+                raise ValueError(f"unexpected string values at keys {i}..{i+99}")
 
 
 def verify_writes(port):
@@ -87,10 +90,10 @@ def host_ticks():
     return busy, busy + idle + iowait
 
 
-def run_client(port, pipeline, count, cpu, clients, commands, extra_cpu=None):
+def run_client(port, pipeline, count, cpu, clients, commands, extra_cpu=None, *, prefix=()):
     if commands == ["HSET", "HGET"]:
         # Custom redis-benchmark commands run in separate processes.
-        return {cmd: run_client(port, pipeline, count, cpu, clients, [cmd], extra_cpu)[cmd]
+        return {cmd: run_client(port, pipeline, count, cpu, clients, [cmd], extra_cpu, prefix=prefix)[cmd]
                 for cmd in commands}
     command = ["taskset", "-c", str(cpu) if extra_cpu is None else f"{cpu},{extra_cpu}",
                REDIS / "redis-benchmark", "--csv",
@@ -104,7 +107,7 @@ def run_client(port, pipeline, count, cpu, clients, commands, extra_cpu=None):
             command.append("y" * SIZE)
     else:
         command.extend(["-t", ",".join(commands)])
-    text = subprocess.check_output(command, text=True, timeout=60)
+    text = subprocess.check_output([*prefix, *command], text=True, timeout=60)
     rows = list(csv.DictReader(io.StringIO(text)))
     for row in rows:
         row["test"] = row["test"].split()[0]
