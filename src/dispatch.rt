@@ -1,6 +1,7 @@
 // Each epoll loop lends up to two batches to the store owner. Registrations never
 // move. Only the originating loop reads, writes or closes these sockets.
 use crate::{Action, Client, Input, Store, accept_client, epoll};
+use crate::parsed::Parsed;
 use std::io;
 use std::net::TcpListener;
 use std::os::fd::AsRawFd;
@@ -11,6 +12,24 @@ use std::time::Duration;
 struct Batch {
     worker: usize,
     clients: Vec<(Client, bool)>,
+    parsed: Option<Box<Parsed>>,
+}
+
+impl Batch {
+    fn new(worker: usize, parse_io: bool) -> Batch {
+        let parsed = if parse_io { Some(Box::new(Parsed::new())) } else { None };
+        Batch { worker, clients: Vec::new(), parsed }
+    }
+
+    fn run(&mut self, store: &mut Store) {
+        if let Some(parsed) = &mut self.parsed {
+            parsed.apply(store, &mut self.clients);
+        } else {
+            for (client, more) in &mut self.clients {
+                *more = client.consume(store, &[]);
+            }
+        }
+    }
 }
 
 fn complete(replies: &Receiver<Batch>, poll: &epoll::Poll, clients: &mut [Option<Client>]) -> Batch {
@@ -24,15 +43,15 @@ fn complete(replies: &Receiver<Batch>, poll: &epoll::Poll, clients: &mut [Option
     batch
 }
 
-fn frontend(listener: TcpListener, budget: epoll::Budget, worker: usize, double: bool,
+fn frontend(listener: TcpListener, budget: epoll::Budget, worker: usize, double: bool, parse_io: bool,
             submit: SyncSender<Batch>, replies: Receiver<Batch>) -> io::Result<()> {
     let mut poll = epoll::Poll::new(budget)?;
     let listen_fd = listener.as_raw_fd() as u32;
     poll.add(listen_fd)?;
     let mut clients: Vec<Option<Client>> = Vec::new();
     let mut chunk = [0u8; 65536];
-    let mut batch = Batch { worker, clients: Vec::new() };
-    let mut spare = Some(Batch { worker, clients: Vec::new() });
+    let mut batch = Batch::new(worker, parse_io);
+    let mut spare = Some(Batch::new(worker, parse_io));
     loop {
         let count = poll.wait(u32::MAX)?;
         // Split a single ready list. Never wait for another socket to fill
@@ -54,6 +73,9 @@ fn frontend(listener: TcpListener, budget: epoll::Budget, worker: usize, double:
                     Ok(Input::Keep) => *slot = Some(client),
                     Ok(Input::Bytes(n)) => {
                         client.input.extend_from_slice(&chunk[..n]);
+                        if let Some(parsed) = &mut batch.parsed {
+                            parsed.record(&client.input);
+                        }
                         batch.clients.push((client, false));
                     }
                     Ok(Input::Close) | Err(_) => {}
@@ -73,7 +95,7 @@ fn frontend(listener: TcpListener, budget: epoll::Budget, worker: usize, double:
     }
 }
 
-pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize, buffers: usize) -> io::Result<()> {
+pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize, buffers: usize, parse_io: bool) -> io::Result<()> {
     listener.set_nonblocking(true)?;
     // Both queues must hold every outstanding batch, even if the owner
     // finishes the second while the frontend is still writing the first.
@@ -85,7 +107,7 @@ pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize, buffers
         let (reply, rx) = mpsc::sync_channel(buffers);
         replies.push(reply);
         thread::spawn(move || {
-            frontend(socket, budget, worker, buffers == 2, tx, rx).expect("dispatch frontend failed");
+            frontend(socket, budget, worker, buffers == 2, parse_io, tx, rx).expect("dispatch frontend failed");
         });
     }
     drop(submit);
@@ -103,9 +125,7 @@ pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize, buffers
                 Err(RecvTimeoutError::Disconnected) => panic!("dispatch frontends exited"),
             }
         };
-        for (client, more) in &mut batch.clients {
-            *more = client.consume(&mut store, &[]);
-        }
+        batch.run(&mut store);
         assert!(replies[batch.worker].send(batch).is_ok());
     }
 }

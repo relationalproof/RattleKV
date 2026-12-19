@@ -11,6 +11,7 @@ mod integer;
 mod kv;
 mod lists;
 mod owners;
+mod parsed;
 mod resp;
 mod shards;
 mod sets;
@@ -289,6 +290,8 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
     }
 }
 
+const REPLY_TARGET: usize = 65536;
+
 struct Client {
     stream: TcpStream,
     input: Vec<u8>,
@@ -361,7 +364,7 @@ impl Client {
     // the next frame when a reply has filled the current output batch.
     fn dispatch<D: Database>(db: &mut D, input: &[u8], out: &mut Vec<u8>) -> Result<usize, ()> {
         let mut pos = 0;
-        while pos < input.len() && out.len() < 65536 {
+        while pos < input.len() && out.len() < REPLY_TARGET {
             match Client::one(db, &input[pos..], out) {
                 Ok(used) => {
                     if db.moving() { break; }
@@ -404,7 +407,7 @@ impl Client {
                 self.input.truncate(self.input.len() - consumed);
             }
         }
-        !self.input.is_empty() && self.out.len() >= 65536
+        !self.input.is_empty() && self.out.len() >= REPLY_TARGET
     }
 
     fn flush(&mut self) -> io::Result<bool> {
@@ -488,6 +491,7 @@ fn main() -> io::Result<()> {
         Err(_) => epoll::Budget::Fixed(4),
     };
     let balance = std::env::var("RATTLEKV_HYBRID_BALANCE").ok();
+    let parser = std::env::var("RATTLEKV_DISPATCH_PARSE").ok();
     let buffers = std::env::var("RATTLEKV_DISPATCH_BUFFERS").ok();
     if let Ok(value) = std::env::var("RATTLEKV_DISPATCH") {
         assert!(balance.is_none() && std::env::var("RATTLEKV_HYBRID").is_err()
@@ -500,8 +504,14 @@ fn main() -> io::Result<()> {
             Some("2") => 2,
             _ => panic!("expected RATTLEKV_DISPATCH_BUFFERS=1 or 2"),
         };
-        return dispatch::serve(listener, poll_budget, count, depth);
+        let parse_io = match parser.as_deref() {
+            None | Some("owner") => false,
+            Some("io") => true,
+            _ => panic!("expected RATTLEKV_DISPATCH_PARSE=owner or io"),
+        };
+        return dispatch::serve(listener, poll_budget, count, depth, parse_io);
     }
+    assert!(parser.is_none(), "RATTLEKV_DISPATCH_PARSE requires RATTLEKV_DISPATCH");
     assert!(buffers.is_none(), "RATTLEKV_DISPATCH_BUFFERS requires RATTLEKV_DISPATCH");
     if let Ok(value) = std::env::var("RATTLEKV_HYBRID") {
         assert!(std::env::var("RATTLEKV_WORKERS").is_err() && std::env::var("RATTLEKV_OWNERS").is_err(),

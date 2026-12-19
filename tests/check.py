@@ -837,6 +837,7 @@ def main():
     routing = parser.add_mutually_exclusive_group()
     routing.add_argument("--locks", action="store_true", help="route sustained writes by lock overlap")
     routing.add_argument("--balance", action="store_true", help="limit handoffs to busy hybrid loops")
+    parser.add_argument("--parse", choices=["owner", "io"], help="RESP parser placement for dispatch")
     parser.add_argument("--buffers", type=int, choices=[1, 2], help="batches per dispatch I/O loop")
     modes.add_argument("--dispatch", type=int, help="use one store owner plus I/O threads (total count)")
     modes.add_argument("--hybrid", type=int, help="exercise adaptive socket handoff across shared shards")
@@ -844,6 +845,8 @@ def main():
     parser.add_argument("--owner-streak", type=int, help="remote visits required for socket handoff")
     modes.add_argument("--workers", type=int, help="exercise the sharded epoll server")
     args = parser.parse_args()
+    if args.parse is not None and args.dispatch is None:
+        parser.error("--parse requires --dispatch")
     if args.buffers is not None and args.dispatch is None:
         parser.error("--buffers requires --dispatch")
     if (args.balance or args.locks) and args.hybrid is None:
@@ -856,7 +859,7 @@ def main():
     with server("Redis") as ref, running_server(
             args.server, workers=args.workers, owners=args.owners, hybrid=args.hybrid,
             owner_streak=args.owner_streak, balance=args.balance, locks=args.locks,
-            dispatch=args.dispatch, buffers=args.buffers) as (port, pid):
+            dispatch=args.dispatch, buffers=args.buffers, parse=args.parse) as (port, pid):
         for i, (expected, actual) in enumerate(zip(check_stream(ref, requests),
                                                   check_stream(port, requests), strict=True)):
             if requests[i][0].upper() in UNORDERED and expected.startswith(b"*"):

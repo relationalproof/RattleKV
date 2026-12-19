@@ -1,6 +1,6 @@
 --- a/src/dispatch.rt
 +++ b/src/dispatch.rt
-@@ -6,15 +6,25 @@
+@@ -7,9 +7,14 @@
  use std::os::fd::AsRawFd;
  use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
  use std::thread;
@@ -15,6 +15,19 @@
 +    wait: u128,
      worker: usize,
      clients: Vec<(Client, bool)>,
+     parsed: Option<Box<Parsed>>,
+@@ -18,7 +23,8 @@
+ impl Batch {
+     fn new(worker: usize, parse_io: bool) -> Batch {
+         let parsed = if parse_io { Some(Box::new(Parsed::new())) } else { None };
+-        Batch { worker, clients: Vec::new(), parsed }
++        let now = Instant::now();
++        Batch { measure: false, start: now, end: now, received: now, wait: 0, worker, clients: Vec::new(), parsed }
+     }
+
+     fn run(&mut self, store: &mut Store) {
+@@ -32,8 +38,13 @@
+     }
  }
 
 -fn complete(replies: &Receiver<Batch>, poll: &epoll::Poll, clients: &mut [Option<Client>]) -> Batch {
@@ -28,15 +41,11 @@
      while let Some((mut client, more)) = batch.clients.pop() {
          if let Ok(Action::Keep) = client.deliver(poll, more) {
              let fd = client.stream.as_raw_fd() as usize;
-@@ -31,16 +41,24 @@
-     poll.add(listen_fd)?;
-     let mut clients: Vec<Option<Client>> = Vec::new();
+@@ -52,14 +63,22 @@
      let mut chunk = [0u8; 65536];
--    let mut batch = Batch { worker, clients: Vec::new() };
--    let mut spare = Some(Batch { worker, clients: Vec::new() });
+     let mut batch = Batch::new(worker, parse_io);
+     let mut spare = Some(Batch::new(worker, parse_io));
 +    let now = Instant::now();
-+    let mut batch = Batch { measure: false, start: now, end: now, received: now, wait: 0, worker, clients: Vec::new() };
-+    let mut spare = Some(Batch { measure: false, start: now, end: now, received: now, wait: 0, worker, clients: Vec::new() });
 +    let mut turns = 0usize;
      loop {
          let count = poll.wait(u32::MAX)?;
@@ -55,7 +64,7 @@
                  batch = spare.take().unwrap();
              }
              let fd = poll.socket(i);
-@@ -63,12 +81,38 @@
+@@ -85,12 +104,38 @@
          // Drain exactly the batches submitted, in FIFO order. The second
          // half can be empty after accepts, disconnects or partial writes.
          // All clients are back on this loop before we poll again.
@@ -96,14 +105,12 @@
          }
      }
  }
-@@ -103,9 +147,11 @@
+@@ -125,7 +170,9 @@
                  Err(RecvTimeoutError::Disconnected) => panic!("dispatch frontends exited"),
              }
          };
 +        if batch.measure { batch.start = Instant::now(); }
-         for (client, more) in &mut batch.clients {
-             *more = client.consume(&mut store, &[]);
-         }
+         batch.run(&mut store);
 +        if batch.measure { batch.end = Instant::now(); }
          assert!(replies[batch.worker].send(batch).is_ok());
      }

@@ -1,0 +1,96 @@
+// One reusable index per dispatch buffer. Offsets refer to the original
+// client.input allocation. No borrowed slices cross a thread boundary.
+use crate::{Client, REPLY_TARGET, Store, execute, resp};
+
+// Bound speculative work even for a long pipeline of tiny requests.
+const ARG_BUDGET: usize = 256;
+
+struct Frame {
+    first: u32,
+    count: u32,
+    end: u32,
+}
+
+pub struct Parsed {
+    args: Vec<(u32, u32)>,
+    frames: Vec<Frame>,
+    stops: Vec<usize>,
+}
+
+impl Parsed {
+    pub fn new() -> Parsed {
+        Parsed { args: Vec::new(), frames: Vec::new(), stops: Vec::new() }
+    }
+
+    // Parse a prefix per client. Keep the frame limit relative to its
+    // own start. A failed frame never publishes any argument offsets.
+    pub fn record(&mut self, input: &[u8]) {
+        let limit = self.args.len() + ARG_BUDGET;
+        let mut base = 0;
+        while base < input.len() && self.args.len() < limit {
+            let bytes = &input[base..];
+            let (count, mut pos) = match resp::array(bytes) {
+                Ok(header) => header,
+                Err(_) => break,
+            };
+            let first = self.args.len();
+            if first + count > limit { break; }
+            for _ in 0..count {
+                match resp::item(bytes, pos) {
+                    Ok((start, end)) => {
+                        // At most a pending 1 MiB frame plus a 64 KiB read.
+                        self.args.push(((base + start) as u32, (base + end) as u32));
+                        pos = end + 2;
+                    }
+                    Err(_) => break,
+                }
+            }
+            if self.args.len() != first + count {
+                self.args.truncate(first);
+                break;
+            }
+            base += pos;
+            // An epoll turn contains at most 128 clients × 256 arguments.
+            self.frames.push(Frame { first: first as u32, count: count as u32, end: base as u32 });
+        }
+        self.stops.push(self.frames.len());
+    }
+
+    fn run(&self, store: &mut Store, client: &mut Client, frames: &[Frame]) -> bool {
+        let empty: &[u8] = b"";
+        let mut args = [empty; resp::MAX_ARGS];
+        let mut used = 0;
+        for frame in frames {
+            if client.out.len() >= REPLY_TARGET { break; }
+            let count = frame.count as usize;
+            let first = frame.first as usize;
+            for i in 0..count {
+                let (start, end) = self.args[first + i];
+                args[i] = &client.input[start as usize..end as usize];
+            }
+            execute(store, &args[..count], &mut client.out);
+            used = frame.end as usize;
+        }
+        if used == client.input.len() {
+            client.input.clear();
+            return false;
+        }
+        // Preserve the original handling of partial/invalid frames, the
+        // budget tail and output backpressure. Skip only executed frames.
+        client.cursor = used;
+        client.consume(store, &[])
+    }
+
+    pub fn apply(&mut self, store: &mut Store, clients: &mut [(Client, bool)]) {
+        let mut start = 0;
+        for i in 0..clients.len() {
+            let stop = self.stops[i];
+            let (client, more) = &mut clients[i];
+            *more = self.run(store, client, &self.frames[start..stop]);
+            start = stop;
+        }
+        self.stops.clear();
+        self.frames.clear();
+        self.args.clear();
+    }
+}
