@@ -5,7 +5,7 @@ from unittest.mock import patch
 from owner_bench import schedule
 from parse_instructions import CYCLE_EVENTS
 from recheck import MSET, background_ttl, requests
-from recheck_report import validate
+from recheck_report import paired_time, validate
 
 
 class MsetRecheck(unittest.TestCase):
@@ -18,6 +18,14 @@ class MsetRecheck(unittest.TestCase):
             background_ttl(0, seed=False)
             with self.assertRaisesRegex(ValueError, "deadline"):
                 background_ttl(0, seed=False)
+
+    def test_main_thread_partition(self):
+        common = dict(round=1, cores=4, requests=1000000)
+        a = dict(common, server="a", seconds=1.0, thread_ms=[600, 400, 300, 200],
+                 runnable_wait_ms=[100, 50, 50, 50])
+        b = dict(common, server="b", seconds=1.1, thread_ms=[590, 800, 500, 700],
+                 runnable_wait_ms=[200, 100, 100, 100])
+        self.assertEqual(list(paired_time([a, b], "a", "b")), [("slower", 1, (100, -10, 100, 10))])
 
     def test_counter_rotation(self):
         builds = {"before": "a", "after": "b"}
