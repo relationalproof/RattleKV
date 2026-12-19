@@ -47,6 +47,31 @@ fn parse<'a>(args: &[&'a [u8]], set: bool) -> Option<Options<'a>> {
     Some(opts)
 }
 
+// GETSET and SET GET must return the old bytes even when NX prevents
+// replacement. Emit the reply before reusing the resident allocation.
+// Only a successful write lets the caller change the deadline.
+pub fn swap(db: &mut Store, key: &[u8], data: &[u8], nx: bool, xx: bool, out: &mut Vec<u8>) -> bool {
+    let current = db.rows.get_mut(key);
+    let allowed = !(nx || xx) || bounds::may_set(nx, current.is_some());
+    match current {
+        Some(kv::Value::Bytes(bytes)) => {
+            crate::bulk(out, bytes);
+            if !allowed { return false; }
+            kv::overwrite(bytes, data);
+        }
+        Some(_) => {
+            out.extend_from_slice(crate::WRONG_TYPE);
+            return false;
+        }
+        None => {
+            out.extend_from_slice(b"$-1\r\n");
+            if !allowed { return false; }
+            kv::put(&mut db.rows, key, data);
+        }
+    }
+    true
+}
+
 pub fn extended(db: &mut Store, args: &[&[u8]], now: i64, set: bool, out: &mut Vec<u8>) {
     let key = args[1];
     let start = if set { 3 } else { 2 };
@@ -54,12 +79,15 @@ pub fn extended(db: &mut Store, args: &[&[u8]], now: i64, set: bool, out: &mut V
         Some(opts) => opts,
         None => return out.extend_from_slice(b"-ERR syntax error\r\n"),
     };
-    let present = kv::exists(&db.rows, key);
-    // GETEX checks key existence before validating the numeric argument.
-    if !set && !matches!(kv::get(&db.rows, key), None | Some(kv::Value::Bytes(_))) {
-        return out.extend_from_slice(crate::WRONG_TYPE);
-    }
-    if !set && !present { return out.extend_from_slice(b"$-1\r\n"); }
+    // GETEX checks the key before the duration. Borrow the value through
+    // validation so missing keys and type errors need no further lookup.
+    let current = if set { None } else {
+        match kv::get(&db.rows, key) {
+            Some(kv::Value::Bytes(bytes)) => Some(bytes),
+            Some(_) => return out.extend_from_slice(crate::WRONG_TYPE),
+            None => return out.extend_from_slice(b"$-1\r\n"),
+        }
+    };
     let mut deadline = None;
     let mut base = now;
     if let Some((unit, bytes)) = opts.expiry {
@@ -68,23 +96,21 @@ pub fn extended(db: &mut Store, args: &[&[u8]], now: i64, set: bool, out: &mut V
         deadline = positive_deadline(unit, bytes, base, name, out);
         if deadline.is_none() { return; }
     }
-    if (!set || opts.get) && !crate::get(kv::get(&db.rows, key), out) { return; }
-    if set {
-        if (opts.nx || opts.xx) && !bounds::may_set(opts.nx, present) {
-            if !opts.get { out.extend_from_slice(b"$-1\r\n"); }
-            return;
+    if let Some(bytes) = current {
+        crate::bulk(out, bytes);
+    } else if opts.get {
+        if !swap(db, key, args[2], opts.nx, opts.xx, out) { return; }
+    } else {
+        if (opts.nx || opts.xx) && !bounds::may_set(opts.nx, kv::exists(&db.rows, key)) {
+            return out.extend_from_slice(b"$-1\r\n");
         }
-        if !opts.get { out.extend_from_slice(b"+OK\r\n"); }
-        if opts.keep || deadline.is_some() {
-            kv::put(&mut db.rows, key, args[2]);
-        } else {
-            db.put(key, args[2]);
-        }
+        kv::put(&mut db.rows, key, args[2]);
+        out.extend_from_slice(b"+OK\r\n");
     }
     if let Some(when) = deadline {
         if !set && when <= base { db.remove(key); }
         else { db.schedule(key, when); }
-    } else if opts.persist {
+    } else if opts.persist || (set && !opts.keep) {
         db.persist(key);
     }
 }
