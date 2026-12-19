@@ -582,6 +582,24 @@ def conditional_race(port):
         assert read_reply(s) == bulk(winners[0])
 
 
+def hash_race(port):
+    gate = Barrier(12, timeout=5)
+
+    def claim(i):
+        with connect(port) as s:
+            gate.wait()
+            token = str(i).encode()
+            s.sendall(frame(b"HSETNX", b"claims", b"owner", token))
+            reply = read_reply(s)
+            assert reply in (b":0\r\n", b":1\r\n")
+            return token if reply == b":1\r\n" else None
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        winner, = [r for r in pool.map(claim, range(12)) if r is not None]
+    assert list(check_stream(port, [(b"HGET", b"claims", b"owner"), (b"HLEN", b"claims")])) == [
+        bulk(winner), b":1\r\n"]
+
+
 def mixed_frames(port):
     # A reply to the leading PING ensures the server saw the prefix
     # before the rest of the next command arrives.
@@ -625,6 +643,8 @@ def main():
         print("PASS 4,096 distinct INCR results across eight clients")
         multikey_race(port)
         print("PASS one MSETNX winner and no partial writes from 11 losing clients")
+        hash_race(port)
+        print("PASS one HSETNX winner across 12 clients")
         conditional_race(port)
         print("PASS exactly one winner across 12 SET NX clients")
         for target in (ref, port):

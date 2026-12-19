@@ -10,16 +10,22 @@ fn set_pairs(fields: &mut Fields, args: &[&[u8]], count: usize) -> usize {
     added
 }
 
-pub fn set(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
+fn set(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
+    let nx = args[0].eq_ignore_ascii_case(b"HSETNX");
+    let legacy = args[0].eq_ignore_ascii_case(b"HMSET");
+    if nx && args.len() != 4 { return wrong(out, "hsetnx"); }
     // Exclude the hash key from the count. Validate before creating a key.
     let count = match bounds::mset_pairs(args.len() - 1) {
         Some(n) => n,
-        None => return wrong(out, "hset"),
+        None => return wrong(out, if legacy { "hmset" } else { "hset" }),
     };
     let key = args[1];
     let added = match db.rows.get_mut(key) {
         Some(Value::Bytes(_)) => return out.extend_from_slice(WRONG_TYPE),
-        Some(Value::Hash(fields)) => set_pairs(fields, args, count),
+        Some(Value::Hash(fields)) => {
+            if nx && kv::exists(fields.as_ref(), args[2]) { return out.extend_from_slice(b":0\r\n"); }
+            set_pairs(fields, args, count)
+        }
         None => {
             let mut fields = Fields::new();
             let added = set_pairs(&mut fields, args, count);
@@ -27,28 +33,11 @@ pub fn set(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
             added
         }
     };
-    write!(out, ":{}\r\n", added).unwrap();
+    if legacy { out.extend_from_slice(b"+OK\r\n"); }
+    else { write!(out, ":{}\r\n", added).unwrap(); }
 }
 
-pub fn read(db: &Store, args: &[&[u8]], out: &mut Vec<u8>, multi: bool) {
-    if multi {
-        if args.len() < 3 { return wrong(out, "hmget"); }
-    } else if args.len() != 3 { return wrong(out, "hget"); }
-    let fields = match kv::get(&db.rows, args[1]) {
-        Some(Value::Bytes(_)) => return out.extend_from_slice(WRONG_TYPE),
-        Some(Value::Hash(fields)) => Some(fields),
-        None => None,
-    };
-    if multi { write!(out, "*{}\r\n", args.len() - 2).unwrap(); }
-    for i in 2..args.len() {
-        match fields.and_then(|map| kv::get(map, args[i])) {
-            Some(value) => bulk(out, value),
-            None => out.extend_from_slice(b"$-1\r\n"),
-        }
-    }
-}
-
-pub fn delete(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
+fn delete(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
     if args.len() < 3 { return wrong(out, "hdel"); }
     let key = args[1];
     let mut deleted = 0;
@@ -66,16 +55,50 @@ pub fn delete(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
     write!(out, ":{}\r\n", deleted).unwrap();
 }
 
-pub fn all(db: &Store, args: &[&[u8]], out: &mut Vec<u8>) {
-    if args.len() != 2 { return wrong(out, "hgetall"); }
-    match kv::get(&db.rows, args[1]) {
-        Some(Value::Bytes(_)) => out.extend_from_slice(WRONG_TYPE),
-        None => out.extend_from_slice(b"*0\r\n"),
-        Some(Value::Hash(fields)) => {
-            write!(out, "*{}\r\n", fields.len() * 2).unwrap();
-            for (name, value) in fields.iter() {
-                bulk(out, name);
+// Keep arity validation ahead of type checks, even for missing keys.
+pub fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
+    let cmd = args[0];
+    if cmd.eq_ignore_ascii_case(b"HSET") || cmd.eq_ignore_ascii_case(b"HMSET")
+        || cmd.eq_ignore_ascii_case(b"HSETNX") {
+        return set(db, args, out);
+    }
+    if cmd.eq_ignore_ascii_case(b"HDEL") { return delete(db, args, out); }
+    let (name, arity) = if cmd.eq_ignore_ascii_case(b"HGET") { ("hget", 3) }
+        else if cmd.eq_ignore_ascii_case(b"HMGET") { ("hmget", 3) }
+        else if cmd.eq_ignore_ascii_case(b"HEXISTS") { ("hexists", 3) }
+        else if cmd.eq_ignore_ascii_case(b"HSTRLEN") { ("hstrlen", 3) }
+        else if cmd.eq_ignore_ascii_case(b"HLEN") { ("hlen", 2) }
+        else if cmd.eq_ignore_ascii_case(b"HGETALL") { ("hgetall", 2) }
+        else { return out.extend_from_slice(b"-ERR unknown command\r\n"); };
+    if args.len() < arity || (name != "hmget" && args.len() > arity) {
+        return wrong(out, name);
+    }
+    let fields = match kv::get(&db.rows, args[1]) {
+        Some(Value::Bytes(_)) => return out.extend_from_slice(WRONG_TYPE),
+        Some(Value::Hash(fields)) => Some(fields.as_ref()),
+        None => None,
+    };
+    if name == "hlen" {
+        write!(out, ":{}\r\n", fields.map_or(0, |m| m.len())).unwrap();
+    } else if name == "hgetall" {
+        write!(out, "*{}\r\n", fields.map_or(0, |m| m.len() * 2)).unwrap();
+        if let Some(map) = fields {
+            for (field, value) in map.iter() {
+                bulk(out, field);
                 bulk(out, value);
+            }
+        }
+    } else if name == "hexists" || name == "hstrlen" {
+        let value = fields.and_then(|m| kv::get(m, args[2]));
+        let answer = if name == "hexists" { value.is_some() as usize }
+            else { value.map_or(0, |bytes| bytes.len()) };
+        write!(out, ":{}\r\n", answer).unwrap();
+    } else {
+        if name == "hmget" { write!(out, "*{}\r\n", args.len() - 2).unwrap(); }
+        for i in 2..args.len() {
+            match fields.and_then(|map| kv::get(map, args[i])) {
+                Some(value) => bulk(out, value),
+                None => out.extend_from_slice(b"$-1\r\n"),
             }
         }
     }

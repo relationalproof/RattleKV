@@ -68,6 +68,32 @@ def hash_commands():
     yield (b"DEL", key)
 
 
+    for cmd in (b"HLEN", b"HEXISTS", b"HSTRLEN", b"HSETNX", b"HMSET"):
+        yield (cmd,)
+        yield (cmd, key, b"one", b"two", b"three")
+    for cmd in (b"HEXISTS", b"HSTRLEN"):
+        yield (cmd, key)
+    for kind in (b"missing", b"bytes", b"hash"):
+        yield (b"DEL", key)
+        if kind == b"bytes":
+            yield (b"SET", key, b"bytes")
+        if kind == b"hash":
+            yield (b"hmset", key, field, b"1", b"", b"", field, b"\xff\x00")
+        yield (b"EXPIREAT", key, b"4102444800")
+        yield (b"hlen", key)
+        yield (b"HEXISTS", key, b"")
+        yield (b"HSTRLEN", key, field)
+        yield (b"HSETNX", key, field, b"first")
+        yield (b"hsetnx", key, field, b"second")
+        yield (b"HMSET", key, b"other", b"v")
+        yield (b"hexists", key, field)
+        yield (b"hstrlen", key, field)
+        yield (b"HLEN", key)
+        yield (b"HGETALL", key)
+        yield (b"EXPIRETIME", key)
+    yield (b"DEL", key)
+
+
 def hash_pairs(reply):
     # HGETALL guarantees field/value adjacency, but field order can vary.
     # Keep duplicates visible and check every RESP length and delimiter.
