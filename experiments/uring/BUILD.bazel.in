@@ -1,0 +1,19 @@
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rattle//bazel:rules.bzl", "rattle_exports", "rattle_join", "rattle_library")
+
+rattle_library(
+    name = "engine",
+    deps = ["@rattle//library/std"],
+)
+
+rattle_exports(name = "exports", crate = ":engine")
+
+cc_binary(
+    name = "image",
+    srcs = ["driver.c"],
+    copts = ["-O3", "-Wall", "-Wextra"],
+    linkopts = ["-luring"],
+    deps = [":exports"],
+)
+
+rattle_join(name = "ring", crate = ":engine", image = ":image", o3 = True, whole_program = True)

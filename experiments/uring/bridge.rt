@@ -1,0 +1,70 @@
+
+// Appended to the experimental library root. The standalone epoll binary
+// uses its usual allocator and has no foreign entry points.
+use std::os::fd::FromRawFd;
+
+#[global_allocator]
+static HEAP: std::alloc::Heap = std::alloc::Heap;
+
+#[unsafe(no_mangle)]
+pub extern "C" fn run_epoll(port: u16) -> i32 {
+    let result = TcpListener::bind(("127.0.0.1", port))
+        .and_then(|listener| serve_epoll(listener, epoll::Budget::Fixed(4)));
+    match result {
+        Ok(()) => 0,
+        Err(e) => { eprintln!("epoll: {}", e); 1 }
+    }
+}
+
+// The process owns one engine for its entire lifetime. C passes the
+// handle back on one thread and never dereferences it.
+pub struct Engine {
+    db: Store,
+    clients: Vec<Option<Client>>,
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn new_store() -> *mut Engine {
+    Box::into_raw(Box::new(Engine { db: Store::new(), clients: Vec::new() }))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn next_timeout(engine: &mut Engine) -> u32 {
+    engine.db.timeout()
+}
+
+// Ownership transfers here even if configuring the stream fails.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn new_client(engine: &mut Engine, slot: usize, fd: i32) -> bool {
+    let stream = unsafe { TcpStream::from_raw_fd(fd) };
+    let Ok(client) = Client::new(stream) else { return false; };
+    while engine.clients.len() <= slot { engine.clients.push(None); }
+    engine.clients[slot] = Some(client);
+    true
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn drop_client(engine: &mut Engine, slot: usize) {
+    engine.clients[slot] = None;
+}
+
+// The caller owns one receive buffer per socket. It calls this again
+// with zero bytes only after the kernel has finished the entire send.
+// No outstanding send can alias an output buffer being changed here.
+#[unsafe(no_mangle)]
+pub extern "C" fn process_input(engine: &mut Engine, slot: usize,
+                                bytes: &[u8], data: &mut *const u8) -> usize {
+    let client = engine.clients[slot].as_mut().unwrap();
+    if bytes.is_empty() {
+        if client.closing { return usize::MAX; }
+        if client.out.capacity() > resp::LIMIT {
+            client.out = Vec::new();
+        } else {
+            client.out.clear();
+        }
+        if !client.writing { return 0; }
+    }
+    client.writing = client.consume(&mut engine.db, bytes);
+    *data = client.out.as_ptr();
+    client.out.len()
+}
