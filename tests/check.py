@@ -96,6 +96,27 @@ def commands():
         yield (b"GET", key)
 
 
+def mixed_commands():
+    # A small shared key space makes successive operations interact. Compare
+    # state via GET and conditional expiry without comparing ticking clocks.
+    rng = random.Random(1701)
+    keys = [b"mix:" + rng.randbytes(5) for _ in range(8)]
+    for _ in range(4096):
+        key, other = rng.choices(keys, k=2)
+        value = rng.choice([b"-1", b"0", b"3", b"+1", b"9223372036854775807",
+                            b"-9223372036854775808", b"\x00\xff"])
+        yield rng.choice([
+            (b"SET", key, value, b"NX"), (b"SET", key, value, b"XX"),
+            (b"DEL", key, other, key), (b"EXISTS", key, other, key),
+            (b"INCR", key), (b"DECR", key), (b"GET", key),
+            (b"MSET", key, value, other, b"7"), (b"MGET", other, key, other),
+            (b"EXPIRE", key, b"3600"), (b"EXPIRE", key, b"0", b"XX"),
+            (b"EXPIRE", key, b"0", b"NX"), (b"EXPIRE", key, b"bad"),
+        ])
+    yield (b"MGET", *keys)
+    yield (b"DEL", *keys)
+
+
 def check_stream(port, requests):
     with connect(port) as s:
         # Drain large ECHO replies before sending another large request.
@@ -312,6 +333,27 @@ def expiration(ref, port, pid):
     assert list(check_stream(port, after)) == expected
 
 
+def concurrent_counters(port):
+    workers, batch = 8, 512
+    key = b"shared-counter"
+    gate = Barrier(workers, timeout=5)
+
+    def increment(_):
+        with connect(port) as s:
+            gate.wait()
+            s.sendall(frame(b"INCR", key) * batch)
+            replies = [read_reply(s) for _ in range(batch)]
+            assert all(r.startswith(b":") for r in replies)
+            values = [int(r[1:]) for r in replies]
+            assert values == sorted(values)
+            return values
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        values = [v for group in pool.map(increment, range(workers)) for v in group]
+    assert sorted(values) == list(range(1, workers * batch + 1))
+    assert list(check_stream(port, [(b"GET", key)])) == [bulk(str(workers * batch).encode())]
+
+
 def conditional_race(port):
     gate = Barrier(12, timeout=5)
 
@@ -333,7 +375,7 @@ def conditional_race(port):
 
 
 def main():
-    requests = list(commands())
+    requests = list(commands()) + list(mixed_commands())
     with server("Redis") as ref, running_server("RattleKV") as (port, pid):
         for i, (expected, actual) in enumerate(zip(check_stream(ref, requests),
                                                   check_stream(port, requests), strict=True)):
@@ -351,6 +393,8 @@ def main():
         for depth in (128, 256, 512):
             deep_pipeline(port, depth)
             print(f"PASS 16,384 replies with changing binary values at depth {depth}")
+        concurrent_counters(port)
+        print("PASS 4,096 distinct INCR results across eight clients")
         conditional_race(port)
         print("PASS exactly one winner across 12 SET NX clients")
         expiration(ref, port, pid)

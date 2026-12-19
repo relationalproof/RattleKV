@@ -97,6 +97,15 @@ The network, command and framing code uses Rattle's Rust dialect. Full parser
 and database semantics are covered only by examples and differential tests.
 These local proofs give no guarantee of full Redis compatibility.
 
+The [compatibility suite](tests/check.py) compares raw RESP2 replies from
+isolated servers, including binary data, signed integer boundaries, invalid
+options, and seeded mixes of reads, writes and expiry changes. It also
+checks slow readers, pipelined replies through depth 512, idle expiration
+and concurrent updates. Twelve clients contend for a single SET NX. Eight
+clients share a counter and must collectively receive each integer from
+1 through 4,096 exactly once. The suite checks behavior without measuring
+line or branch coverage.
+
 ## Reproduce the comparison
 
 The reference build downloads a SHA-256-pinned source archive and runs make
@@ -108,6 +117,7 @@ No existing Redis instance is touched. Both scripts launch temporary servers.
 ./build.sh
 ./build-redis.sh
 python3 tests/check.py
+RATTLEKV_POLL_BUDGET=0 python3 tests/check.py
 python3 tests/bench.py --server-cpu 10 --client-cpu 12
 ```
 
