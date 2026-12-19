@@ -4,8 +4,8 @@ import json
 from pathlib import Path
 from statistics import median
 
-from owner_bench import (BALANCE_CASES, DISPATCH_CASES, DISPATCH_MODES, LOCK_CASES, LOCK_GET_CASES, LOCK_GET_MODES,
-                         LOCK_MODES, schedule)
+from owner_bench import (BALANCE_CASES, DISPATCH_CASES, DISPATCH_HOT_CASES, DISPATCH_MODES,
+                         LOCK_CASES, LOCK_GET_CASES, LOCK_GET_MODES, LOCK_MODES, schedule)
 
 
 def validate(report):
@@ -14,7 +14,7 @@ def validate(report):
     if not report["adjacent"]:
         raise ValueError("expected adjacent samples")
     if modes == [list(m) for m in DISPATCH_MODES]:
-        workloads = DISPATCH_CASES
+        workloads = DISPATCH_HOT_CASES if report.get("dispatch_hot") else DISPATCH_CASES
     elif modes == [list(m) for m in LOCK_MODES]:
         workloads = LOCK_CASES
     elif modes == [list(m) for m in LOCK_GET_MODES]:

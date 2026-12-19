@@ -46,6 +46,8 @@ DISPATCH_CASES = [("INCR", 1, 160000), ("hot", 1, 160000)] + [
     (case, 16, 640000) for case in ("INCR", "hot", "split", "GET", "SET")
 ]
 
+DISPATCH_HOT_CASES = [("INCR", 16, 1920000), ("hot", 16, 1920000)]
+
 LOCK_GET_CASES = [("GET", 16, 1280000)]
 LOCK_GET_MODES = [m for m in LOCK_MODES if m[0] in ("Hybrid", "Locks")]
 
@@ -140,6 +142,7 @@ def main():
     parser.add_argument("--server-cpus", type=int, nargs=4, required=True)
     parser.add_argument("--client-cpus", type=int, nargs=4, required=True)
     comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument("--dispatch-hot", action="store_true", help="triple depth-16 INCR and hot MSET run lengths")
     comparison.add_argument("--dispatch", action="store_true", help="compare one store owner and three I/O loops")
     comparison.add_argument("--locks-get", action="store_true", help="alternate Hybrid and Locks on random GET")
     comparison.add_argument("--locks", action="store_true", help="compare lock-aware routing with both Redis modes")
@@ -170,18 +173,19 @@ def main():
         modes.extend([("Hybrid", "RattleKV", 4, {"hybrid": 4}),
                       ("Balanced", "RattleKV", 4, {"hybrid": 4, "balance": True})])
         workloads = BALANCE_CASES
-    if args.dispatch:
-        modes, workloads = DISPATCH_MODES, DISPATCH_CASES
+    if args.dispatch or args.dispatch_hot:
+        modes = DISPATCH_MODES
+        workloads = DISPATCH_HOT_CASES if args.dispatch_hot else DISPATCH_CASES
     if args.locks:
         modes, workloads = LOCK_MODES, LOCK_CASES
     if args.locks_get:
         modes, workloads = LOCK_GET_MODES, LOCK_GET_CASES
     adjacent = any((args.paired, args.hybrid, args.equal_cpus, args.balance, args.balance_control,
-                    args.locks, args.locks_get, args.dispatch))
+                    args.locks, args.locks_get, args.dispatch, args.dispatch_hot))
     if args.connection_baseline:
         modes.append(("Connection", "Baseline", 4, {"owners": 4, "owner_streak": 4}))
     if args.rounds is None:
-        args.rounds = 8 if adjacent and not (args.locks or args.dispatch) else len(modes)
+        args.rounds = 8 if adjacent and not (args.locks or args.dispatch or args.dispatch_hot) else len(modes)
     cpus = {*args.server_cpus, *args.client_cpus}
     if len(cpus) != 8 or not cpus <= os.sched_getaffinity(0) or args.rounds < 1:
         parser.error("choose eight distinct available CPUs and at least one round")
@@ -196,6 +200,8 @@ def main():
                   redis=subprocess.check_output([REDIS / "redis-server", "--version"], text=True).strip(),
                   rattlekv_sha256=hashlib.sha256((ROOT / "bazel-bin/rattlekv").read_bytes()).hexdigest(),
                   modes=modes, paired=args.paired, adjacent=adjacent, samples=samples)
+    if args.dispatch_hot:
+        report["dispatch_hot"] = True
     if args.equal_cpus:
         report.update(set_sizes=[10000, 1000], overlap=500, limit=10, tenth_match=21)
     if args.connection_baseline:
