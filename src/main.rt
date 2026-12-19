@@ -9,7 +9,6 @@ mod kv;
 mod resp;
 mod strings;
 
-use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
@@ -359,7 +358,9 @@ fn main() -> io::Result<()> {
     poll.add(listen_fd)?;
     println!("RattleKV listening on {}", listener.local_addr()?);
     let mut db = Store::new();
-    let mut clients: HashMap<u32, Client> = HashMap::new();
+    // Linux assigns the lowest free descriptor on accept. Keep one slot
+    // per descriptor so an epoll notification needs no hash lookup.
+    let mut clients: Vec<Option<Client>> = Vec::new();
     let mut chunk = [0u8; 65536];
     loop {
         let count = poll.wait(db.timeout())?;
@@ -371,16 +372,18 @@ fn main() -> io::Result<()> {
                         let key = stream.as_raw_fd() as u32;
                         if let Ok(client) = Client::new(stream) {
                             poll.add(key)?;
-                            clients.insert(key, client);
+                            let index = key as usize;
+                            while clients.len() <= index { clients.push(None); }
+                            clients[index] = Some(client);
                         }
                     }
                     Err(e) if retry(&e) || e.kind() == io::ErrorKind::ConnectionAborted => {}
                     Err(e) => return Err(e),
                 }
-            } else if let Some(client) = clients.get_mut(&fd) {
+            } else if let Some(Some(client)) = clients.get_mut(fd as usize) {
                 if !client.ready(&mut db, &mut chunk, &poll).unwrap_or(false) {
                     // Dropping the sole descriptor also removes it from epoll.
-                    clients.remove(&fd);
+                    clients[fd as usize] = None;
                 }
             }
         }
