@@ -5,6 +5,7 @@ from pathlib import Path
 from statistics import median
 
 from owner_bench import schedule
+from parse_instructions import CYCLE_EVENTS
 from recheck import PARSER, REGRESSIONS, requests
 
 
@@ -20,6 +21,7 @@ def validate(report):
     if partial or rounds % len(names):
         raise ValueError("incomplete rotation")
     counted = "instructions" in rows[0]
+    events = CYCLE_EVENTS if "cycles" in rows[0] else ("instructions",)
     it = iter(rows)
     for i in range(rounds):
         for name, ((case, cores, depth),) in schedule(names, i, True, cases):
@@ -31,9 +33,10 @@ def validate(report):
             if threads < cores or (name != "Redis" and threads != cores) or sum(row["thread_ms"]) <= 0:
                 raise ValueError(f"unexpected CPU accounting {key}")
             if counted:
-                counts = row.get("instructions", [])
-                if len(counts) != threads or min(counts) <= 0:
-                    raise ValueError(f"missing instruction counters {key}")
+                for event in events:
+                    counts = row.get(event, [])
+                    if len(counts) != threads or min(counts) < (0 if event == "branch-misses" else 1):
+                        raise ValueError(f"missing {event} counters {key}")
             elif ("instructions" in row or len(row["generators"]) != 4 or row["seconds"] <= 0
                   or len(row["runnable_wait_ms"]) != threads or row["rps"] != row["requests"] / row["seconds"]):
                 raise ValueError(f"inconsistent timing {key}")
@@ -49,6 +52,14 @@ def main():
     print(f'Median host CPU utilization was {median(r["host_busy_fraction"] for r in rows):.1%}.')
     if counted:
         metrics = [("User instructions per command", lambda r: sum(r["instructions"]) / r["requests"], ",.1f")]
+        if "cycles" in rows[0]:
+            metrics.extend([
+                ("Main thread instructions per command", lambda r: r["instructions"][0] / r["requests"], ",.1f"),
+                ("Main thread user cycles per command", lambda r: r["cycles"][0] / r["requests"], ",.1f"),
+                ("Main thread CPU in ns per command", lambda r: r["thread_ms"][0] * 1e6 / r["requests"], ",.1f"),
+                ("Main thread branches per command", lambda r: r["branches"][0] / r["requests"], ",.1f"),
+                ("Main thread branch misses per command", lambda r: r["branch-misses"][0] / r["requests"], ".2f"),
+            ])
     else:
         metrics = [
             ("Commands per second", lambda r: r["rps"], ",.0f"),

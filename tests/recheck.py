@@ -9,7 +9,7 @@ from pathlib import Path
 
 from bench import CLIENTS, KEYS, SIZE
 from owner_bench import run, schedule
-from parse_instructions import sample
+from parse_instructions import CYCLE_EVENTS, sample
 from shard_bench import pin_threads
 from support import REDIS, running_server
 
@@ -32,7 +32,9 @@ def main():
     parser.add_argument("--client-cpus", type=int, nargs=4, required=True)
     parser.add_argument("--builds", type=Path, nargs="+", required=True)
     parser.add_argument("--redis", action="store_true")
-    parser.add_argument("--instructions", action="store_true")
+    metrics = parser.add_mutually_exclusive_group()
+    metrics.add_argument("--instructions", action="store_true")
+    metrics.add_argument("--cycles", action="store_true", help="group cycles, instructions and branch counters")
     parser.add_argument("--parser", action="store_true", help="test parser workloads instead of prior regressions")
     parser.add_argument("--rounds", type=int, default=6)
     parser.add_argument("--output", type=Path, required=True)
@@ -59,7 +61,8 @@ def main():
                   random_keys=KEYS, value_bytes=SIZE, samples=rows)
     if args.redis:
         report["redis"] = subprocess.check_output([REDIS / "redis-server", "--version"], text=True).strip()
-    collect = sample if args.instructions else run
+    collect = sample if args.instructions or args.cycles else run
+    counters = dict(events=CYCLE_EVENTS) if args.cycles else {}
     for i in range(args.rounds):
         for (name, path), targets in schedule(modes, i, True, cases):
             (case, cores, depth), = targets
@@ -68,7 +71,7 @@ def main():
             options = dict(dispatch=4, buffers=2) if path and cores == 4 else {}
             with running_server(kind, ",".join(map(str, cpus)), path, **options) as (port, pid):
                 pin_threads(pid, cpus, kind)
-                row = collect(port, pid, args.client_cpus, case, depth, requests(case, depth))
+                row = collect(port, pid, args.client_cpus, case, depth, requests(case, depth), **counters)
                 rows.append(dict(round=i + 1, server=name, cores=cores, **row))
                 print(i + 1, name, case, cores, depth, row.get("instructions", row.get("rps")), flush=True)
         args.output.write_text(json.dumps(report, indent=2) + "\n")

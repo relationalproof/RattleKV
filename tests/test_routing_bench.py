@@ -117,6 +117,16 @@ class InstructionCounters(unittest.TestCase):
                 "rattlekv-999,1200,,instructions:u,10,99.99,,\n")
         self.assertEqual(counters(text, ["999", "7"]), [1200, 901])
 
+    def test_separate_grouped_events(self):
+        text = ("rattlekv-4,901,,instructions:u,10,100.00,,\n"
+                "rattlekv-4,427,,cycles:u,10,100.00,,\n"
+                "rattlekv-4,0,,branch-misses:u,10,100.00,,\n")
+        self.assertEqual(counters(text, ["4"]), [901])
+        self.assertEqual(counters(text, ["4"], "cycles"), [427])
+        self.assertEqual(counters(text, ["4"], "branch-misses"), [0])
+        with self.assertRaises(ValueError):
+            counters(text, ["4"], "branches")
+
     def test_require_complete_counters(self):
         good = "rattlekv-4,901,,instructions:u,10,100.00,,\n"
         for text in ("", good + good, good.replace("901", "<not counted>"),
@@ -174,6 +184,16 @@ class Recheck(unittest.TestCase):
                 report["samples"][0][field] = value
                 with self.assertRaises(ValueError):
                     validate_recheck(report)
+
+    def test_require_every_grouped_event(self):
+        report = self.report(REGRESSIONS)
+        for row in report["samples"]:
+            for name in ("cycles", "branches", "branch-misses"):
+                row[name] = [0 if name == "branch-misses" else 5] * row["cores"]
+        self.assertTrue(validate_recheck(report)[-1])
+        del report["samples"][-1]["cycles"]
+        with self.assertRaisesRegex(ValueError, "cycles"):
+            validate_recheck(report)
 
     def test_timed_samples(self):
         report = self.report(PARSER)

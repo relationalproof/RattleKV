@@ -16,11 +16,14 @@ from shard_bench import pin_threads, thread_ns
 from support import ROOT, running_server
 
 
-def counters(text, tids):
+CYCLE_EVENTS = ("instructions", "cycles", "branches", "branch-misses")
+
+
+def counters(text, tids, event="instructions"):
     counts = {}
     for line in text.splitlines():
         fields = line.split(",")
-        if len(fields) < 6 or fields[3] != "instructions:u":
+        if len(fields) < 6 or fields[3] != event + ":u":
             continue
         tid = fields[0].rsplit("-", 1)[-1]
         if not fields[1].isdigit() or float(fields[5]) < 99 or tid in counts:
@@ -32,14 +35,17 @@ def counters(text, tids):
 
 
 @contextmanager
-def counting(pid, counts):
+def counting(pid, counts, events):
     tids = list(thread_ns(pid))
     # perf starts its child once the counters are attached. Keep the child
     # alive across all four generators, counting only the server threads.
     with tempfile.TemporaryDirectory() as tmp:
         log = Path(tmp) / "stat.csv"
+        spec = ",".join(event + ":u" for event in events)
+        if len(events) > 1:
+            spec = "{" + spec + "}"
         cmd = ["perf", "stat", "-x,", "--no-big-num", "--per-thread", "-o", log,
-               "-e", "instructions:u", "-t", ",".join(tids), "--", sys.executable,
+               "-e", spec, "-t", ",".join(tids), "--", sys.executable,
                "-c", "import sys; print('ready', flush=True); sys.stdin.read()"]
         with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as perf:
             try:
@@ -50,13 +56,15 @@ def counting(pid, counts):
                 perf.stdin.close()
             if perf.wait(timeout=10):
                 raise RuntimeError("perf stat failed")
-        counts.extend(counters(log.read_text(), tids))
+        text = log.read_text()
+        for event in events:
+            counts[event] = counters(text, tids, event)
 
 
-def sample(port, pid, cpus, case, depth, count):
-    counts = []
-    row = run(port, pid, cpus, case, depth, count, measurement=counting(pid, counts))
-    return dict(layout=case, pipeline=depth, requests=count, instructions=counts,
+def sample(port, pid, cpus, case, depth, count, *, events=("instructions",)):
+    counts = {}
+    row = run(port, pid, cpus, case, depth, count, measurement=counting(pid, counts, events))
+    return dict(layout=case, pipeline=depth, requests=count, **counts,
                 thread_ms=row["thread_ms"], host_busy_fraction=row["host_busy_fraction"])
 
 
