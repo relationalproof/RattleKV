@@ -43,10 +43,12 @@ def running_server(name, cpu=None, baseline=None, *, poll_budget=None, stdout=su
     if name == "Redis":
         cmd = [REDIS / "redis-server", "--port", str(port), "--bind", HOST,
                "--save", "", "--appendonly", "no"]
-    elif name in ("Uring", "JoinedEpoll"):
+    elif name in ("Uring", "JoinedEpoll", "Multishot"):
         cmd = [URING, str(port)]
         if name == "JoinedEpoll":
             cmd.append("--epoll")
+        elif name == "Multishot":
+            cmd.append("--multishot")
     elif name in ("RattleKV", "Auto"):
         cmd = [ROOT / "bazel-bin/rattlekv", str(port)]
     elif name == "Baseline" and baseline is not None:

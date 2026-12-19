@@ -824,7 +824,7 @@ def mixed_frames(port):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--server", choices=["RattleKV", "Uring", "JoinedEpoll"], default="RattleKV")
+    parser.add_argument("--server", choices=["RattleKV", "Uring", "JoinedEpoll", "Multishot"], default="RattleKV")
     args = parser.parse_args()
     requests = (list(commands()) + list(deadline_commands()) + list(string_options())
                 + list(byte_ranges()) + list(mixed_commands()) + list(mixed_strings())
@@ -852,7 +852,7 @@ def main():
                 raise AssertionError(f"{name} command name check failed: {error}") from error
         print("PASS all LPOP/RPOP casings and single-byte lookalikes preserve list semantics")
         print("PASS binary GET/SET lookalikes are rejected and preserve the stored value")
-        if args.server == "Uring":
+        if args.server in ("Uring", "Multishot"):
             ring_capacity(port, pid)
             print("PASS 512 occupied ring slots, queued accepts and slot reuse")
         connection_churn(port)
