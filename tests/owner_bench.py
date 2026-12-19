@@ -18,7 +18,7 @@ MODES = [
     ("Shared", "RattleKV", 4, {"workers": 4}),
     ("Immediate", "RattleKV", 4, {"owners": 4, "owner_streak": 1}),
     ("RedisIO4", "RedisIO4", 4, {}),
-    ("Adaptive", "RattleKV", 4, {"owners": 4, "owner_streak": 4}),
+    ("Burst", "RattleKV", 4, {"owners": 4, "owner_streak": 4}),
 ]
 CASES = [(case, depth, count if case in ("hot", "split", "cross") else 320000)
          for depth, count in ((1, 160000), (16, 480000))
@@ -56,9 +56,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server-cpus", type=int, nargs=4, required=True)
     parser.add_argument("--client-cpus", type=int, nargs=4, required=True)
-    parser.add_argument("--rounds", type=int, default=len(MODES))
+    parser.add_argument("--connection-baseline", type=Path, help="earlier owner build carrying streaks across reads")
+    parser.add_argument("--rounds", type=int)
     parser.add_argument("--output", type=Path, default=Path("build/owners.json"))
     args = parser.parse_args()
+    modes = MODES.copy()
+    if args.connection_baseline:
+        modes.append(("Connection", "Baseline", 4, {"owners": 4, "owner_streak": 4}))
+    if args.rounds is None:
+        args.rounds = len(modes)
     cpus = {*args.server_cpus, *args.client_cpus}
     if len(cpus) != 8 or not cpus <= os.sched_getaffinity(0) or args.rounds < 1:
         parser.error("choose eight distinct available CPUs and at least one round")
@@ -72,12 +78,14 @@ def main():
                   clients_per_generator=CLIENTS, random_keys=KEYS, value_bytes=SIZE,
                   redis=subprocess.check_output([REDIS / "redis-server", "--version"], text=True).strip(),
                   rattlekv_sha256=hashlib.sha256((ROOT / "bazel-bin/rattlekv").read_bytes()).hexdigest(),
-                  modes=MODES, samples=samples)
+                  modes=modes, samples=samples)
+    if args.connection_baseline:
+        report["baseline_sha256"] = hashlib.sha256(args.connection_baseline.read_bytes()).hexdigest()
     for i in range(args.rounds):
-        shift = i % len(MODES)
-        for name, kind, cores, options in MODES[shift:] + MODES[:shift]:
+        shift = i % len(modes)
+        for name, kind, cores, options in modes[shift:] + modes[:shift]:
             cpus = args.server_cpus[:cores]
-            with running_server(kind, ",".join(map(str, cpus)), **options) as (port, pid):
+            with running_server(kind, ",".join(map(str, cpus)), args.connection_baseline, **options) as (port, pid):
                 shard_bench.pin_threads(pid, cpus, kind)
                 for case, depth, count in CASES if i % 2 == 0 else reversed(CASES):
                     row = run(port, pid, args.client_cpus, case, depth, count)
@@ -87,7 +95,7 @@ def main():
     for case, depth, _ in CASES:
         print(case, depth, {name: round(statistics.median(
             s["rps"] for s in samples if s["server"] == name and s["layout"] == case
-            and s["pipeline"] == depth)) for name, *_ in MODES})
+            and s["pipeline"] == depth)) for name, *_ in modes})
 
 
 if __name__ == "__main__":

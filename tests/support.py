@@ -73,7 +73,7 @@ def running_server(name, cpu=None, baseline=None, *, poll_budget=None, workers=N
                 raise ValueError((owners, owner_streak))
             env["RATTLEKV_OWNER_STREAK"] = str(owner_streak)
         if owners is not None:
-            if workers is not None or name != "RattleKV" or not 1 <= owners <= 64:
+            if workers is not None or name not in ("RattleKV", "Baseline") or not 1 <= owners <= 64:
                 raise ValueError((name, workers, owners))
             env["RATTLEKV_OWNERS"] = str(owners)
         if poll_budget is not None:
