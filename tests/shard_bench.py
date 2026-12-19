@@ -39,9 +39,18 @@ def thread_ns(pid):
 def pin_threads(pid, cpus, kind):
     # A process-wide mask can leave two spinning Redis I/O threads on one
     # core. Pin the main loop and every additional request worker separately.
-    tids = sorted(int(t) for t in thread_ns(pid) if int(t) != pid)
-    if kind.startswith("Redis"):
-        tids = [t for t in tids if Path(f"/proc/{pid}/task/{t}/comm").read_text().startswith("io_thd_")]
+    # The first accepting loop can answer PING before the listener has
+    # finished starting its sibling threads. Wait outside the timed run.
+    deadline = time.monotonic() + 5
+    while True:
+        tids = sorted(int(t) for t in thread_ns(pid) if int(t) != pid)
+        if kind.startswith("Redis"):
+            tids = [t for t in tids if Path(f"/proc/{pid}/task/{t}/comm").read_text().startswith("io_thd_")]
+        if len(tids) + 1 == len(cpus):
+            break
+        if len(tids) + 1 > len(cpus) or time.monotonic() >= deadline:
+            raise RuntimeError(f"{kind} expected {len(cpus)} request threads, saw {[pid, *tids]}")
+        time.sleep(0.005)
     for tid, cpu in zip([pid, *tids], cpus, strict=True):
         os.sched_setaffinity(tid, {cpu})
         if os.sched_getaffinity(tid) != {cpu}:

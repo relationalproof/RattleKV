@@ -102,6 +102,27 @@ def schedule(modes, i, adjacent, workloads=CASES):
             yield mode, cases
 
 
+def resume(path, report, workloads, rounds):
+    saved = json.loads(path.read_text())
+    samples = saved.pop("samples")
+    if saved != json.loads(json.dumps({k: v for k, v in report.items() if k != "samples"})):
+        raise ValueError("benchmark configuration or binaries changed")
+    modes = report["modes"]
+    done, partial = divmod(len(samples), len(modes) * len(workloads))
+    if partial or done > rounds:
+        raise ValueError("expected complete rounds within requested total")
+    rows = iter(samples)
+    for i in range(done):
+        for mode, cases in schedule(modes, i, report["adjacent"], workloads):
+            for case, depth, count in cases:
+                row = next(rows)
+                if (row["round"], row["server"], row["layout"], row["pipeline"], row["requests"]) != (
+                        i + 1, mode[0], case, depth, count):
+                    raise ValueError("saved workload order changed")
+    report["samples"].extend(samples)
+    return done
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server-cpus", type=int, nargs=4, required=True)
@@ -114,6 +135,7 @@ def main():
     comparison.add_argument("--hybrid", action="store_true", help="rotate Redis, Shared, Burst and Hybrid per workload")
     comparison.add_argument("--paired", action="store_true", help="run Shared and Burst back to back per workload")
     comparison.add_argument("--connection-baseline", type=Path, help="earlier owner build carrying streaks across reads")
+    parser.add_argument("--resume", action="store_true", help="continue complete rounds from --output")
     parser.add_argument("--rounds", type=int)
     parser.add_argument("--output", type=Path, default=Path("build/owners.json"))
     args = parser.parse_args()
@@ -159,7 +181,8 @@ def main():
         report.update(set_sizes=[10000, 1000], overlap=500, limit=10, tenth_match=21)
     if args.connection_baseline:
         report["baseline_sha256"] = hashlib.sha256(args.connection_baseline.read_bytes()).hexdigest()
-    for i in range(args.rounds):
+    start = resume(args.output, report, workloads, args.rounds) if args.resume else 0
+    for i in range(start, args.rounds):
         for (name, kind, cores, options), cases in schedule(modes, i, adjacent, workloads):
             cpus = args.server_cpus[:cores]
             with running_server(kind, ",".join(map(str, cpus)), args.connection_baseline, **options) as (port, pid):
