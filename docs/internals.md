@@ -26,7 +26,15 @@ through `bounds::decimal`. The original loop handles shorter fragments
 and longer lengths. Both paths require CRLF and reject leading zeros
 on multi-digit lengths.
 
-The default parser uses three argument slots for short commands. The
+The default parser recognizes the exact RESP2 prefix `*2\r\n$3\r\n`
+and verifies the CRLF after the three-byte verb. It still validates
+the second bulk with the shared frame-relative decoder, including
+the 1 MiB limit. GET, TTL, DEL, unknown verbs and arity errors all
+go through normal command dispatch. Incomplete or mismatched prefixes
+fall back to the general decoder. The optional I/O indexer continues
+to use the general decoder for the frames it indexes.
+
+The general decoder uses three argument slots for short commands. The
 first command with more arguments initializes a 32-slot array on the
 stack. Later wide commands in that input batch reuse it. The parser
 overwrites the full requested prefix before dispatch, and the command
@@ -517,7 +525,12 @@ Against Rattle's standard library map model, get returns the lookup result,
 exists tests membership, put stores the supplied bytes, and remove returns
 the previous value and leaves the key absent. Both mutations preserve lookups
 of every other key. The overwrite proof covers buffer reuse and replacement.
-Replacing the copy with a clear caused the build to reject this contract.
+Both string keys and hash fields use this operation. It releases oversized
+buffers first, copies directly when the lengths match and uses the resizable
+copy otherwise. The [storage measurements](../results/pair.md#isolating-storage-work)
+separate the costs of a read, an existing-key write and a copy into a
+known slot. Mutation tests replace each copy path with a clear and
+require the overwrite proof to fail.
 
 The `put_hash` contract requires installing the supplied map with the hash
 tag while preserving other lookups. The `put_field` contract requires that

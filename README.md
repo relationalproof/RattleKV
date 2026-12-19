@@ -251,6 +251,13 @@ python3 tests/proofs.py
 
 ## Performance
 
+[GET framing and equal-length writes](results/pair.md) cut server CPU
+per pipelined GET by 4.5% and 8.4% in two comparisons with the previous
+build. GET reached 2.28× and 2.47× Redis on one CPU. Both runs had
+heavy contention. GET tail latency rose and four-CPU split MSET
+throughput fell by 0.3% and 16.4%. The report includes the earlier
+parsing trials and separate storage measurements.
+
 [Short RESP headers and argument reuse](results/parser.md) reduced
 main thread cycles by 8.7% on pipelined four-key MSET with disjoint
 keys. Random GET used 4.1% more cycles. In an eight-round comparison,
