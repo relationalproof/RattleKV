@@ -1063,6 +1063,28 @@ def short_string_frames(ref, port):
         assert want == got, (req, want, got)
 
 
+def replace_type_frames(ref, port):
+    key, other = b"replace:\0", b"replace:other"
+    deadline = b"4102444800123"
+    requests = [(b"DEL", key, other), (b"SET", other, b"untouched")]
+    for seed in [(b"HSET", key, b"field", b"x"), (b"SADD", key, b"x"),
+                 (b"LPUSH", key, b"x"), (b"SET", key, b"x" * 23), (b"SET", key, b"x" * 64)]:
+        for size in (0, 23, 24, 64, 256):
+            value = bytes(range(size))
+            requests.extend([
+                (b"DEL", key), seed, (b"PEXPIREAT", key, deadline),
+                (b"SET", key, value, b"NX"), (b"TYPE", key), (b"PEXPIRETIME", key),
+                (b"SET", key, value, b"KEEPTTL"), (b"TYPE", key),
+                (b"MGET", key, other), (b"PEXPIRETIME", key),
+                (b"DEL", key), seed, (b"PEXPIREAT", key, deadline),
+                (b"MSET", key, value), (b"TYPE", key), (b"PEXPIRETIME", key),
+                (b"MGET", key, other), (b"MSET", key, value[::-1]), (b"GET", key),
+            ])
+    requests.append((b"DEL", key, other))
+    for req, want, got in zip(requests, check_stream(ref, requests), check_stream(port, requests), strict=True):
+        assert want == got, (req, want, got)
+
+
 def overwrite_frames(port):
     # Exercise growth, equal widths, shrinking and zero in both maps.
     key, h, field = b"replace:string", b"replace:hash", b"\0field"
@@ -1231,6 +1253,8 @@ def main():
         print(f"PASS {len(requests)} RESP2 replies matched Redis 7.2.4")
         short_string_frames(ref, port)
         print("PASS short binary strings, 23/24-byte transitions, ranges, counters and expiry against Redis")
+        replace_type_frames(ref, port)
+        print("PASS replacing every resident type with strings, deadlines and unrelated keys against Redis")
         mset_expiry_frames(ref, port)
         print("PASS MSET duplicate keys, failed writes and mixed expiry deadlines against Redis")
         set_get_frames(ref, port)
