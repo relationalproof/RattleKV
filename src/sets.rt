@@ -1,4 +1,4 @@
-use crate::{bulk, kv, wrong, ReadView, Store, WRONG_TYPE};
+use crate::{bulk, kv, wrong, ReadView, Store, WriteView, WRONG_TYPE};
 use crate::kv::{Members, Value};
 use std::io::Write;
 
@@ -46,7 +46,7 @@ fn remove(db: &mut Store, key: &[u8], names: &[&[u8]]) -> Result<usize, ()> {
     Ok(count)
 }
 
-fn move_member(db: &mut Store, args: &[&[u8]]) -> Result<bool, ()> {
+fn move_member<V: WriteView>(db: &mut V, args: &[&[u8]]) -> Result<bool, ()> {
     let (source, dest) = (args[1], args[2]);
     let members = match lookup(db, source)? {
         Some(m) => m,
@@ -56,8 +56,8 @@ fn move_member(db: &mut Store, args: &[&[u8]]) -> Result<bool, ()> {
     // Reject a bad destination before removing anything, even if this
     // member is absent. Only a missing source bypasses that type check.
     lookup(db, dest)?;
-    if remove(db, source, &args[3..])? == 0 { return Ok(false); }
-    add(db, dest, &args[3..])?;
+    if remove(db.store_mut(source), source, &args[3..])? == 0 { return Ok(false); }
+    add(db.store_mut(dest), dest, &args[3..])?;
     Ok(true)
 }
 
@@ -158,7 +158,7 @@ pub fn cardinality<V: ReadView>(db: &V, args: &[&[u8]], out: &mut Vec<u8>) {
     }
 }
 
-fn algebra(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
+fn algebra<V: WriteView>(db: &mut V, args: &[&[u8]], out: &mut Vec<u8>) {
     let cmd = args[0];
     if cmd.eq_ignore_ascii_case(b"SINTERCARD") { return cardinality(db, args, out); }
     let (op, store, name) = if cmd.eq_ignore_ascii_case(b"SUNION") { (Operation::Union, false, "sunion") }
@@ -178,6 +178,7 @@ fn algebra(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
     if !store { return emit(&result, out); }
 
     let dest = args[1];
+    let db = db.store_mut(dest);
     if count == 0 {
         db.remove(dest);
     } else {
@@ -187,7 +188,7 @@ fn algebra(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
     write!(out, ":{}\r\n", count).unwrap();
 }
 
-pub fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
+pub fn execute<V: WriteView>(db: &mut V, args: &[&[u8]], out: &mut Vec<u8>) {
     let cmd = args[0];
     let n = args.len();
     if cmd.eq_ignore_ascii_case(b"SMOVE") {
@@ -201,6 +202,7 @@ pub fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
     let add_names = cmd.eq_ignore_ascii_case(b"SADD");
     if add_names || cmd.eq_ignore_ascii_case(b"SREM") {
         if n < 3 { return wrong(out, if add_names { "sadd" } else { "srem" }); }
+        let db = db.store_mut(args[1]);
         let changed = if add_names { add(db, args[1], &args[2..]) }
             else { remove(db, args[1], &args[2..]) };
         return match changed {

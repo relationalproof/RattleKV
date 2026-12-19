@@ -80,15 +80,9 @@ impl Store {
         !self.timers.is_empty()
     }
 
-    // Used only with disjoint stores while holding every relevant shard lock.
-    // Moving a repeated key is a no-op after its first occurrence.
-    pub fn transfer(&mut self, dest: &mut Store, key: &[u8]) {
-        if let Some((owned, value)) = self.rows.remove_entry(key) {
-            if let Some((timed, when)) = self.deadlines.remove_entry(key) {
-                self.timers.remove(&(when, timed));
-                dest.schedule(key, when);
-            }
-            dest.rows.insert(owned, value);
+    pub fn expire_if_due(&mut self, key: &[u8], now: i64) {
+        if let Some(t) = self.deadlines.get(key) {
+            if *t < now { self.remove(key); }
         }
     }
 
@@ -123,9 +117,7 @@ impl Store {
         if args[0].eq_ignore_ascii_case(b"MSET") { return now; }
         let (mut i, end, step) = key_range(args);
         while i < end {
-            if let Some(t) = self.deadlines.get(args[i]) {
-                if *t < now { self.remove(args[i]); }
-            }
+            self.expire_if_due(args[i], now);
             i += step;
         }
         now

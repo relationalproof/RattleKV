@@ -1,8 +1,8 @@
 // Opt-in shared storage. A client stays on one epoll loop for its lifetime.
-use crate::{Database, ReadView, Store, Value, epoll, execute, expiry, sets, worker_loop};
+use crate::{Database, ReadView, Store, Value, WriteView, epoll, execute, expiry, sets, worker_loop};
 use std::io;
 use std::net::TcpListener;
-use std::sync::{Arc, RwLock, RwLockReadGuard};
+use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::thread;
 
 const SHARDS: usize = 64;
@@ -30,6 +30,25 @@ struct Snapshot<'a> {
 impl ReadView for Snapshot<'_> {
     fn value(&self, key: &[u8]) -> Option<&Value> {
         self.guards[rank(self.mask, 1u64 << shard(key))].live(key, self.now)
+    }
+}
+
+// Only the write guards own the right to mutate the underlying stores.
+// Keep them together for validation, expiry and all subsequent updates.
+struct WriteBatch<'a> {
+    mask: u64,
+    guards: Vec<RwLockWriteGuard<'a, Store>>,
+}
+
+impl ReadView for WriteBatch<'_> {
+    fn value(&self, key: &[u8]) -> Option<&Value> {
+        self.guards[rank(self.mask, 1u64 << shard(key))].value(key)
+    }
+}
+
+impl WriteView for WriteBatch<'_> {
+    fn store_mut(&mut self, key: &[u8]) -> &mut Store {
+        &mut self.guards[rank(self.mask, 1u64 << shard(key))]
     }
 }
 
@@ -81,33 +100,35 @@ impl Database for Worker {
             return;
         }
 
-        // Acquire once per shard in ascending order. Keep all guards through
-        // writeback, including on error replies and failed conditional writes.
+        // Acquire once per shard in ascending order, even for reversed keys.
         let mut guards = Vec::with_capacity(mask.count_ones() as usize);
         let mut pending = mask;
+        let mut timed = false;
         while pending != 0 {
             let index = pending.trailing_zeros() as usize;
-            guards.push(self.stores[index].write().unwrap());
+            let store = self.stores[index].write().unwrap();
+            timed |= store.has_timers();
+            guards.push(store);
             pending &= pending - 1;
         }
 
-        // A temporary view lets the regular command engine handle aliases,
-        // wrong types and expiry at a single timestamp. Values move by ownership.
-        let mut view = Store::new();
-        let mut i = start;
-        while i < end {
-            let bit = 1u64 << shard(args[i]);
-            guards[rank(mask, bit)].transfer(&mut view, args[i]);
-            i += step;
+        // No cross-shard command creates a timer. The worker that armed an
+        // existing timer still tracks its original shard until it is gone.
+        let mut batch = WriteBatch { mask, guards };
+        if timed && !cmd.eq_ignore_ascii_case(b"MSET") {
+            let now = expiry::now_ms();
+            let mut i = start;
+            while i < end {
+                batch.store_mut(args[i]).expire_if_due(args[i], now);
+                i += step;
+            }
         }
-        execute(&mut view, args, out);
-        i = start;
-        while i < end {
-            let bit = 1u64 << shard(args[i]);
-            let store = &mut guards[rank(mask, bit)];
-            view.transfer(store, args[i]);
-            if store.has_timers() { self.armed |= bit; }
-            i += step;
+        if cmd.eq_ignore_ascii_case(b"MSET") || cmd.eq_ignore_ascii_case(b"MSETNX") {
+            crate::mset(&mut batch, args, out);
+        } else if cmd.eq_ignore_ascii_case(b"DEL") {
+            crate::del(&mut batch, args, out);
+        } else {
+            sets::execute(&mut batch, args, out);
         }
     }
 

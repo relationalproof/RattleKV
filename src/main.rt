@@ -70,6 +70,15 @@ impl ReadView for Store {
     }
 }
 
+// All keys are locked and refreshed before a multi-key write starts.
+trait WriteView: ReadView {
+    fn store_mut(&mut self, key: &[u8]) -> &mut Store;
+}
+
+impl WriteView for Store {
+    fn store_mut(&mut self, _key: &[u8]) -> &mut Store { self }
+}
+
 // Return false on a type error so GETSET and GETDEL leave the key intact.
 fn get(value: Option<&Value>, out: &mut Vec<u8>) -> bool {
     match value {
@@ -103,6 +112,44 @@ fn exists<V: ReadView>(db: &V, args: &[&[u8]], out: &mut Vec<u8>) {
         if db.value(args[i]).is_some() { present += 1; }
     }
     write!(out, ":{}\r\n", present).unwrap();
+}
+
+fn mset<V: WriteView>(db: &mut V, args: &[&[u8]], out: &mut Vec<u8>) {
+    let cmd = args[0];
+    let n = args.len();
+    let single = cmd.eq_ignore_ascii_case(b"SETNX");
+    let nx = single || cmd.eq_ignore_ascii_case(b"MSETNX");
+    if single && n != 3 { return wrong(out, "setnx"); }
+    let pairs = match bounds::mset_pairs(n) {
+        Some(k) => k,
+        None => return wrong(out, if nx { "msetnx" } else { "mset" }),
+    };
+    // Check against the original map so duplicates in a single request
+    // are allowed, but a conflict anywhere aborts the entire write.
+    if nx {
+        for i in 0..pairs {
+            if db.value(args[2 * i + 1]).is_some() {
+                return out.extend_from_slice(b":0\r\n");
+            }
+        }
+    }
+    // Dispatch runs to completion before another client can observe the map.
+    for i in 0..pairs {
+        let key = args[2 * i + 1];
+        db.store_mut(key).put(key, args[2 * i + 2]);
+    }
+    if nx { out.extend_from_slice(b":1\r\n"); }
+    else { out.extend_from_slice(b"+OK\r\n"); }
+}
+
+fn del<V: WriteView>(db: &mut V, args: &[&[u8]], out: &mut Vec<u8>) {
+    let n = args.len();
+    if n < 2 { return wrong(out, "del"); }
+    let mut deleted = 0;
+    for i in 1..n {
+        if db.store_mut(args[i]).remove(args[i]) { deleted += 1; }
+    }
+    write!(out, ":{}\r\n", deleted).unwrap();
 }
 
 // Fixed-size matching lets the compiler inline the three ASCII comparisons.
@@ -162,28 +209,7 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         mget(db, args, out);
     } else if cmd.eq_ignore_ascii_case(b"MSET") || cmd.eq_ignore_ascii_case(b"MSETNX")
         || cmd.eq_ignore_ascii_case(b"SETNX") {
-        let single = cmd.eq_ignore_ascii_case(b"SETNX");
-        let nx = single || cmd.eq_ignore_ascii_case(b"MSETNX");
-        if single && n != 3 { return wrong(out, "setnx"); }
-        let pairs = match bounds::mset_pairs(n) {
-            Some(k) => k,
-            None => return wrong(out, if nx { "msetnx" } else { "mset" }),
-        };
-        // Check against the original map so duplicates in a single request
-        // are allowed, but a conflict anywhere aborts the entire write.
-        if nx {
-            for i in 0..pairs {
-                if kv::exists(&db.rows, args[2 * i + 1]) {
-                    return out.extend_from_slice(b":0\r\n");
-                }
-            }
-        }
-        // Dispatch runs to completion before another client can observe the map.
-        for i in 0..pairs {
-            db.put(args[2 * i + 1], args[2 * i + 2]);
-        }
-        if nx { out.extend_from_slice(b":1\r\n"); }
-        else { out.extend_from_slice(b"+OK\r\n"); }
+        mset(db, args, out);
     } else if !cmd.is_empty() && (cmd[0] == b'H' || cmd[0] == b'h') {
         hashes::execute(db, args, out);
     } else if !cmd.is_empty() && (cmd[0] == b'S' || cmd[0] == b's') {
@@ -237,12 +263,7 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
     } else if cmd.eq_ignore_ascii_case(b"EXISTS") {
         exists(db, args, out);
     } else if cmd.eq_ignore_ascii_case(b"DEL") {
-        if n < 2 { return wrong(out, "del"); }
-        let mut deleted = 0;
-        for i in 1..n {
-            if db.remove(args[i]) { deleted += 1; }
-        }
-        write!(out, ":{}\r\n", deleted).unwrap();
+        del(db, args, out);
     } else if cmd.eq_ignore_ascii_case(b"PING") {
         if n == 1 { out.extend_from_slice(b"+PONG\r\n"); }
         else if n == 2 { bulk(out, args[1]); }
