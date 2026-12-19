@@ -23,14 +23,17 @@ def exercise():
                 # Follow with much more input than one slot can hold.
                 slow.sendall(frame(b"GET", key) * 64)
                 assert slow.recv(1, socket.MSG_PEEK) == b"$"
+                # Ignore any depletion during the large SET on the other socket.
+                offset = log.tell()
                 tokens = [bytes([i]) * (16384 + i) for i in range(16)]
+
                 def send_tail():
                     slow.sendall(b"".join(frame(b"ECHO", t) for t in tokens) + frame(b"PING"))
                     slow.shutdown(socket.SHUT_WR)
 
                 tail = pool.submit(send_tail)
                 deadline = time.monotonic() + 3
-                while b"recv ENOBUFS\n" not in os.pread(log.fileno(), log.tell(), 0):
+                while b"recv ENOBUFS\n" not in os.pread(log.fileno(), log.tell() - offset, offset):
                     if time.monotonic() > deadline:
                         raise AssertionError("receive buffers did not run out")
                     time.sleep(0.005)
