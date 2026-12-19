@@ -4,8 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 case "$*" in
     "") patch=verified-blocks; name=rattlekv-blocks ;;
+    --hybrid) patch=hybrid-lists; name=rattlekv-hybrid-lists ;;
     --prototype) patch=list-blocks; name=rattlekv-prototype ;;
-    *) echo "Usage: $0 [--prototype]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--prototype|--hybrid]" >&2; exit 2 ;;
 esac
 mkdir -p build
 pkg=$(mktemp -d build/blocks_XXXXXXXX)
