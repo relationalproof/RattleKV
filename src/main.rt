@@ -323,6 +323,7 @@ impl Database for Store {
     }
 }
 
+enum Input { Keep, Close, Bytes(usize) }
 enum Action { Keep, Close, Move(usize) }
 
 impl Client {
@@ -428,27 +429,40 @@ impl Client {
 
     // Only read when no response is queued. A slow reader must never stall
     // unrelated sockets or cause the server to buffer unlimited output.
-    fn ready<D: Database>(&mut self, db: &mut D, chunk: &mut [u8], poll: &epoll::Poll) -> io::Result<Action> {
+    fn receive(&mut self, chunk: &mut [u8]) -> io::Result<Input> {
         let read = if self.resuming {
             // Previous replies are still in order and below the batch limit.
             // Finish the buffered pipeline before attempting a socket write.
             self.resuming = false;
             0
         } else if self.writing {
-            if !self.flush()? { return Ok(Action::Keep); }
-            if self.closing { return Ok(Action::Close); }
+            if !self.flush()? { return Ok(Input::Keep); }
+            if self.closing { return Ok(Input::Close); }
             0
         } else {
             match self.stream.read(chunk) {
-                Ok(0) => return Ok(Action::Close),
+                Ok(0) => return Ok(Input::Close),
                 Ok(n) => n,
-                Err(e) if retry(&e) => return Ok(Action::Keep),
+                Err(e) if retry(&e) => return Ok(Input::Keep),
                 Err(e) => return Err(e),
             }
+        };
+        Ok(Input::Bytes(read))
+    }
+
+    fn ready<D: Database>(&mut self, db: &mut D, chunk: &mut [u8], poll: &epoll::Poll) -> io::Result<Action> {
+        let read = match self.receive(chunk)? {
+            Input::Keep => return Ok(Action::Keep),
+            Input::Close => return Ok(Action::Close),
+            Input::Bytes(n) => n,
         };
         db.begin(self.affinity);
         let more = self.consume(db, &chunk[..read]);
         if let Some(id) = db.finish(&mut self.affinity) { return Ok(Action::Move(id)); }
+        self.deliver(poll, more)
+    }
+
+    fn deliver(&mut self, poll: &epoll::Poll, more: bool) -> io::Result<Action> {
         let writing = !self.flush()? || more;
         if self.closing && !writing { return Ok(Action::Close); }
         if self.writing != writing {

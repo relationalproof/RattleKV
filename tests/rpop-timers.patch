@@ -35,35 +35,35 @@
  use std::net::{TcpListener, TcpStream};
  use std::os::fd::AsRawFd;
 
-@@ -422,7 +423,8 @@
+@@ -450,16 +450,26 @@
+         Ok(Input::Bytes(read))
+     }
 
-     // Only read when no response is queued. A slow reader must never stall
-     // unrelated sockets or cause the server to buffer unlimited output.
 -    fn ready<D: Database>(&mut self, db: &mut D, chunk: &mut [u8], poll: &epoll::Poll) -> io::Result<Action> {
 +    fn ready<D: Database>(&mut self, db: &mut D, chunk: &mut [u8], poll: &epoll::Poll, sample: bool) -> io::Result<Action> {
 +        let start = if sample { Some(Instant::now()) } else { None };
-         let read = if self.resuming {
-             // Previous replies are still in order and below the batch limit.
-             // Finish the buffered pipeline before attempting a socket write.
-@@ -440,10 +442,18 @@
-                 Err(e) => return Err(e),
-             }
+         let read = match self.receive(chunk)? {
+             Input::Keep => return Ok(Action::Keep),
+             Input::Close => return Ok(Action::Close),
+             Input::Bytes(n) => n,
          };
 +        let received = if sample { Some(Instant::now()) } else { None };
          db.begin(self.affinity);
          let more = self.consume(db, &chunk[..read]);
          if let Some(id) = db.finish(&mut self.affinity) { return Ok(Action::Move(id)); }
+-        self.deliver(poll, more)
 +        let consumed = if sample { Some(Instant::now()) } else { None };
-         let writing = !self.flush()? || more;
++        let action = self.deliver(poll, more)?;
 +        if let (Some(t0), Some(t1), Some(t2)) = (start, received, consumed) {
 +            let t3 = Instant::now();
 +            let t4 = Instant::now();
 +            println!("io {} {} {} {} {}", read, (t1-t0).as_nanos(), (t2-t1).as_nanos(),
 +                     (t3-t2).as_nanos(), (t4-t3).as_nanos());
 +        }
-         if self.closing && !writing { return Ok(Action::Close); }
-         if self.writing != writing {
-             poll.set_writing(self.stream.as_raw_fd() as u32, writing)?;
++        Ok(action)
+     }
+
+     fn deliver(&mut self, poll: &epoll::Poll, more: bool) -> io::Result<Action> {
 @@ -496,9 +506,15 @@
      // Linux assigns the lowest free descriptor on accept. Keep one slot
      // per descriptor so an epoll notification needs no hash lookup.
