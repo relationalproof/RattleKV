@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from statistics import median
 
+from bench import SIZE
 from owner_bench import DISPATCH_HOT_CASES, PARSE_PAIR, run, schedule
 from rpop_probe import build
 from shard_bench import pin_threads, thread_ns
@@ -65,9 +66,10 @@ def counting(pid, counts, events):
             counts[event] = counters(text, tids, event)
 
 
-def sample(port, pid, cpus, case, depth, count, *, events=("instructions",)):
+def sample(port, pid, cpus, case, depth, count, *, events=("instructions",), spread_bytes=SIZE):
     counts = {}
-    row = run(port, pid, cpus, case, depth, count, measurement=counting(pid, counts, events))
+    row = run(port, pid, cpus, case, depth, count, measurement=counting(pid, counts, events),
+              spread_bytes=spread_bytes)
     return dict(layout=case, pipeline=depth, requests=count, **counts,
                 seconds=row["seconds"], runnable_wait_ms=row["runnable_wait_ms"],
                 thread_ms=row["thread_ms"], host_busy_fraction=row["host_busy_fraction"])

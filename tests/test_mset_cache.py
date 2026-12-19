@@ -58,6 +58,18 @@ class CacheProbe(unittest.TestCase):
 
 
 class RandomMset(unittest.TestCase):
+    def test_value_widths(self):
+        from shard_writes import spread_batches
+        from support import bulk
+        from unittest.mock import patch
+
+        self.addCleanup(spread_batches.cache_clear)
+        with patch("shard_writes.SUFFIXES", 128):
+            for width in (1, 16, 23, 24, 64):
+                self.assertIn(bulk(b"-" * width), spread_batches(True, width)[0][0])
+                self.assertEqual(spread_batches(False, width)[0][1],
+                                 (b"*8\r\n" + bulk(b"A" * width) * 8) * 16)
+
     def test_disjoint_keys_and_replies(self):
         from shard_writes import spread_batches, spread_prefix, spread_value
         from support import bulk, frame

@@ -27,6 +27,15 @@ class MsetRecheck(unittest.TestCase):
                  runnable_wait_ms=[200, 100, 100, 100])
         self.assertEqual(list(paired_time([a, b], "a", "b")), [("slower", 1, (100, -10, 100, 10))])
 
+    def test_memory_reading(self):
+        from recheck import anonymous_kib
+
+        with patch("recheck.Path.read_text", return_value="Rss: 100 kB\nAnonymous: 75 kB\n"):
+            self.assertEqual(anonymous_kib(1), 75)
+        with patch("recheck.Path.read_text", return_value="Rss: 100 kB\n"):
+            with self.assertRaisesRegex(ValueError, "anonymous"):
+                anonymous_kib(1)
+
     def test_random_cache_rotation(self):
         names = ["old", "new"]
         rows = []
@@ -39,6 +48,12 @@ class MsetRecheck(unittest.TestCase):
         data = dict(workload="spread", random_keys=262144, counters="cache", samples=rows,
                     sha256={"old": "a", "new": "b"})
         self.assertEqual(validate(data), (names, SPREAD, 2, True))
+        mem = dict(data, memory="anonymous_kib", value_bytes=16,
+                   samples=[dict(row, start_kib=12, final_kib=2048) for row in rows])
+        self.assertEqual(validate(mem), (names, SPREAD, 2, True))
+        for change in (dict(value_bytes=0), dict(value_bytes=65), dict(samples=rows), dict(memory="unknown")):
+            with self.assertRaises(ValueError):
+                validate(dict(mem, **change))
         for change in (dict(random_keys=16), dict(counters="unknown")):
             with self.assertRaises(ValueError):
                 validate(dict(data, **change))

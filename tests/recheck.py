@@ -54,6 +54,14 @@ def background_ttl(port, *, seed):
             raise ValueError("unexpected MSET background deadline")
 
 
+def anonymous_kib(pid):
+    # Process-wide anonymous resident pages. Sample outside the timed interval.
+    for line in Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines():
+        if line.startswith("Anonymous:"):
+            return int(line.split()[1])
+    raise ValueError("missing anonymous memory accounting")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server-cpus", type=int, nargs=4)
@@ -75,10 +83,13 @@ def main():
     workloads.add_argument("--rolling", action="store_true", help="recheck GET, split MSET and SINTERCARD on rolling dispatch")
     workloads.add_argument("--intersection", action="store_true", help="control tenth hit on one and four CPUs")
     workloads.add_argument("--parser", action="store_true", help="test parser workloads instead of prior regressions")
+    parser.add_argument("--value-bytes", type=int, help="use 1 to 64 byte values with --spread and sample memory")
     parser.add_argument("--background-ttl", action="store_true", help="keep an unrelated key expiring during --mset")
     parser.add_argument("--rounds", type=int, default=6)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.value_bytes is not None and (not args.spread or not 1 <= args.value_bytes <= SIZE):
+        parser.error("--value-bytes needs --spread and a size from 1 to 64")
     if args.background_ttl and not args.mset:
         parser.error("--background-ttl needs --mset")
     if args.require_quiet and not args.auto_cpus:
@@ -129,6 +140,8 @@ def main():
                   random_keys=KEYS, value_bytes=SIZE, samples=rows)
     if args.spread:
         report.update(workload="spread", random_keys=SPREAD_KEYS)
+        if args.value_bytes is not None:
+            report.update(value_bytes=args.value_bytes, memory="anonymous_kib")
     if args.auto_cpus:
         report["placement"] = placement
     if args.options:
@@ -152,6 +165,8 @@ def main():
         report["counters"] = "cache"
     elif args.cycles:
         counters["events"] = CYCLE_EVENTS
+    if args.value_bytes is not None:
+        counters["spread_bytes"] = args.value_bytes
     for i in range(args.rounds):
         for (name, path), targets in schedule(modes, i, True, cases):
             (case, cores, depth), = targets
@@ -163,6 +178,8 @@ def main():
                 if args.background_ttl:
                     background_ttl(port, seed=True)
                 stats = {}
+                if args.value_bytes is not None:
+                    stats["start_kib"] = anonymous_kib(pid)
                 metrics_args = counters
                 if args.auto_cpus:
                     metrics_args = dict(measurement=quiet.observe(placement["siblings"], stats))
@@ -170,6 +187,8 @@ def main():
                 row = collect(port, pid, args.client_cpus, case, depth, count, **metrics_args)
                 if args.background_ttl:
                     background_ttl(port, seed=False)
+                if args.value_bytes is not None:
+                    stats["final_kib"] = anonymous_kib(pid)
                 row.update(stats)
                 rows.append(dict(round=i + 1, server=name, cores=cores, **row))
                 print(i + 1, name, case, cores, depth, row.get("instructions", row.get("rps")), flush=True)

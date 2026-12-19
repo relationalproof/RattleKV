@@ -83,25 +83,25 @@ def spread_prefix(writer, slot):
     return b"m%d%d:" % (writer, slot)
 
 
-def spread_value(writer, slot):
-    return bytes([65 + writer * 4 + slot]) * SIZE
+def spread_value(writer, slot, width=SIZE):
+    return bytes([65 + writer * 4 + slot]) * width
 
 
 @cache
-def spread_batches(seed):
+def spread_batches(seed, width=SIZE):
     # Keep Python serialization outside the measurement. Group fixed-size
     # MSET/MGET requests into bounded pipelines and check every response.
     batches = []
     for writer in range(4):
         for slot in range(4):
             prefix = spread_prefix(writer, slot)
-            value = spread_value(writer, slot)
+            value = spread_value(writer, slot, width)
             for start in range(0, SUFFIXES, 128):
                 wire = bytearray()
                 for i in range(start, start + 128, 8):
                     keys = [prefix + b"%012d" % j for j in range(i, i + 8)]
                     if seed:
-                        wire.extend(frame(b"MSET", *pairs(keys, b"-" * SIZE)))
+                        wire.extend(frame(b"MSET", *pairs(keys, b"-" * width)))
                     else:
                         wire.extend(frame(b"MGET", *keys))
                 expected = b"+OK\r\n" if seed else b"*8\r\n" + bulk(value) * 8
@@ -109,10 +109,10 @@ def spread_batches(seed):
     return batches
 
 
-def spread(port, pid, cpus, depth, count, measurement):
+def spread(port, pid, cpus, depth, count, measurement, width=SIZE):
     def check(seed):
         with connect(port) as conn:
-            for wire, expected in spread_batches(seed):
+            for wire, expected in spread_batches(seed, width):
                 conn.sendall(wire)
                 if receive(conn, len(expected)) != expected:
                     raise ValueError("unexpected random MSET contents")
@@ -122,7 +122,7 @@ def spread(port, pid, cpus, depth, count, measurement):
         args = []
         for slot in range(4):
             args.extend([spread_prefix(writer, slot) + b"__rand_int__",
-                         b"-" * SIZE if warm else spread_value(writer, slot)])
+                         b"-" * width if warm else spread_value(writer, slot, width)])
         return run_write(port, cpu, depth, requests // 4, "MSET", *args, random_keys=SUFFIXES)
 
     if len(cpus) != 4 or count % (40 * depth):

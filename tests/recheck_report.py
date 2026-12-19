@@ -35,6 +35,13 @@ def validate(report):
         cases = ROLLING if "buffers" in report else INTERSECTION
     else:
         cases = PARSER if any(r["pipeline"] == 1 for r in rows) else REGRESSIONS
+    if "memory" in report:
+        if (cases != SPREAD or report["memory"] != "anonymous_kib"
+                or not 1 <= report.get("value_bytes", 0) <= 64):
+            raise ValueError("unexpected memory comparison")
+        for row in rows:
+            if any(type(row.get(k)) is not int or row[k] <= 0 for k in ("start_kib", "final_kib")):
+                raise ValueError("missing memory measurement")
     rounds, partial = divmod(len(rows), len(names) * len(cases))
     if partial or rounds % len(names):
         raise ValueError("incomplete rotation")
@@ -152,6 +159,11 @@ def main():
             ("Main thread runnable wait as a percentage of elapsed time", lambda r: r["runnable_wait_ms"][0] / (10 * r["seconds"]), ".1f"),
             ("Worst generator p99 in ms", lambda r: max(g["p99_latency_ms"] for g in r["generators"]), ".3f"),
         ]
+    if "memory" in report:
+        print(f'Spread MSET used {report["value_bytes"]} bytes per value.')
+        metrics.append(("Server anonymous memory after verification in MiB", lambda r: r["final_kib"] / 1024, ".2f"))
+        metrics.append(("Anonymous memory growth in MiB",
+                        lambda r: (r["final_kib"] - r["start_kib"]) / 1024, ".2f"))
     before, after = names[0], list(report["sha256"])[-1]
     if before == after:
         before = "Redis"

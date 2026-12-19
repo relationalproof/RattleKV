@@ -128,11 +128,11 @@ def observe_loops(pid, counts):
         counts.extend(pending.result())
 
 
-def run(port, pid, cpus, case, depth, count, *, measurement=None):
+def run(port, pid, cpus, case, depth, count, *, measurement=None, spread_bytes=SIZE):
     if measurement is None:
         measurement = nullcontext()
     if case == "spread":
-        return shard_writes.spread(port, pid, cpus, depth, count, measurement)
+        return shard_writes.spread(port, pid, cpus, depth, count, measurement, spread_bytes)
     if case == "INCR":
         shard_writes.counter(port, pid, cpus, depth, count // 10)
         with measurement:
