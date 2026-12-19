@@ -195,6 +195,26 @@ class Recheck(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cycles"):
             validate_recheck(report)
 
+    def test_grouped_zero_requires_idle_worker(self):
+        report = self.report(REGRESSIONS)
+        events = ("instructions", "branches", "cycles", "branch-misses")
+        for row in report["samples"]:
+            for event in events:
+                row[event] = [5] * row["cores"]
+        worker = next(row for row in report["samples"] if row["cores"] == 4)
+        worker["thread_ms"][-1] = 0
+        for event in events:
+            worker[event][-1] = 0
+        self.assertTrue(validate_recheck(report)[-1])
+        worker["cycles"][-1] = 2
+        with self.assertRaisesRegex(ValueError, "inconsistent counters"):
+            validate_recheck(report)
+        worker["cycles"][-1] = 0
+        for event in events:
+            worker[event][0] = 0
+        with self.assertRaisesRegex(ValueError, "inconsistent counters"):
+            validate_recheck(report)
+
     def test_timed_samples(self):
         report = self.report(PARSER)
         for row in report["samples"]:

@@ -35,8 +35,16 @@ def validate(report):
             if counted:
                 for event in events:
                     counts = row.get(event, [])
-                    if len(counts) != threads or min(counts) < (0 if event == "branch-misses" else 1):
+                    if len(counts) != threads or any(not isinstance(n, int) or n < 0 for n in counts):
                         raise ValueError(f"missing {event} counters {key}")
+                # A dispatch loop may receive no connections. perf reports
+                # numeric zeros for an idle thread and rejects unavailable
+                # events separately. A partially empty group is suspect.
+                for tid, values in enumerate(zip(*(row[e] for e in events), strict=True)):
+                    if tid and cores > 1 and len(events) > 1 and not any(values):
+                        continue
+                    if any(n == 0 and e != "branch-misses" for e, n in zip(events, values, strict=True)):
+                        raise ValueError(f"inconsistent counters {key}")
             elif ("instructions" in row or len(row["generators"]) != 4 or row["seconds"] <= 0
                   or len(row["runnable_wait_ms"]) != threads or row["rps"] != row["requests"] / row["seconds"]):
                 raise ValueError(f"inconsistent timing {key}")
