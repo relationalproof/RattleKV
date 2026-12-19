@@ -21,19 +21,31 @@ const WRONG_TYPE: &[u8] = b"-WRONGTYPE Operation against a key holding the wrong
 fn bulk(out: &mut Vec<u8>, value: &[u8]) {
     // Allow 20 digits for a 64-bit length. Encode backwards
     // so the marker, decimal and terminator form one contiguous header.
-    let mut header = [0u8; 23];
-    header[21] = b'\r';
-    header[22] = b'\n';
-    let mut pos = 21;
+    const SHORT: usize = 128;
+    const HEADER: usize = 23;
+    let mut frame = [0u8; HEADER + SHORT + 2];
+    frame[HEADER - 2] = b'\r';
+    frame[HEADER - 1] = b'\n';
+    let mut pos = HEADER - 2;
     let mut n = value.len();
     loop {
         pos -= 1;
-        header[pos] = b'0' + (n % 10) as u8;
+        frame[pos] = b'0' + (n % 10) as u8;
         n /= 10;
         if n == 0 { break; }
     }
-    header[pos - 1] = b'$';
-    let prefix = &header[pos - 1..];
+    frame[pos - 1] = b'$';
+    // Append a short reply in one Vec operation. Large payloads go
+    // directly to the output buffer to avoid an extra copy.
+    if value.len() <= SHORT {
+        let end = HEADER + value.len();
+        frame[HEADER..end].copy_from_slice(value);
+        frame[end] = b'\r';
+        frame[end + 1] = b'\n';
+        out.extend_from_slice(&frame[pos - 1..end + 2]);
+        return;
+    }
+    let prefix = &frame[pos - 1..HEADER];
     out.reserve(prefix.len() + value.len() + 2);
     out.extend_from_slice(prefix);
     out.extend_from_slice(value);
