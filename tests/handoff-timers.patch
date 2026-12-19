@@ -9,7 +9,7 @@
 
  // Only connection setup, first readiness and close use the shared table.
  // Count idle clients and clients on loan to the store until they close.
-@@ -50,6 +50,9 @@
+@@ -57,6 +57,9 @@
  }
 
  struct Batch {
@@ -19,7 +19,7 @@
      worker: usize,
      clients: Vec<(Client, bool)>,
      parsed: Option<Box<Parsed>>,
-@@ -58,7 +61,7 @@
+@@ -65,7 +68,7 @@
  impl Batch {
      fn new(worker: usize, parse_io: bool) -> Batch {
          let parsed = if parse_io { Some(Box::new(Parsed::new())) } else { None };
@@ -28,7 +28,7 @@
      }
 
      fn run(&mut self, store: &mut Store) {
-@@ -74,7 +77,21 @@
+@@ -81,7 +84,21 @@
 
  fn complete(replies: &Receiver<Batch>, poll: &epoll::Poll, clients: &mut [Option<Client>],
              placement: &Option<Arc<Placement>>) -> Batch {
@@ -50,7 +50,7 @@
      while let Some((mut client, more)) = batch.clients.pop() {
          if let Ok(Action::Keep) = client.deliver(poll, more) {
              let fd = client.stream.as_raw_fd() as usize;
-@@ -93,6 +110,7 @@
+@@ -100,6 +117,7 @@
      poll.add(listen_fd)?;
      let mut clients: Vec<Option<Client>> = Vec::new();
      let mut chunk = [0u8; 65536];
@@ -58,8 +58,8 @@
      let mut batch = Batch::new(worker, parse_io);
      let mut spare = Some(Batch::new(worker, parse_io));
      loop {
-@@ -102,6 +120,8 @@
-         let split = if double && count >= 8 { count / 2 } else { count };
+@@ -113,6 +131,8 @@
+         } else { count };
          for i in 0..count {
              if i == split && !batch.clients.is_empty() {
 +                sequence += 1;
@@ -67,16 +67,16 @@
                  assert!(submit.send(batch).is_ok());
                  batch = spare.take().unwrap();
              }
-@@ -142,6 +162,8 @@
-         // half can be empty after accepts, disconnects or partial writes.
-         // All clients are back on this loop before we poll again.
+@@ -153,6 +173,8 @@
+         // Once both buffers are out, always take the oldest reply before
+         // polling again. A turn with no new work drains the last reply.
          if !batch.clients.is_empty() {
 +            sequence += 1;
 +            batch.sent = if sequence % 31 == 0 { Some(Instant::now()) } else { None };
              assert!(submit.send(batch).is_ok());
-             batch = complete(&replies, &poll, &mut clients, &placement);
-         }
-@@ -193,7 +215,9 @@
+             if mode == Buffers::Rolling {
+                 batch = match spare.take() {
+@@ -212,7 +234,9 @@
                  Err(RecvTimeoutError::Disconnected) => panic!("dispatch frontends exited"),
              }
          };

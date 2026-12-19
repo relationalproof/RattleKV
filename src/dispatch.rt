@@ -49,6 +49,13 @@ impl Placement {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Buffers {
+    Single,
+    Double,
+    Rolling,
+}
+
 struct Batch {
     worker: usize,
     clients: Vec<(Client, bool)>,
@@ -86,7 +93,7 @@ fn complete(replies: &Receiver<Batch>, poll: &epoll::Poll, clients: &mut [Option
     batch
 }
 
-fn frontend(listener: TcpListener, mut poll: epoll::Poll, worker: usize, double: bool, parse_io: bool,
+fn frontend(listener: TcpListener, mut poll: epoll::Poll, worker: usize, mode: Buffers, parse_io: bool,
             placement: Option<Arc<Placement>>,
             submit: SyncSender<Batch>, replies: Receiver<Batch>) -> io::Result<()> {
     let listen_fd = listener.as_raw_fd() as u32;
@@ -96,10 +103,14 @@ fn frontend(listener: TcpListener, mut poll: epoll::Poll, worker: usize, double:
     let mut batch = Batch::new(worker, parse_io);
     let mut spare = Some(Batch::new(worker, parse_io));
     loop {
-        let count = poll.wait(u32::MAX)?;
+        // A missing spare means one batch is still with the owner.
+        // Check for more ready sockets once, without sleeping on epoll.
+        let count = poll.wait(if spare.is_some() { u32::MAX } else { 0 })?;
         // Split a single ready list. Never wait for another socket to fill
         // the second buffer. Small turns keep the single handoff.
-        let split = if double && count >= 8 { count / 2 } else { count };
+        let split = if mode != Buffers::Single && spare.is_some() && count >= 8 {
+            count / 2
+        } else { count };
         for i in 0..count {
             if i == split && !batch.clients.is_empty() {
                 assert!(submit.send(batch).is_ok());
@@ -138,11 +149,18 @@ fn frontend(listener: TcpListener, mut poll: epoll::Poll, worker: usize, double:
                 }
             }
         }
-        // Drain exactly the batches submitted, in FIFO order. The second
-        // half can be empty after accepts, disconnects or partial writes.
-        // All clients are back on this loop before we poll again.
+        // Only the rolling mode can carry a batch into the next turn.
+        // Once both buffers are out, always take the oldest reply before
+        // polling again. A turn with no new work drains the last reply.
         if !batch.clients.is_empty() {
             assert!(submit.send(batch).is_ok());
+            if mode == Buffers::Rolling {
+                batch = match spare.take() {
+                    Some(free) => free,
+                    None => complete(&replies, &poll, &mut clients, &placement),
+                };
+                continue;
+            }
             batch = complete(&replies, &poll, &mut clients, &placement);
         }
         if spare.is_none() {
@@ -151,7 +169,7 @@ fn frontend(listener: TcpListener, mut poll: epoll::Poll, worker: usize, double:
     }
 }
 
-pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize, buffers: usize, parse_io: bool,
+pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize, mode: Buffers, parse_io: bool,
              balanced: bool) -> io::Result<()> {
     listener.set_nonblocking(true)?;
     let mut polls = Vec::new();
@@ -164,6 +182,7 @@ pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize, buffers
         polls.push(poll);
     }
     let placement = if balanced { Some(Arc::new(Placement { targets: Mutex::new(targets) })) } else { None };
+    let buffers = if mode == Buffers::Single { 1 } else { 2 };
     // Both queues must hold every outstanding batch, even if the owner
     // finishes the second while the frontend is still writing the first.
     let (submit, requests) = mpsc::sync_channel::<Batch>((count - 1) * buffers);
@@ -175,7 +194,7 @@ pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize, buffers
         let (reply, rx) = mpsc::sync_channel(buffers);
         replies.push(reply);
         thread::spawn(move || {
-            frontend(socket, poll, worker, buffers == 2, parse_io, table, tx, rx).expect("dispatch frontend failed");
+            frontend(socket, poll, worker, mode, parse_io, table, tx, rx).expect("dispatch frontend failed");
         });
     }
     drop(submit);

@@ -122,6 +122,37 @@ def burst(port, pid, size, empty=None):
                 assert peer.recv(1) == b""
 
 
+def rolling_tails(port, pid):
+    # Every connection needs several turns. Its descriptor can still
+    # be ready for writing while the owner has the client's next batch.
+    data = b"v" * 65526
+    reply = bulk(data)
+    assert len(reply) == 65536
+    with ExitStack() as stack:
+        peers = [stack.enter_context(connect(port)) for _ in range(24)]
+        assert request(peers[0], b"SET", b"rolling-value", data) == b"+OK\r\n"
+        for peer in peers:
+            assert request(peer, b"PING") == b"+PONG\r\n"
+        os.kill(pid, signal.SIGSTOP)
+        try:
+            assert os.WIFSTOPPED(os.waitpid(pid, os.WUNTRACED)[1])
+            for i, peer in enumerate(peers):
+                key = b"counter" + bytes([i])
+                pair = frame(b"GET", b"rolling-value") + frame(b"INCR", key)
+                peer.sendall(frame(b"SET", key, b"0") + pair * 6 + frame(b"ECHO", key))
+                peer.shutdown(socket.SHUT_WR)
+        finally:
+            os.kill(pid, signal.SIGCONT)
+        for i, peer in enumerate(peers):
+            assert receive(peer, 5) == b"+OK\r\n"
+            for n in range(1, 7):
+                expected = reply + b":%d\r\n" % n
+                assert receive(peer, len(expected)) == expected
+            tag = bulk(b"counter" + bytes([i]))
+            assert receive(peer, len(tag)) == tag
+            assert peer.recv(1) == b""
+
+
 def parser_tails(port):
     key = b"count\0\xff"
     add = frame(b"INCR", key)
@@ -178,7 +209,10 @@ def races(buffers, parse):
         expiry(port, 8)
         print("PASS one frontend, large half-closed pipeline and idle expiry")
 
-        if buffers == 2:
+        if buffers == "rolling":
+            rolling_tails(port, pid)
+            print("PASS overlapping reply-limited pipelines with half closes")
+        if buffers in (2, "rolling"):
             for size in (7, 8, 9, 128, 129):
                 burst(port, pid, size)
             for empty in ("first", "last"):
@@ -190,7 +224,7 @@ if __name__ == "__main__":
     invalid_modes()
     print("PASS invalid dispatch counts, buffer depths and conflicting modes")
     for parse in ("owner", "io"):
-        for buffers in (1, 2):
+        for buffers in (1, 2, "rolling"):
             print(f"dispatch parser={parse} buffers={buffers}")
             placement(parse, buffers)
             print("PASS balanced idle, close, refill and burst placement")

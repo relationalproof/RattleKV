@@ -513,9 +513,10 @@ fn main() -> io::Result<()> {
         let count = value.parse::<usize>().expect("invalid dispatch count");
         assert!(count >= 2 && count <= 64, "expected 2..64 dispatch threads including the owner");
         let depth = match buffers.as_deref() {
-            None | Some("1") => 1,
-            Some("2") => 2,
-            _ => panic!("expected RATTLEKV_DISPATCH_BUFFERS=1 or 2"),
+            None | Some("1") => dispatch::Buffers::Single,
+            Some("2") => dispatch::Buffers::Double,
+            Some("rolling") => dispatch::Buffers::Rolling,
+            _ => panic!("expected RATTLEKV_DISPATCH_BUFFERS=1, 2 or rolling"),
         };
         let parse_io = match parser.as_deref() {
             None | Some("owner") => false,
