@@ -30,8 +30,10 @@ CASES = [("GET", 1, 400000), ("SET", 1, 800000), ("SINTERCARD", 1, 320000),
 
 
 def thread_ns(pid):
-    return {path.parent.name: int(path.read_text().split()[0])
-            for path in Path(f"/proc/{pid}/task").glob("*/schedstat")}
+    # CPU execution and runnable queue delay in nanoseconds. Sleeping on
+    # an unavailable lock or in epoll does not count as run queue time.
+    return {path.parent.name: tuple(map(int, path.read_text().split()[:2]))
+            for path in sorted(Path(f"/proc/{pid}/task").glob("*/schedstat"))}
 
 
 def pin_threads(pid, cpus, kind):
@@ -70,9 +72,14 @@ def measure_load(pid, cpus, cmd, depth, requests, load):
     # Redis may start jemalloc background threads during its first burst.
     if not times.keys() <= after.keys():
         raise RuntimeError("server thread exited during sample")
+
+    def thread_ms(field):
+        return [round((v[field] - times.get(k, (0, 0))[field]) / 1e6, 2)
+                for k, v in after.items()]
+
     return dict(command=cmd, pipeline=depth, requests=requests, seconds=elapsed,
                 rps=requests / elapsed, server_cpu_seconds=round(server_cpu, 3),
-                thread_ms=[round((v - times.get(k, 0)) / 1e6, 2) for k, v in after.items()],
+                thread_ms=thread_ms(0), runnable_wait_ms=thread_ms(1),
                 host_busy_fraction=round((end_busy - busy) / (end_total - total), 4),
                 generators=clients)
 

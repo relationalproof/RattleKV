@@ -88,6 +88,7 @@ def main():
     parser.add_argument("--server-cpus", type=int, nargs=4, required=True)
     parser.add_argument("--client-cpus", type=int, nargs=4, required=True)
     parser.add_argument("--rounds", type=int, default=len(MODES))
+    parser.add_argument("--hot-only", action="store_true", help="repeat just the shared hot keys")
     parser.add_argument("--paired", action="store_true", help="alternate only the two four-worker builds")
     parser.add_argument("--scale", type=int, default=1, help="multiply warmup and measured request counts")
     parser.add_argument("--output", type=Path, default=Path("build/shard-writes.json"))
@@ -99,6 +100,7 @@ def main():
         parser.error("scale must be positive")
     if "RATTLEKV_POLL_BUDGET" in os.environ:
         parser.error("unset RATTLEKV_POLL_BUDGET")
+    cases = [case for case in CASES if not args.hot_only or case[0] == "hot"]
     modes = [mode for mode in MODES if not args.paired or mode[2] == 4]
     samples = []
     info = Path("/proc/cpuinfo").read_text().splitlines()
@@ -116,14 +118,14 @@ def main():
             cpus = args.server_cpus[:cores]
             with running_server(kind, ",".join(map(str, cpus)), args.baseline, workers=workers) as (port, pid):
                 pin_threads(pid, cpus, kind)
-                for case, depth, count in CASES if i % 2 == 0 else reversed(CASES):
+                for case, depth, count in cases if i % 2 == 0 else reversed(cases):
                     count *= args.scale
                     measure(port, pid, args.client_cpus, case, depth, count // 10)
                     row = measure(port, pid, args.client_cpus, case, depth, count)
                     samples.append(dict(round=i + 1, server=name, **row))
                     print(i + 1, name, case, depth, round(row["rps"]), flush=True)
             args.output.write_text(json.dumps(report, indent=2) + "\n")
-    for case, depth, _ in CASES:
+    for case, depth, _ in cases:
         print(case, depth, {name: round(statistics.median(
             s["rps"] for s in samples if s["server"] == name and s["layout"] == case
             and s["pipeline"] == depth)) for name, *_ in modes})
