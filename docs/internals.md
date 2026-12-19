@@ -91,8 +91,7 @@ python3 tests/shards.py
 ## Experimental shard owners
 
 `RATTLEKV_OWNERS=N` starts N epoll loops and N stores, with N between
-1 and 64. Choose either this setting or `RATTLEKV_WORKERS` for the
-standalone binary. The [owner implementation](../src/owners.rt) maps a
+1 and 64. The [owner implementation](../src/owners.rt) maps a
 logical shard to `shard % N`. Each store has a preferred loop. The
 owner can hold its write guard across adjacent commands in a single
 input batch. A partition lock still protects remote accesses.
@@ -134,6 +133,40 @@ Concurrent execution and socket transfer are outside the AnTT proofs.
 python3 tests/check.py --owners 4
 python3 tests/check.py --owners 4 --owner-streak 1
 python3 tests/owners.py
+```
+
+## Experimental hybrid sharding
+
+Set only one of `RATTLEKV_HYBRID`, `RATTLEKV_OWNERS` and `RATTLEKV_WORKERS`.
+With `RATTLEKV_HYBRID=N` the standalone server starts 1–64 epoll loops.
+[Hybrid](../src/hybrid.rt) keeps all 64 shared stores. Each loop knows
+which shards prefer it by computing `shard % N`. Data stays in place.
+
+- A candidate run consists of SET, INCR, DEL, MSET or MSETNX frames with
+  the same shard mask and a single preferred loop. Different keys can
+  collide on a shard. The decision uses the command shape before execution,
+  so a failed conditional write can count toward the threshold.
+- A remote loop probes each required write lock in ascending order. If a
+  probe fails, the loop waits for that lock and remembers contention for
+  this run. The next eligible frame at or beyond the fourth moves the
+  socket. A quiet run moves it on the eighth. The receiver executes that
+  frame. Hybrid ignores `RATTLEKV_OWNER_STREAK`.
+- The preferred loop reuses the exact set of write locks for at most 16
+  commands. A change of mask, any other command or the end of dispatch
+  releases all locks and clears the run. Each command checks expiry as
+  usual. The duration of a batch depends on the cost of its commands.
+- Reads and writes spanning multiple preferred loops follow the shared
+  path. GET and shared snapshots cannot trigger migration. A pipeline
+  provides no transaction guarantee across commands.
+
+The [hybrid tests](../tests/hybrid.py) inspect epoll registrations while
+two clients compete on the second shard of a write. They also test
+changes of mask, reversed key order, snapshots, expiry and half-close.
+Concurrency and routing remain outside the AnTT proofs.
+
+```sh
+python3 tests/check.py --hybrid 4
+python3 tests/hybrid.py
 ```
 
 ## One keyspace, four value types

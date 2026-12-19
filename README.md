@@ -3,7 +3,7 @@
 RattleKV is an experimental in-memory key-value server written in
 [Rattle](https://github.com/anthropics/rattle). It supports strings, hashes,
 sets and lists over a subset of Redis's RESP2 protocol. It defaults to
-one Linux event loop and has an experimental multi-core mode. The project
+one Linux event loop and has experimental multi-core modes. The project
 combines AnTT proofs of storage operations with differential tests against
 Redis OSS 7.2.4.
 
@@ -70,7 +70,15 @@ the loop responsible for the keys it repeatedly writes in a pipeline.
 RATTLEKV_OWNERS=4 ./bazel-bin/rattlekv 6380
 ```
 
-Unset both worker and owner counts for the default single store.
+[Hybrid sharding](docs/internals.md#experimental-hybrid-sharding) keeps 64
+shared shards and can move a connection after repeated writes to the
+same shards. Lock contention lowers the handoff threshold.
+
+```sh
+RATTLEKV_HYBRID=4 ./bazel-bin/rattlekv 6380
+```
+
+Choose one mode at a time. Unset all three counts for the default single store.
 
 ### Try a hash
 
