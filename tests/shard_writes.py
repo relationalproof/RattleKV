@@ -40,6 +40,9 @@ def groups(layout):
         return [pool[i][:4] for i in range(4)]
     if layout == "split":
         return split
+    if layout == "overlap":
+        # Each generator writes distinct keys. Only shard 60 overlaps.
+        return [[pool[16 * j + 4 * i][0] for j in range(3)] + [pool[60][i]] for i in range(4)]
     if layout == "colocated":
         # Sixteen distinct shards all prefer loop zero with four loops.
         return [[pool[16 * j + 4 * i][0] for j in range(4)] for i in range(4)]

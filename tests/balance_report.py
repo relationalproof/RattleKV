@@ -1,25 +1,31 @@
-"""Validate a --balance run and print reproducible Markdown tables."""
+"""Validate a --balance or --locks run and print reproducible Markdown tables."""
 import argparse
 import json
 from pathlib import Path
 from statistics import median
 
-from owner_bench import BALANCE_CASES, schedule
+from owner_bench import BALANCE_CASES, LOCK_CASES, LOCK_MODES, schedule
 
 
 def validate(report):
     modes = report["modes"]
     names = [row[0] for row in modes]
-    if (names[:2] not in (["RedisIO4", "Shared"], ["Redis", "Hybrid1"])
-            or names[2:] != ["Hybrid", "Balanced"] or not report["adjacent"]):
-        raise ValueError("expected an adjacent --balance comparison")
+    if not report["adjacent"]:
+        raise ValueError("expected adjacent samples")
+    if modes == [list(m) for m in LOCK_MODES]:
+        workloads = LOCK_CASES
+    elif (names[:2] in (["RedisIO4", "Shared"], ["Redis", "Hybrid1"])
+          and names[2:] == ["Hybrid", "Balanced"]):
+        workloads = BALANCE_CASES
+    else:
+        raise ValueError("unknown comparison")
     samples = report["samples"]
-    rounds, partial = divmod(len(samples), len(BALANCE_CASES) * len(modes))
+    rounds, partial = divmod(len(samples), len(workloads) * len(modes))
     if not rounds or partial:
         raise ValueError("expected complete rounds")
     rows = iter(samples)
     for i in range(rounds):
-        for (name, _, cores, _), cases in schedule(modes, i, True, BALANCE_CASES):
+        for (name, _, cores, _), cases in schedule(modes, i, True, workloads):
             (case, depth, count), = cases
             sample = next(rows)
             actual = tuple(sample[k] for k in ("round", "server", "layout", "pipeline", "requests"))
@@ -28,14 +34,14 @@ def validate(report):
             if (len(sample["generators"]) != 4 or len(sample["thread_ms"]) < cores
                     or sum(sample["thread_ms"]) <= 0 or sample["rps"] != count / sample["seconds"]):
                 raise ValueError(f"inconsistent counters {actual}")
-    return names, rounds
+    return names, rounds, workloads
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
     report = json.loads(parser.parse_args().input.read_text())
-    names, rounds = validate(report)
+    names, rounds, workloads = validate(report)
     rows = report["samples"]
     busy = [s["host_busy_fraction"] for s in rows]
     print(f"Host CPU utilization ranged from {min(busy):.1%} "
@@ -48,17 +54,23 @@ def main():
     ]
     for title, measure, fmt, higher in metrics:
         print(f"\n### {title}\n")
-        print("| Workload | Depth | " + " | ".join(names) + " | vs Hybrid | Wins |")
-        print("|---|---:|---:|---:|---:|---:|---:|---:|")
-        for case, depth, _ in BALANCE_CASES:
+        baselines = ["Hybrid", "Balanced"] if "Locks" in names else ["Hybrid"]
+        headings = ["Workload", "Depth", *names]
+        for base in baselines:
+            headings.extend([f"vs {base}", "Wins"])
+        print("| " + " | ".join(headings) + " |")
+        print("|---|" + "---:|" * (len(headings) - 1))
+        for case, depth, _ in workloads:
             series = {n: [measure(s) for s in rows if s["layout"] == case and s["pipeline"] == depth
                           and s["server"] == n] for n in names}
-            original, balanced = series["Hybrid"], series["Balanced"]
-            wins = sum(b > a if higher else b < a for a, b in zip(original, balanced, strict=True))
-            change = median(balanced) / median(original) - 1
+            trial = series[names[-1]]
             label = f"MSET {case}" if case.islower() else case
-            fields = [label, str(depth), *(format(median(series[n]), fmt) for n in names),
-                      f"{change:+.1%}", f"{wins}/{rounds}"]
+            fields = [label, str(depth), *(format(median(series[n]), fmt) for n in names)]
+            for base in baselines:
+                original = series[base]
+                wins = sum(b > a if higher else b < a for a, b in zip(original, trial, strict=True))
+                change = median(trial) / median(original) - 1
+                fields.extend([f"{change:+.1%}", f"{wins}/{rounds}"])
             print("| " + " | ".join(fields) + " |")
 
 
