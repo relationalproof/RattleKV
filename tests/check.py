@@ -515,19 +515,41 @@ def boundaries(port):
         assert read_reply(s) == bulk(b"v")
 
 
+def wait_for_sleep(pid):
+    deadline = time.monotonic() + 2
+    while Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "S":
+        if time.monotonic() > deadline:
+            raise AssertionError("server did not sleep after the burst")
+        time.sleep(0.005)
+
+
 def idle_after_burst(port, pid):
-    # A stalled client must not keep the event loop spinning. With no
-    # other clients, wait for Linux to report interruptible sleep.
     with connect(port) as s:
         s.sendall(frame(b"PING") * 4096)
         assert receive(s, 4096 * 7) == b"+PONG\r\n" * 4096
-        deadline = time.monotonic() + 2
-        while Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "S":
-            if time.monotonic() > deadline:
-                raise AssertionError("server did not sleep after the burst")
-            time.sleep(0.005)
+        wait_for_sleep(pid)
         s.sendall(frame(b"PING"))
         assert read_reply(s) == b"+PONG\r\n"
+
+    # Repeatedly alternate a burst across sockets with a lone wakeup.
+    # Leave all the other clients stalled in the middle of a frame.
+    with ExitStack() as stack:
+        peers = [stack.enter_context(connect(port)) for _ in range(16)]
+        for wave in range(3):
+            for i, sock in enumerate(peers):
+                sock.sendall(frame(b"PING") + frame(b"ECHO", bytes([wave, i]))[:-2])
+            for sock in peers:
+                assert read_reply(sock) == b"+PONG\r\n"
+            wait_for_sleep(pid)
+            peers[wave].sendall(b"\r\n")
+            assert read_reply(peers[wave]) == bulk(bytes([wave, wave]))
+            wait_for_sleep(pid)
+            for i, sock in enumerate(peers):
+                if i != wave:
+                    sock.sendall(b"\r\n")
+            for i, sock in enumerate(peers):
+                if i != wave:
+                    assert read_reply(sock) == bulk(bytes([wave, i]))
 
 
 def millisecond_deadline(port):
