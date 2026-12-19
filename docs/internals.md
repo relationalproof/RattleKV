@@ -21,10 +21,11 @@ allocations above 1 MiB are released once drained. Connection count and
 total memory are unbounded.
 
 The [RESP parser](../src/resp.rt) decodes canonical two-digit bulk
-lengths with [`bounds::two_digits`](../src/bounds.rt) when filling the
-argument array. The shortest such bulk takes 17 bytes including framing.
-The fast path reserves room for the largest one, 106 bytes, within the
-1 MiB frame limit. It checks the marker, both CRLF pairs and the
+lengths with [`bounds::two_digits`](../src/bounds.rt) in both the
+argument loop and the short-pair path. The shared helper returns a
+payload end relative to the start of the bulk. The argument loop
+reserves room for the longest such bulk, 106 bytes, under the 1 MiB
+frame limit. The helper checks the marker, both CRLF pairs and the
 available payload before advancing. Keys and values remain opaque.
 
 Fragments, other widths and bulks starting closer to the limit use the
@@ -34,9 +35,11 @@ The original loop handles shorter fragments and longer lengths. See
 the [MSET measurements](../results/mset-owner.md).
 
 The default parser recognizes the exact RESP2 prefix `*2\r\n$3\r\n`
-and verifies the CRLF after the three-byte verb. It still validates
-the second bulk with the shared frame-relative decoder, including
-the 1 MiB limit. GET, TTL, DEL, unknown verbs and arity errors all
+and verifies the CRLF after the three-byte verb. The second bulk
+begins 13 bytes into the frame, so a two-digit length always fits
+under the limit. Other lengths use the general decoder at offset 13.
+See the [GET recheck](../results/get-recheck.md) for measurements.
+GET, TTL, DEL, unknown verbs and arity errors all
 go through normal command dispatch. Incomplete or mismatched prefixes
 fall back to the general decoder. The optional I/O indexer continues
 to use the general decoder for the frames it indexes.

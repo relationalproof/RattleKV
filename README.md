@@ -262,6 +262,13 @@ python3 tests/proofs.py
 
 ## Performance
 
+A [GET recheck](results/get-recheck.md) found that CPU scheduling
+contributed to earlier losses at depth 1. Sharing the two-digit
+decoder with GET saved about 19 instructions per request in replay.
+In nine single-thread trials on a shared host, median paired throughput
+was 1.20× Redis at depth 1 and 2.67× at depth 16. The revised server
+beat the previous build in 5/9 rounds at each depth.
+
 [Two-digit RESP bulk lengths](results/mset-owner.md) are decoded
 directly in the argument loop. On four-key MSET with disjoint keys,
 the store owner executed 10.4% and 10.9% fewer instructions in two
