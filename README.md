@@ -270,6 +270,11 @@ reached 1.26× and 2.51× single-threaded Redis in the same experiment.
 Adaptive did not consistently beat both fixed buffering policies.
 It remains opt-in.
 
+[Combining ready clients](results/batch-dispatch.md) reduced handoffs
+by 20.4% on split MSET at depth 16. The extra poll found new input
+only 14.2% of the time. Median matched throughput fell 6.2% relative
+to Rolling, so both new variants remain in the test build.
+
 A [reply channel experiment](results/reply-check.md) held the batch
 thresholds fixed. Skipping the early reply check raised median matched
 throughput by 4.7% on long split MSET pipelines at depth 16. Owner
