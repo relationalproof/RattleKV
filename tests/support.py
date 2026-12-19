@@ -37,7 +37,8 @@ def receive(sock, n):
 
 @contextlib.contextmanager
 def running_server(name, cpu=None, baseline=None, *, poll_budget=None, workers=None, owners=None,
-                   owner_streak=None, hybrid=None, balance=False, locks=False, stdout=subprocess.DEVNULL):
+                   owner_streak=None, hybrid=None, balance=False, locks=False, dispatch=None,
+                   stdout=subprocess.DEVNULL):
     with socket.socket() as s:
         s.bind((HOST, 0))
         port = s.getsockname()[1]
@@ -70,6 +71,12 @@ def running_server(name, cpu=None, baseline=None, *, poll_budget=None, workers=N
         env.pop("RATTLEKV_OWNER_STREAK", None)
         env.pop("RATTLEKV_HYBRID", None)
         env.pop("RATTLEKV_HYBRID_BALANCE", None)
+        env.pop("RATTLEKV_DISPATCH", None)
+        if dispatch is not None:
+            if (name not in ("RattleKV", "Baseline") or not 2 <= dispatch <= 64
+                    or workers is not None or owners is not None or hybrid is not None):
+                raise ValueError((name, workers, owners, hybrid, dispatch))
+            env["RATTLEKV_DISPATCH"] = str(dispatch)
         if balance or locks:
             if hybrid is None or (balance and locks):
                 raise ValueError("choose one hybrid routing policy")

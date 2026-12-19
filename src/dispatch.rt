@@ -1,0 +1,91 @@
+// Each epoll loop lends one batch to the store owner. Registrations never
+// move. Only the originating loop reads, writes or closes these sockets.
+use crate::{Action, Client, Input, Store, accept_client, epoll};
+use std::io;
+use std::net::TcpListener;
+use std::os::fd::AsRawFd;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
+use std::thread;
+use std::time::Duration;
+
+struct Batch {
+    worker: usize,
+    clients: Vec<(Client, bool)>,
+}
+
+fn frontend(listener: TcpListener, budget: epoll::Budget, worker: usize,
+            submit: SyncSender<Batch>, replies: Receiver<Batch>) -> io::Result<()> {
+    let mut poll = epoll::Poll::new(budget)?;
+    let listen_fd = listener.as_raw_fd() as u32;
+    poll.add(listen_fd)?;
+    let mut clients: Vec<Option<Client>> = Vec::new();
+    let mut chunk = [0u8; 65536];
+    let mut batch = Batch { worker, clients: Vec::new() };
+    loop {
+        let count = poll.wait(u32::MAX)?;
+        for i in 0..count {
+            let fd = poll.socket(i);
+            if fd == listen_fd {
+                accept_client(&listener, &poll, &mut clients)?;
+                continue;
+            }
+            let slot = &mut clients[fd as usize];
+            if let Some(mut client) = slot.take() {
+                match client.receive(&mut chunk) {
+                    Ok(Input::Keep) => *slot = Some(client),
+                    Ok(Input::Bytes(n)) => {
+                        client.input.extend_from_slice(&chunk[..n]);
+                        batch.clients.push((client, false));
+                    }
+                    Ok(Input::Close) | Err(_) => {}
+                }
+            }
+        }
+        if batch.clients.is_empty() { continue; }
+        // Wait for this batch before polling again. This bounds the queue
+        // and prevents a second read on a connection with pending replies.
+        assert!(submit.send(batch).is_ok());
+        batch = replies.recv().expect("store owner exited");
+        while let Some((mut client, more)) = batch.clients.pop() {
+            if let Ok(Action::Keep) = client.deliver(&poll, more) {
+                let fd = client.stream.as_raw_fd() as usize;
+                clients[fd] = Some(client);
+            }
+        }
+    }
+}
+
+pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize) -> io::Result<()> {
+    listener.set_nonblocking(true)?;
+    let (submit, requests) = mpsc::sync_channel::<Batch>(count - 1);
+    let mut replies = Vec::new();
+    for worker in 0..count - 1 {
+        let socket = listener.try_clone()?;
+        let tx = submit.clone();
+        let (reply, rx) = mpsc::sync_channel(1);
+        replies.push(reply);
+        thread::spawn(move || {
+            frontend(socket, budget, worker, tx, rx).expect("dispatch frontend failed");
+        });
+    }
+    drop(submit);
+    println!("RattleKV listening on {}", listener.local_addr()?);
+    let mut store = Store::new();
+    loop {
+        // The owner must collect expired keys even when every socket is idle.
+        let wait = store.timeout();
+        let mut batch = if wait == u32::MAX {
+            requests.recv().expect("dispatch frontends exited")
+        } else {
+            match requests.recv_timeout(Duration::from_millis(wait as u64)) {
+                Ok(batch) => batch,
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => panic!("dispatch frontends exited"),
+            }
+        };
+        for (client, more) in &mut batch.clients {
+            *more = client.consume(&mut store, &[]);
+        }
+        assert!(replies[batch.worker].send(batch).is_ok());
+    }
+}

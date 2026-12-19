@@ -837,6 +837,7 @@ def main():
     routing = parser.add_mutually_exclusive_group()
     routing.add_argument("--locks", action="store_true", help="route sustained writes by lock overlap")
     routing.add_argument("--balance", action="store_true", help="limit handoffs to busy hybrid loops")
+    modes.add_argument("--dispatch", type=int, help="use one store owner plus I/O threads (total count)")
     modes.add_argument("--hybrid", type=int, help="exercise adaptive socket handoff across shared shards")
     modes.add_argument("--owners", type=int, help="exercise owner routing and socket handoff")
     parser.add_argument("--owner-streak", type=int, help="remote visits required for socket handoff")
@@ -851,7 +852,7 @@ def main():
                 + list(mixed_sets()) + list(list_commands()) + list(pop_commands()) + list(mixed_lists()))
     with server("Redis") as ref, running_server(
             args.server, workers=args.workers, owners=args.owners, hybrid=args.hybrid,
-            owner_streak=args.owner_streak, balance=args.balance, locks=args.locks) as (port, pid):
+            owner_streak=args.owner_streak, balance=args.balance, locks=args.locks, dispatch=args.dispatch) as (port, pid):
         for i, (expected, actual) in enumerate(zip(check_stream(ref, requests),
                                                   check_stream(port, requests), strict=True)):
             if requests[i][0].upper() in UNORDERED and expected.startswith(b"*"):

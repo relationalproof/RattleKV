@@ -2,6 +2,7 @@
 
 mod affinity;
 mod bounds;
+mod dispatch;
 mod epoll;
 mod expiry;
 mod hashes;
@@ -487,6 +488,14 @@ fn main() -> io::Result<()> {
         Err(_) => epoll::Budget::Fixed(4),
     };
     let balance = std::env::var("RATTLEKV_HYBRID_BALANCE").ok();
+    if let Ok(value) = std::env::var("RATTLEKV_DISPATCH") {
+        assert!(balance.is_none() && std::env::var("RATTLEKV_HYBRID").is_err()
+                && std::env::var("RATTLEKV_OWNERS").is_err() && std::env::var("RATTLEKV_WORKERS").is_err(),
+                "RATTLEKV_DISPATCH requires exclusive use of the listener");
+        let count = value.parse::<usize>().expect("invalid dispatch count");
+        assert!(count >= 2 && count <= 64, "expected 2..64 dispatch threads including the owner");
+        return dispatch::serve(listener, poll_budget, count);
+    }
     if let Ok(value) = std::env::var("RATTLEKV_HYBRID") {
         assert!(std::env::var("RATTLEKV_WORKERS").is_err() && std::env::var("RATTLEKV_OWNERS").is_err(),
                 "choose only one of hybrid, owners or workers");
@@ -528,6 +537,24 @@ fn worker_loop<D: Database>(listener: TcpListener, poll_budget: epoll::Budget, d
     event_loop(listener, epoll::Poll::new(poll_budget)?, db, None)
 }
 
+fn accept_client(listener: &TcpListener, poll: &epoll::Poll, clients: &mut Vec<Option<Client>>) -> io::Result<bool> {
+    match listener.accept() {
+        Ok((stream, _)) => {
+            let key = stream.as_raw_fd() as u32;
+            if let Ok(client) = Client::new(stream) {
+                poll.add(key)?;
+                let index = key as usize;
+                while clients.len() <= index { clients.push(None); }
+                clients[index] = Some(client);
+                return Ok(true);
+            }
+        }
+        Err(e) if retry(&e) || e.kind() == io::ErrorKind::ConnectionAborted => {}
+        Err(e) => return Err(e),
+    }
+    Ok(false)
+}
+
 fn event_loop<D: Database>(listener: TcpListener, mut poll: epoll::Poll, mut db: D,
                             transport: Option<owners::Transport>) -> io::Result<()> {
     listener.set_nonblocking(true)?;
@@ -543,20 +570,7 @@ fn event_loop<D: Database>(listener: TcpListener, mut poll: epoll::Poll, mut db:
         for i in 0..count {
             let fd = poll.socket(i);
             if fd == listen_fd {
-                match listener.accept() {
-                    Ok((stream, _)) => {
-                        let key = stream.as_raw_fd() as u32;
-                        if let Ok(client) = Client::new(stream) {
-                            poll.add(key)?;
-                            let index = key as usize;
-                            while clients.len() <= index { clients.push(None); }
-                            clients[index] = Some(client);
-                            db.opened();
-                        }
-                    }
-                    Err(e) if retry(&e) || e.kind() == io::ErrorKind::ConnectionAborted => {}
-                    Err(e) => return Err(e),
-                }
+                if accept_client(&listener, &poll, &mut clients)? { db.opened(); }
             } else {
                 let index = fd as usize;
                 if index >= clients.len() || clients[index].is_none() {
