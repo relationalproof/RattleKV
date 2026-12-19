@@ -21,16 +21,20 @@ def current(pid):
     return next(loop for loop, count in seen.items() if count == 2)
 
 
-def handoffs(port, pid, threshold):
+def wait_empty(pid):
     deadline = time.monotonic() + 5
     while True:
         try:
             if sorted(registrations(pid).values()) == [1] * 4:
                 break
-        except FileNotFoundError:  # startup probe closing
+        except FileNotFoundError:  # startup probe or previous test connection closing
             pass
         assert time.monotonic() < deadline
         time.sleep(0.005)
+
+
+def handoffs(port, pid, threshold):
+    wait_empty(pid)
     with connect(port) as s:
         assert request(s, b"PING") == b"+PONG\r\n"
         locations = {}

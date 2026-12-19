@@ -1,6 +1,6 @@
 """Observe actual hybrid handoffs and exercise mixed shared/owner pipelines."""
 from contextlib import ExitStack
-from owners import current, expiry, handoffs, pipeline, registrations
+from owners import current, expiry, handoffs, pipeline, registrations, wait_empty
 from shards import (binary_key, conditional_writes, deadlines, distinct_loops,
                     moves, race, snapshots)
 from support import bulk, connect, frame, receive, running_server
@@ -14,6 +14,7 @@ def burst(sock, command, count, reply=OK):
 
 
 def locality(port, pid):
+    wait_empty(pid)
     a, b, c = [binary_key(i, b"locality") for i in (0, 3, 63)]
     one = frame(b"SET", b, b"v")
     both = frame(b"MSET", c, b"v", b, b"v")
@@ -55,6 +56,7 @@ def malformed_tail(port):
 
 
 def contention(port, pid):
+    wait_empty(pid)
     a, b, c = [binary_key(i, b"pressure") for i in (0, 1, 5)]
     with connect(port) as s, connect(port) as writer:
         burst(s, frame(b"SET", a, b"x"), 8)
@@ -64,13 +66,18 @@ def contention(port, pid):
         cmd = frame(b"MSET", b, b"v", c, b"v")
         burst(s, cmd, 4)
         assert registrations(pid) == separate
-        # Contend only on the second lock. Give the other loop enough
-        # outstanding work to overlap a probe despite scheduling jitter.
-        flood = frame(b"SET", c, b"x") * 4096
-        for _ in range(64):
+        # Grow and delete a separate string on just the second shard.
+        # Repeated zero-fills hold the lock much longer than tiny SETs.
+        # Keep each probe in its own round trip so four writes can never
+        # accumulate into an uncontended eight-command handoff.
+        scratch = binary_key(5, b"scratch")
+        flood = (frame(b"SETRANGE", scratch, b"1048575", b"x") + frame(b"DEL", scratch)) * 128
+        replies = b":1048576\r\n:1\r\n" * 128
+        for _ in range(8):
             writer.sendall(flood)
-            burst(s, cmd, 4)
-            assert receive(writer, 5 * 4096) == OK * 4096
+            for _ in range(8):
+                burst(s, cmd, 4)
+            assert receive(writer, len(replies)) == replies
             if sorted(registrations(pid).values()) == [1, 1, 1, 3]:
                 return
         raise AssertionError("no handoff on a contended four-command pipeline")
