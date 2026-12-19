@@ -1,0 +1,28 @@
+--- a/src/kv.rt
++++ b/src/kv.rt
+@@ -12,6 +12,7 @@
+ #[derive(Drop)]
+ pub enum Value {
+     Bytes(Vec<u8>),
++    Short([u8; 24]),
+     Hash(Box<Fields>),
+     Set(Box<Members>),
+     List(Box<Queue>),
+@@ -58,6 +59,7 @@
+     if let Some(value) = rows.get_mut(key) {
+         match value {
+             Value::Bytes(bytes) => overwrite(bytes, data),
++            Value::Short(_) => *value = Value::Bytes(data.to_vec()),
+             Value::Hash(_) => *value = Value::Bytes(data.to_vec()),
+             Value::Set(_) => *value = Value::Bytes(data.to_vec()),
+             Value::List(_) => *value = Value::Bytes(data.to_vec()),
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -246,6 +246,7 @@
+         if n != 2 { return wrong(out, "type"); }
+         match kv::get(&db.rows, args[1]) {
+             Some(Value::Bytes(_)) => out.extend_from_slice(b"+string\r\n"),
++            Some(Value::Short(_)) => out.extend_from_slice(b"+string\r\n"),
+             Some(Value::List(_)) => out.extend_from_slice(b"+list\r\n"),
+             Some(Value::Set(_)) => out.extend_from_slice(b"+set\r\n"),
+             Some(Value::Hash(_)) => out.extend_from_slice(b"+hash\r\n"),
