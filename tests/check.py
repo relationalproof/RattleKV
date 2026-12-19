@@ -9,6 +9,7 @@ from pathlib import Path
 from threading import Barrier
 from expiry_bench import backlog
 from hashes import hash_commands, hash_pairs, mixed_hashes
+from lists import list_commands
 from sets import (UNORDERED, algebra_commands, cardinality_commands, member_set,
                   mixed_sets, move_commands, set_commands)
 from support import REDIS, bulk, connect, frame, receive, running_server, server
@@ -712,7 +713,7 @@ def main():
                 + list(byte_ranges()) + list(mixed_commands()) + list(mixed_strings())
                 + list(hash_commands()) + list(mixed_hashes()) + list(set_commands())
                 + list(algebra_commands()) + list(move_commands()) + list(cardinality_commands())
-                + list(mixed_sets()))
+                + list(mixed_sets()) + list(list_commands()))
     with server("Redis") as ref, running_server("RattleKV") as (port, pid):
         for i, (expected, actual) in enumerate(zip(check_stream(ref, requests),
                                                   check_stream(port, requests), strict=True)):

@@ -6,6 +6,7 @@ mod expiry;
 mod hashes;
 mod integer;
 mod kv;
+mod lists;
 mod resp;
 mod sets;
 mod strings;
@@ -156,6 +157,8 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         else { out.extend_from_slice(b"+OK\r\n"); }
     } else if !cmd.is_empty() && (cmd[0] == b'H' || cmd[0] == b'h') {
         hashes::execute(db, args, out);
+    } else if !cmd.is_empty() && matches!(cmd[0].to_ascii_lowercase(), b'l' | b'r') {
+        lists::execute(db, args, out);
     } else if !cmd.is_empty() && (cmd[0] == b'S' || cmd[0] == b's') {
         sets::execute(db, args, out);
     } else if cmd.eq_ignore_ascii_case(b"TYPE") {

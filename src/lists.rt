@@ -1,0 +1,63 @@
+use crate::{bulk, integer, kv, wrong, Store, WRONG_TYPE};
+use crate::kv::{Queue, Value};
+use std::io::Write;
+
+fn push_all(items: &mut Queue, values: &[&[u8]], left: bool) -> usize {
+    // Applying LPUSH in request order leaves the last argument at the front.
+    for value in values { kv::push(items, value, left); }
+    items.len()
+}
+
+fn push(db: &mut Store, args: &[&[u8]], left: bool, out: &mut Vec<u8>) {
+    if args.len() < 3 { return wrong(out, if left { "lpush" } else { "rpush" }); }
+    let key = args[1];
+    let len = match db.rows.get_mut(key) {
+        Some(Value::List(items)) => push_all(items, &args[2..], left),
+        Some(_) => return out.extend_from_slice(WRONG_TYPE),
+        None => {
+            let mut items = Queue::with_capacity(args.len() - 2);
+            let len = push_all(&mut items, &args[2..], left);
+            kv::put_list(&mut db.rows, key, items);
+            len
+        }
+    };
+    write!(out, ":{}\r\n", len).unwrap();
+}
+
+fn range(items: &Queue, start: i64, stop: i64, out: &mut Vec<u8>) {
+    let len = items.len() as i64;
+    let first = if start < 0 { (len + start).max(0) } else { start };
+    // A negative stop before the head yields an empty range. Clamp to
+    // the last element before converting the inclusive stop to a count.
+    let last = if stop < 0 { len + stop } else { stop.min(len - 1) };
+    if last < first { return out.extend_from_slice(b"*0\r\n"); }
+    write!(out, "*{}\r\n", last - first + 1).unwrap();
+    for i in first as usize..(last + 1) as usize { bulk(out, &items[i]); }
+}
+
+pub fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
+    let cmd = args[0];
+    if cmd.eq_ignore_ascii_case(b"LPUSH") { return push(db, args, true, out); }
+    if cmd.eq_ignore_ascii_case(b"RPUSH") { return push(db, args, false, out); }
+    let bounds = if cmd.eq_ignore_ascii_case(b"LRANGE") {
+        if args.len() != 4 { return wrong(out, "lrange"); }
+        match (integer::parse(args[2]), integer::parse(args[3])) {
+            (Some(start), Some(stop)) => Some((start, stop)),
+            _ => return out.extend_from_slice(integer::INVALID),
+        }
+    } else if cmd.eq_ignore_ascii_case(b"LLEN") {
+        if args.len() != 2 { return wrong(out, "llen"); }
+        None
+    } else {
+        return out.extend_from_slice(b"-ERR unknown command\r\n");
+    };
+    match kv::get(&db.rows, args[1]) {
+        Some(Value::List(items)) => match bounds {
+            Some((start, stop)) => range(items, start, stop, out),
+            None => write!(out, ":{}\r\n", items.len()).unwrap(),
+        },
+        Some(_) => out.extend_from_slice(WRONG_TYPE),
+        None => if bounds.is_some() { out.extend_from_slice(b"*0\r\n"); }
+                else { out.extend_from_slice(b":0\r\n"); },
+    }
+}
