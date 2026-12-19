@@ -1,0 +1,88 @@
+--- a/src/dispatch.rt
++++ b/src/dispatch.rt
+@@ -9,7 +9,7 @@
+ use std::sync::{Arc, Mutex};
+ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
+ use std::thread;
+-use std::time::Duration;
++use std::time::{Duration, Instant};
+
+ // Only connection setup, first readiness and close use the shared table.
+ // Count idle clients and clients on loan to the store until they close.
+@@ -50,6 +50,9 @@
+ }
+
+ struct Batch {
++    sent: Option<Instant>,
++    started: Option<Instant>,
++    finished: Option<Instant>,
+     worker: usize,
+     clients: Vec<(Client, bool)>,
+     parsed: Option<Box<Parsed>>,
+@@ -58,7 +61,7 @@
+ impl Batch {
+     fn new(worker: usize, parse_io: bool) -> Batch {
+         let parsed = if parse_io { Some(Box::new(Parsed::new())) } else { None };
+-        Batch { worker, clients: Vec::new(), parsed }
++        Batch { sent: None, started: None, finished: None, worker, clients: Vec::new(), parsed }
+     }
+
+     fn run(&mut self, store: &mut Store) {
+@@ -74,7 +77,21 @@
+
+ fn complete(replies: &Receiver<Batch>, poll: &epoll::Poll, clients: &mut [Option<Client>],
+             placement: &Option<Arc<Placement>>) -> Batch {
++    let waiting = Instant::now();
+     let mut batch = replies.recv().expect("store owner exited");
++    if let Some(sent) = batch.sent {
++        let received = Instant::now();
++        let started = batch.started.unwrap();
++        let finished = batch.finished.unwrap();
++        // Only the time inside recv counts as frontend wait. Execution
++        // can overlap the rest of a turn, including the previous flush.
++        let queue = started.duration_since(waiting).as_nanos();
++        let run = finished.duration_since(waiting.max(started)).as_nanos();
++        let wake = received.duration_since(waiting.max(finished)).as_nanos();
++        println!("handoff {} {} {} {} {} {} {}", batch.clients.len(),
++                 (started - sent).as_nanos(), (finished - started).as_nanos(),
++                 queue, run, wake, (received - waiting).as_nanos());
++    }
+     while let Some((mut client, more)) = batch.clients.pop() {
+         if let Ok(Action::Keep) = client.deliver(poll, more) {
+             let fd = client.stream.as_raw_fd() as usize;
+@@ -93,6 +110,7 @@
+     poll.add(listen_fd)?;
+     let mut clients: Vec<Option<Client>> = Vec::new();
+     let mut chunk = [0u8; 65536];
++    let mut sequence = 0usize;
+     let mut batch = Batch::new(worker, parse_io);
+     let mut spare = Some(Batch::new(worker, parse_io));
+     loop {
+@@ -102,6 +120,8 @@
+         let split = if double && count >= 8 { count / 2 } else { count };
+         for i in 0..count {
+             if i == split && !batch.clients.is_empty() {
++                sequence += 1;
++                batch.sent = if sequence % 31 == 0 { Some(Instant::now()) } else { None };
+                 assert!(submit.send(batch).is_ok());
+                 batch = spare.take().unwrap();
+             }
+@@ -142,6 +162,8 @@
+         // half can be empty after accepts, disconnects or partial writes.
+         // All clients are back on this loop before we poll again.
+         if !batch.clients.is_empty() {
++            sequence += 1;
++            batch.sent = if sequence % 31 == 0 { Some(Instant::now()) } else { None };
+             assert!(submit.send(batch).is_ok());
+             batch = complete(&replies, &poll, &mut clients, &placement);
+         }
+@@ -193,7 +215,9 @@
+                 Err(RecvTimeoutError::Disconnected) => panic!("dispatch frontends exited"),
+             }
+         };
++        if batch.sent.is_some() { batch.started = Some(Instant::now()); }
+         batch.run(&mut store);
++        if batch.sent.is_some() { batch.finished = Some(Instant::now()); }
+         assert!(replies[batch.worker].send(batch).is_ok());
+     }
+ }

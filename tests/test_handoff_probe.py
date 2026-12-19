@@ -1,0 +1,28 @@
+"""Validate accounting for partial overlap with reply-channel waits."""
+import unittest
+
+from handoff_probe import summarize
+
+
+class HandoffProbe(unittest.TestCase):
+    def test_split_wait(self):
+        # Three positions for the start of recv, before execution,
+        # during execution, and after a reply is already available.
+        data = (b"handoff 1 20 50 15 50 10 75\n"
+                b"handoff 3 20 50 0 20 10 30\n"
+                b"handoff 2 20 50 0 0 5 5\n") * 10
+        edge = b"handoff 9 10 11 9 11 0 20\n"
+        self.assertEqual(summarize(edge + data + edge),
+                         dict(batches=30, entries=60, queued=600, execution=1500,
+                              queue_wait=150, execution_wait=700, reply_wait=250, wait=1100))
+
+    def test_reject_inconsistent_samples(self):
+        for line in (b"1 10 11 10 11 4 24", b"1 10 11 11 11 4 26", b"1 10 11 0 12 0 12"):
+            with self.assertRaises(ValueError):
+                summarize((b"handoff " + line + b"\n") * 32)
+        with self.assertRaises(ValueError):
+            summarize(b"")
+
+
+if __name__ == "__main__":
+    unittest.main()
