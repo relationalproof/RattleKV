@@ -88,6 +88,14 @@ The experiment counts open sockets, including idle clients.
 RATTLEKV_HYBRID=4 RATTLEKV_HYBRID_BALANCE=1 ./bazel-bin/rattlekv 6380
 ```
 
+For sustained writes, [lock-aware routing](docs/internals.md#lock-aware-routing)
+groups clients using overlapping shards and spreads independent writers
+across loops. This policy can put all traffic for a hot shard on one loop.
+
+```sh
+RATTLEKV_HYBRID=4 RATTLEKV_HYBRID_BALANCE=locks ./bazel-bin/rattlekv 6380
+```
+
 ### Try a hash
 
 Store related fields under one key. On a fresh key HSET returns `2`.
@@ -196,7 +204,7 @@ Redis data types, scripting, replication and clustering are outside the current 
 - [Bounds and command contracts](src/bounds.rt) cover decimal length parsing,
   bulk payload endpoints, string growth, MSET pair counts, the NX/XX decision,
   the bounds and update rules for both adaptive polling modes, and the
-  admission threshold for hybrid handoffs.
+  admission threshold and loop ranking for hybrid handoffs.
 - [Differential and integration tests](tests/check.py) exercise the full server.
   The suite compares 44,099 RESP2 replies with Redis. For unordered replies,
   it validates framing and compares hash pairs or set members. Tests cover

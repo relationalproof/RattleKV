@@ -207,6 +207,49 @@ python3 tests/check.py --hybrid 4 --balance
 python3 tests/balance.py
 ```
 
+### Lock-aware routing
+
+Set `RATTLEKV_HYBRID_BALANCE=locks` together with `RATTLEKV_HYBRID=N`.
+This policy uses overlap among write locks to decide which sockets
+benefit from sharing a loop. Data stays in the same 64 stores.
+
+The [directory](../src/affinity.rt) records each loop's writer count,
+the union of its writers' shard masks and a reference count per shard.
+A socket contributes at most one mask. Registration and removal share a
+mutex, taken without any store lock. The steady path for a matching mask
+skips that mutex and reuses ordered write locks for up to 16 commands.
+
+1. A new mask must meet the normal eligibility and repetition rules.
+   The loop probes locks even on the original preferred loop. A failed
+   probe on an earlier command allows a decision on the fourth write.
+   Otherwise it takes eight. Reads, short runs and writes across multiple
+   original owners cannot establish or replace a mask.
+2. On qualification, remove the socket's previous contribution. Choose
+   the loop with the most shards in common. When all overlaps are zero,
+   choose the loop with the fewest registered writers. Ties keep the
+   original preferred loop if it is tied for best, then the lowest
+   qualifying loop number. Record the new contribution atomically with
+   the choice. The [AnTT contract](../src/bounds.rt) covers the pairwise
+   ranking decision. Synchronization and socket lifetimes rely on tests.
+3. If the loop changes, the socket carries its mask and unexecuted
+   request to the destination. Closing it removes its contribution.
+   Shards used by other writers retain their reference counts.
+
+Two different keys can share a lock. An idle client retains its last
+qualifying mask until it changes or disconnects. If a new writer overlaps
+several existing groups, the policy picks one of them. It does not move
+the other sockets or guarantee a globally optimal assignment.
+
+The [integration tests](../tests/affinity.py) inspect epoll placement
+through hot and disjoint phases without reconnecting. They also exercise
+partial overlap, reversed keys, expiry, half-close, malformed frames and
+concurrent increments.
+
+```sh
+python3 tests/check.py --hybrid 4 --locks
+python3 tests/affinity.py
+```
+
 ## One keyspace, four value types
 
 Each top-level key maps to a single [value](../src/kv.rt). A string holds
