@@ -23,14 +23,14 @@ CONTROLS = ("RedisIO4", 2, "rolling", *POLICIES)
 FOCUS = [("split", 16, 3840000)]
 
 
-def trials(focus, rounds):
+def trials(focus, rounds, *, policies=POLICIES, controls=CONTROLS, focused=FOCUS):
     if rounds <= 0 or rounds % 6:
         raise ValueError("use complete blocks of six rounds")
-    orders = list(permutations(POLICIES))
+    orders = list(permutations(policies))
     for i in range(rounds):
         shift = i % 6
-        modes = orders[shift] if focus else CONTROLS[shift:] + CONTROLS[:shift]
-        cases = FOCUS if focus else HANDOFF_CASES
+        modes = orders[shift] if focus else controls[shift:] + controls[:shift]
+        cases = focused if focus else HANDOFF_CASES
         for case in (cases if i % 2 == 0 else cases[::-1]):
             for mode in modes:
                 yield i + 1, mode, *case
@@ -104,7 +104,7 @@ def probe_report(data):
               round(100 * (total("polls") - total("productive")) / total("entries"), 2))
 
 
-def sample(binary, args, *, schedule=trials, instrument=measure):
+def sample(binary, args, *, schedule=trials, instrument=measure, interval=31):
     rows = []
     for i, mode, case, depth, count in schedule(args.focus, args.rounds):
         kind = "RedisIO4" if mode == "RedisIO4" else "Baseline"
@@ -128,7 +128,7 @@ def sample(binary, args, *, schedule=trials, instrument=measure):
                 clients_per_generator=CLIENTS, random_keys=KEYS, value_bytes=SIZE,
                 redis=subprocess.check_output([REDIS / "redis-server", "--version"], text=True).strip(),
                 sha256=hashlib.sha256(binary.read_bytes()).hexdigest(), focus=args.focus,
-                rounds=args.rounds, samples=rows, **({"interval": 31} if args.probe else {}),
+                rounds=args.rounds, samples=rows, **({"interval": interval} if args.probe else {}),
                 **({"accept": "balanced"} if args.balanced else {}))
 
 

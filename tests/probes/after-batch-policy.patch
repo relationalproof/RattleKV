@@ -1,0 +1,75 @@
+--- a/src/dispatch.rt
++++ b/src/dispatch.rt
+@@ -60,6 +60,7 @@
+ }
+
+ struct Batch {
++    before_extra: usize,
+     worker: usize,
+     clients: Vec<(Client, bool)>,
+     parsed: Option<Box<Parsed>>,
+@@ -68,7 +69,7 @@
+ impl Batch {
+     fn new(worker: usize, parse_io: bool) -> Batch {
+         let parsed = if parse_io { Some(Box::new(Parsed::new())) } else { None };
+-        Batch { worker, clients: Vec::new(), parsed }
++        Batch { before_extra: 0, worker, clients: Vec::new(), parsed }
+     }
+
+     // A large read may contain a pipeline even with only one client.
+@@ -132,6 +133,7 @@
+                 // Clients in the first list are still absent from slots.
+                 if !gather || batch.clients.is_empty() || batch.clients.len() >= 8 { break; }
+                 gather = false;
++                batch.before_extra = batch.clients.len();
+                 count = poll.more()?;
+                 if count == 0 { break; }
+                 i = 0;
+@@ -235,6 +237,12 @@
+     drop(submit);
+     println!("RattleKV listening on {}", listener.local_addr()?);
+     let mut store = Store::new();
++    let mut batches = 0usize;
++    let mut entries = 0usize;
++    let mut commands = 0usize;
++    let mut extra = 0usize;
++    let mut useful = 0usize;
++    let mut added = 0usize;
+     loop {
+         // The owner must collect expired keys even when every socket is idle.
+         let wait = store.timeout();
+@@ -248,6 +256,34 @@
+             }
+         };
+         batch.run(&mut store);
++        // Only the isolated MSET workload uses this build. Count actual
++        // five-byte OK replies, including reads with a partial pipeline.
++        batches += 1;
++        entries += batch.clients.len();
++        for (client, _) in &batch.clients {
++            let out = &client.out;
++            if out.len() >= 5 && out[0] == b'+' && out[1] == b'O' && out[2] == b'K' {
++                assert!(out.len() % 5 == 0);
++                commands += out.len() / 5;
++            }
++        }
++        if batch.before_extra > 0 {
++            extra += 1;
++            if batch.clients.len() > batch.before_extra {
++                useful += 1;
++                added += batch.clients.len() - batch.before_extra;
++            }
++            batch.before_extra = 0;
++        }
++        if batches == 128 {
++            println!("work {} {} {} {} {}", entries, commands, extra, useful, added);
++            batches = 0;
++            entries = 0;
++            commands = 0;
++            extra = 0;
++            useful = 0;
++            added = 0;
++        }
+         assert!(replies[batch.worker].send(batch).is_ok());
+     }
+ }

@@ -55,8 +55,9 @@ def wait_counts(pid, counts):
         time.sleep(0.005)
 
 
-def placement(parse, buffers):
-    with running_server("RattleKV", dispatch=4, buffers=buffers, parse=parse,
+def placement(parse, buffers, binary=None):
+    target = "Baseline" if binary else "RattleKV"
+    with running_server(target, baseline=binary, dispatch=4, buffers=buffers, parse=parse,
                         accept="balanced") as (port, pid), ExitStack() as stack:
         before = wait_counts(pid, [0, 0, 0])
         groups = {loop: [] for loop in before}
@@ -92,7 +93,7 @@ def placement(parse, buffers):
         wait_counts(pid, [21, 21, 22])
 
 
-def burst(port, pid, size, empty=None, increments=32):
+def burst(port, pid, size, empty=None, increments=32, *, closed_prefix=0):
     # A single frontend sees all ready sockets together. Queue the entire
     # burst before letting the disposable server return from epoll_wait.
     with ExitStack() as stack:
@@ -104,7 +105,8 @@ def burst(port, pid, size, empty=None, increments=32):
         try:
             assert os.WIFSTOPPED(os.waitpid(pid, os.WUNTRACED)[1])
             for i, peer in enumerate(peers):
-                if (empty == "first" and i < size // 2) or (empty == "last" and i >= size // 2):
+                if (i < closed_prefix or (empty == "first" and i < size // 2)
+                        or (empty == "last" and i >= size // 2)):
                     peer.shutdown(socket.SHUT_WR)
                     continue
                 tag = bytes([i, 0, 255])
@@ -210,8 +212,10 @@ def parser_tails(port):
         assert request(s, b"GET", key) == bulk(b"9")
 
 
-def races(buffers, parse):
-    with running_server("RattleKV", dispatch=4, buffers=buffers, parse=parse) as (port, pid), ExitStack() as stack:
+def races(buffers, parse, binary=None):
+    target = "Baseline" if binary else "RattleKV"
+    with (running_server(target, baseline=binary, dispatch=4, buffers=buffers, parse=parse) as (port, pid),
+          ExitStack() as stack):
         clients = distinct_loops(port, pid, stack, loops=3)
         assert len(list(Path(f"/proc/{pid}/task").iterdir())) == 4
         before = registrations(pid)
@@ -225,7 +229,7 @@ def races(buffers, parse):
         deadlines(clients)
         assert registrations(pid) == before
         print("PASS cross-loop increments, snapshots, conditional writes, moves and deadlines")
-    with running_server("RattleKV", dispatch=2, buffers=buffers, parse=parse) as (port, pid):
+    with running_server(target, baseline=binary, dispatch=2, buffers=buffers, parse=parse) as (port, pid):
         parser_tails(port)
         print("PASS argument budget, partial frames and errors after full reply buffers")
         pipeline(port, 8)
@@ -235,11 +239,16 @@ def races(buffers, parse):
         if buffers == "adaptive":
             adaptive_boundaries(port, pid)
             print("PASS adaptive client and byte thresholds with incomplete frames")
-        if buffers in ("rolling", "adaptive"):
+        if buffers in ("rolling", "adaptive", "whole", "gather"):
             rolling_tails(port, pid)
             print("PASS overlapping reply-limited pipelines with half closes")
-        if buffers in (2, "rolling", "adaptive"):
-            for size in (7, 8, 9, 128, 129):
+        if buffers in (2, "rolling", "adaptive", "whole", "gather"):
+            if buffers == "gather":
+                # Leave seven live reads among the first 128 notifications,
+                # then queue more than one extra pass can accept.
+                burst(port, pid, 249, closed_prefix=121)
+                print("PASS closed prefix and more than 120 additional clients")
+            for size in (1, 7, 8, 9, 128, 129):
                 burst(port, pid, size)
             for empty in ("first", "last"):
                 burst(port, pid, 16, empty)
