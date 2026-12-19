@@ -2,6 +2,7 @@
 
 mod bounds;
 mod epoll;
+mod integer;
 mod resp;
 
 use std::collections::HashMap;
@@ -70,6 +71,12 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
             put(db, args[2 * i + 1], args[2 * i + 2]);
         }
         out.extend_from_slice(b"+OK\r\n");
+    } else if cmd.eq_ignore_ascii_case(b"INCR") {
+        if n != 2 { return wrong(out, "incr"); }
+        integer::change(db, args[1], 1, out);
+    } else if cmd.eq_ignore_ascii_case(b"DECR") {
+        if n != 2 { return wrong(out, "decr"); }
+        integer::change(db, args[1], -1, out);
     } else if cmd.eq_ignore_ascii_case(b"EXISTS") {
         if n < 2 { return wrong(out, "exists"); }
         let mut present = 0;

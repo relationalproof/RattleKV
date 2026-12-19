@@ -25,6 +25,20 @@ def commands():
                 (b"exIsts", b"\xff\x00", b"dup", b"absent", b"dup"),
                 (b"EXISTS", *([b"dup"] * 31)), (b"DEL", b"\xff\x00"),
                 (b"EXISTS", b"\xff\x00")]
+    for command in (b"incr", b"DeCr"):
+        yield (command,)
+        yield (command, b"counter", b"extra")
+        yield (b"DEL", b"counter")
+        yield (command, b"counter")
+        yield (b"GET", b"counter")
+        for value in (b"0", b"1", b"-1", b"", b" 1", b"1 ", b"01", b"-0", b"+1",
+                      b"1.0", b"1\x00", b"\xff", b"-", b"-01", b"9" * 100,
+                      b"-9223372036854775809", b"9223372036854775808",
+                      b"-9223372036854775808", b"9223372036854775807",
+                      b"-9223372036854775807", b"9223372036854775806"):
+            yield (b"SET", b"counter", value)
+            yield (command, b"counter")
+            yield (b"GET", b"counter")
     # Check every supported argument count, including the odd tails.
     for n in range(32):
         yield (b"MSET", *[str(i).encode() for i in range(n)])
