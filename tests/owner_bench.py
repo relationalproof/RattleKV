@@ -54,6 +54,13 @@ DOUBLE_MODES = [*DISPATCH_MODES[:2], *DOUBLE_PAIR]
 PARSE_PAIR = [DOUBLE_PAIR[-1], ("Parsed", "RattleKV", 4, {"dispatch": 4, "buffers": 2, "parse": "io"})]
 PARSE_MODES = [*DISPATCH_MODES[:2], *PARSE_PAIR]
 
+EXECUTION_PAIR = [("OldDouble", "Baseline", 4, {"dispatch": 4, "buffers": 2}), DOUBLE_PAIR[-1]]
+EXECUTION_MODES = [*LOCK_MODES[:2], ("OldSingle", "Baseline", 1, {}), ("Single", "RattleKV", 1, {}),
+                   *EXECUTION_PAIR]
+EXECUTION_CASES = DISPATCH_CASES + [("SINTERCARD", 16, 320000)]
+EXECUTION_SINGLE = [m for m in EXECUTION_MODES if m[2] == 1]
+EXECUTION_LONG = [(case, 16, 1280000) for case in ("INCR", "hot", "SINTERCARD")]
+
 LOCK_GET_CASES = [("GET", 16, 1280000)]
 LOCK_GET_MODES = [m for m in LOCK_MODES if m[0] in ("Hybrid", "Locks")]
 
@@ -148,6 +155,9 @@ def main():
     parser.add_argument("--server-cpus", type=int, nargs=4, required=True)
     parser.add_argument("--client-cpus", type=int, nargs=4, required=True)
     comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument("--execution-baseline", type=Path, help="compare command changes on one and four CPUs")
+    comparison.add_argument("--execution-single-baseline", type=Path, help="rotate one-CPU Redis and both builds")
+    comparison.add_argument("--execution-hot-baseline", type=Path, help="alternate two builds on longer hot pipelines")
     comparison.add_argument("--parse-io", action="store_true", help="compare RESP parser placement and both Redis modes")
     comparison.add_argument("--parse-hot", action="store_true", help="alternate parser placement on longer hot pipelines")
     comparison.add_argument("--double", action="store_true", help="compare dispatch buffer depths and both Redis modes")
@@ -186,6 +196,14 @@ def main():
     if args.dispatch or args.dispatch_hot:
         modes = DISPATCH_MODES
         workloads = DISPATCH_HOT_CASES if args.dispatch_hot else DISPATCH_CASES
+    baseline = (args.execution_baseline or args.execution_single_baseline
+                or args.execution_hot_baseline or args.connection_baseline)
+    if args.execution_single_baseline:
+        modes, workloads = EXECUTION_SINGLE, EXECUTION_LONG
+    if args.execution_baseline:
+        modes, workloads = EXECUTION_MODES, EXECUTION_CASES
+    if args.execution_hot_baseline:
+        modes, workloads = EXECUTION_PAIR, DISPATCH_HOT_CASES
     if args.parse_io:
         modes, workloads = PARSE_MODES, DISPATCH_CASES
     if args.parse_hot:
@@ -200,11 +218,17 @@ def main():
         modes, workloads = LOCK_GET_MODES, LOCK_GET_CASES
     adjacent = any((args.paired, args.hybrid, args.equal_cpus, args.balance, args.balance_control,
                     args.locks, args.locks_get, args.dispatch, args.dispatch_hot, args.double, args.double_hot,
-                    args.parse_io, args.parse_hot))
+                    args.parse_io, args.parse_hot, args.execution_baseline, args.execution_hot_baseline,
+                    args.execution_single_baseline))
     if args.connection_baseline:
         modes.append(("Connection", "Baseline", 4, {"owners": 4, "owner_streak": 4}))
     if args.rounds is None:
-        args.rounds = 8 if adjacent and not (args.locks or args.dispatch or args.dispatch_hot) else len(modes)
+        if args.execution_hot_baseline:
+            args.rounds = 12
+        elif args.execution_baseline or args.execution_single_baseline:
+            args.rounds = 6
+        else:
+            args.rounds = 8 if adjacent and not (args.locks or args.dispatch or args.dispatch_hot) else len(modes)
     cpus = {*args.server_cpus, *args.client_cpus}
     if len(cpus) != 8 or not cpus <= os.sched_getaffinity(0) or args.rounds < 1:
         parser.error("choose eight distinct available CPUs and at least one round")
@@ -221,15 +245,15 @@ def main():
                   modes=modes, paired=args.paired, adjacent=adjacent, samples=samples)
     if args.dispatch_hot:
         report["dispatch_hot"] = True
-    if args.equal_cpus:
+    if args.equal_cpus or args.execution_baseline or args.execution_single_baseline:
         report.update(set_sizes=[10000, 1000], overlap=500, limit=10, tenth_match=21)
-    if args.connection_baseline:
-        report["baseline_sha256"] = hashlib.sha256(args.connection_baseline.read_bytes()).hexdigest()
+    if baseline:
+        report["baseline_sha256"] = hashlib.sha256(baseline.read_bytes()).hexdigest()
     start = resume(args.output, report, workloads, args.rounds) if args.resume else 0
     for i in range(start, args.rounds):
         for (name, kind, cores, options), cases in schedule(modes, i, adjacent, workloads):
             cpus = args.server_cpus[:cores]
-            with running_server(kind, ",".join(map(str, cpus)), args.connection_baseline, **options) as (port, pid):
+            with running_server(kind, ",".join(map(str, cpus)), baseline, **options) as (port, pid):
                 shard_bench.pin_threads(pid, cpus, kind)
                 for case, depth, count in cases:
                     row = run(port, pid, args.client_cpus, case, depth, count)

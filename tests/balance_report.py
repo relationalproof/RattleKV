@@ -5,7 +5,8 @@ from pathlib import Path
 from statistics import median
 
 from owner_bench import (BALANCE_CASES, DISPATCH_CASES, DISPATCH_HOT_CASES, DISPATCH_MODES,
-                         DOUBLE_MODES, DOUBLE_PAIR, LOCK_CASES, LOCK_GET_CASES, LOCK_GET_MODES, LOCK_MODES,
+                         DOUBLE_MODES, DOUBLE_PAIR, EXECUTION_CASES, EXECUTION_MODES, EXECUTION_PAIR,
+                         EXECUTION_LONG, EXECUTION_SINGLE, LOCK_CASES, LOCK_GET_CASES, LOCK_GET_MODES, LOCK_MODES,
                          PARSE_MODES, PARSE_PAIR, schedule)
 
 
@@ -19,6 +20,12 @@ def validate(report):
     elif modes in ([list(m) for m in DOUBLE_MODES], [list(m) for m in PARSE_MODES]):
         workloads = DISPATCH_CASES
     elif modes in ([list(m) for m in DOUBLE_PAIR], [list(m) for m in PARSE_PAIR]):
+        workloads = DISPATCH_HOT_CASES
+    elif modes == [list(m) for m in EXECUTION_MODES]:
+        workloads = EXECUTION_CASES
+    elif modes == [list(m) for m in EXECUTION_SINGLE]:
+        workloads = EXECUTION_LONG
+    elif modes == [list(m) for m in EXECUTION_PAIR]:
         workloads = DISPATCH_HOT_CASES
     elif modes == [list(m) for m in LOCK_MODES]:
         workloads = LOCK_CASES
@@ -62,10 +69,10 @@ def main():
         ("Server CPU in microseconds per command", lambda s: sum(s["thread_ms"]) * 1000 / s["requests"], ".3f", False),
         ("Worst generator p99 in milliseconds", lambda s: max(g["p99_latency_ms"] for g in s["generators"]), ".3f", False),
     ]
-    if "Parsed" in names:
+    if "Parsed" in names or "OldDouble" in names:
         metrics.append(("Main thread CPU in nanoseconds per command",
                         lambda s: s["thread_ms"][0] * 1e6 / s["requests"], ".1f", False))
-    for mode in ("Dispatch", "Double", "Parsed"):
+    for mode in ("Dispatch", "OldDouble", "Double", "Parsed"):
         if mode not in names:
             continue
         print(f"\n### Store owner time in {mode}\n")
@@ -81,7 +88,11 @@ def main():
     for title, measure, fmt, higher in metrics:
         print(f"\n### {title}\n")
         baselines = ["Hybrid", "Balanced"] if "Locks" in names and "Balanced" in names else ["Hybrid"]
-        if "Parsed" in names:
+        if "OldDouble" in names:
+            baselines = ["OldDouble"]
+        elif "OldSingle" in names:
+            baselines = ["OldSingle"]
+        elif "Parsed" in names:
             baselines = ["Double"]
         elif "Double" in names:
             baselines = ["Dispatch"]
