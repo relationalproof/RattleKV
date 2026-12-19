@@ -740,6 +740,33 @@ def counter_boundaries(port):
         assert expected == actual, (req, expected, actual)
 
 
+def counter_digits(port):
+    # Validate every possible byte at the beginning, middle and end of
+    # the fast path, then cross into the signed parser at 19 digits.
+    key = b"decimal:validation"
+    requests = [(b"SET", key, b"0")]
+    replies = [b"+OK\r\n"]
+    invalid = b"-ERR value is not an integer or out of range\r\n"
+    for width in (1, 18, 19):
+        for i in sorted({0, width // 2, width - 1}):
+            for byte in range(256):
+                token = b"1" * i + bytes([byte]) + b"1" * (width - i - 1)
+                requests.append((b"INCRBY", key, token))
+                if token.isdigit() and (width == 1 or not token.startswith(b"0")) and int(token) < 2**63:
+                    replies.append(b":" + token + b"\r\n")
+                elif token.startswith(b"-") and width > 1:
+                    replies.append(b":" + token + b"\r\n")
+                else:
+                    replies.append(invalid)
+                    continue
+                requests.append((b"SET", key, b"0"))
+                replies.append(b"+OK\r\n")
+    requests.append((b"GET", key))
+    replies.append(bulk(b"0"))
+    for req, want, got in zip(requests, replies, check_stream(port, requests), strict=True):
+        assert got == want, (req, want, got)
+
+
 def command_names(port, *, strict_length=True):
     # Only ASCII case can vary. Probe every possible byte at each position
     # and lengths on both sides of three without matching error text.
@@ -929,6 +956,7 @@ def main():
         for name, target in (("Redis", ref), (args.server, port)):
             try:
                 counter_boundaries(target)
+                counter_digits(target)
                 command_names(target, strict_length=name != "Redis")
                 write_names(target, strict_length=name != "Redis")
                 pop_names(target, strict_length=name != "Redis")
