@@ -133,6 +133,25 @@ pub fn card_end(args: &[&[u8]]) -> Result<usize, &'static [u8]> {
     Ok(count + 2)
 }
 
+// Two inputs need neither a collection of source references nor a result
+// set. Resolve both types before returning zero for a missing key.
+fn count_pair(db: &Store, keys: &[&[u8]], limit: usize) -> Result<usize, ()> {
+    let a = lookup(db, keys[0])?;
+    let b = lookup(db, keys[1])?;
+    let (small, large) = match (a, b) {
+        (Some(x), Some(y)) => if x.len() <= y.len() { (x, y) } else { (y, x) },
+        _ => return Ok(0),
+    };
+    let mut count = 0;
+    for (member, _) in small.iter() {
+        if kv::exists(large, member) {
+            count += 1;
+            if count == limit { break; }
+        }
+    }
+    Ok(count)
+}
+
 fn cardinality(db: &Store, args: &[&[u8]], out: &mut Vec<u8>) {
     if args.len() < 3 { return wrong(out, "sintercard"); }
     let end = match card_end(args) {
@@ -152,7 +171,13 @@ fn cardinality(db: &Store, args: &[&[u8]], out: &mut Vec<u8>) {
         };
         i += 2;
     }
-    match combine(db, &args[2..end], Operation::Count(limit), &mut Members::new()) {
+    let keys = &args[2..end];
+    let answer = if keys.len() == 2 {
+        count_pair(db, keys, limit)
+    } else {
+        combine(db, keys, Operation::Count(limit), &mut Members::new())
+    };
+    match answer {
         Ok(count) => write!(out, ":{}\r\n", count).unwrap(),
         Err(()) => out.extend_from_slice(WRONG_TYPE),
     }
