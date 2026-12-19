@@ -35,7 +35,7 @@
  use std::net::{TcpListener, TcpStream};
  use std::os::fd::AsRawFd;
 
-@@ -412,7 +413,8 @@
+@@ -414,7 +415,8 @@
 
      // Only read when no response is queued. A slow reader must never stall
      // unrelated sockets or cause the server to buffer unlimited output.
@@ -45,13 +45,14 @@
          let read = if self.writing {
              if !self.flush()? { return Ok(Action::Keep); }
              if self.closing { return Ok(Action::Close); }
-@@ -425,9 +427,17 @@
+@@ -427,10 +429,18 @@
                  Err(e) => return Err(e),
              }
          };
 +        let received = if sample { Some(Instant::now()) } else { None };
+         db.begin(self.affinity);
          let more = self.consume(db, &chunk[..read]);
-         if let Some(id) = db.finish() { return Ok(Action::Move(id)); }
+         if let Some(id) = db.finish(&mut self.affinity) { return Ok(Action::Move(id)); }
 +        let consumed = if sample { Some(Instant::now()) } else { None };
          let writing = !self.flush()? || more;
 +        if let (Some(t0), Some(t1), Some(t2)) = (start, received, consumed) {
@@ -63,7 +64,7 @@
          if self.closing && !writing { return Ok(Action::Close); }
          if self.writing != writing {
              poll.set_writing(self.stream.as_raw_fd() as u32, writing)?;
-@@ -481,9 +491,15 @@
+@@ -484,9 +494,15 @@
      // Linux assigns the lowest free descriptor on accept. Keep one slot
      // per descriptor so an epoll notification needs no hash lookup.
      let mut clients: Vec<Option<Client>> = Vec::new();
@@ -79,7 +80,7 @@
          for i in 0..count {
              let fd = poll.socket(i);
              if fd == listen_fd {
-@@ -509,7 +525,7 @@
+@@ -512,7 +528,7 @@
                      }
                  }
                  if let Some(Some(client)) = clients.get_mut(index) {
@@ -88,7 +89,7 @@
                          Action::Keep => {}
                          Action::Close => clients[index] = None,
                          Action::Move(dest) => {
-@@ -521,5 +537,12 @@
+@@ -524,5 +540,12 @@
                  }
              }
          }

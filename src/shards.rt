@@ -160,20 +160,24 @@ impl Database for Worker {
         write_many(&self.stores, mask, args, out);
     }
 
-    // The loop that scheduled a deadline must wake for it even if the client
-    // leaves. Other loops may collect it first. Never hold two locks here.
     fn timeout(&mut self) -> u32 {
-        let mut wait = u32::MAX;
-        let mut pending = self.armed;
-        while pending != 0 {
-            let index = pending.trailing_zeros() as usize;
-            let delay = self.stores[index].write().unwrap().timeout();
-            if delay == u32::MAX { self.armed &= !(1u64 << index); }
-            wait = wait.min(delay);
-            pending &= pending - 1;
-        }
-        wait
+        timeout(&self.stores, &mut self.armed)
     }
+}
+
+// The loop that scheduled a deadline must wake for it even if the client
+// leaves. Other loops may collect it first. Never hold two locks here.
+pub fn timeout(stores: &[RwLock<Store>], armed: &mut u64) -> u32 {
+    let mut wait = u32::MAX;
+    let mut pending = *armed;
+    while pending != 0 {
+        let index = pending.trailing_zeros() as usize;
+        let delay = stores[index].write().unwrap().timeout();
+        if delay == u32::MAX { *armed &= !(1u64 << index); }
+        wait = wait.min(delay);
+        pending &= pending - 1;
+    }
+    wait
 }
 
 pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize) -> io::Result<()> {
