@@ -1,0 +1,89 @@
+use crate::{bulk, kv, wrong, Store, WRONG_TYPE};
+use crate::kv::{Members, Value};
+use std::io::Write;
+
+fn lookup<'a>(db: &'a Store, key: &[u8]) -> Result<Option<&'a Members>, ()> {
+    match kv::get(&db.rows, key) {
+        Some(Value::Set(members)) => Ok(Some(members.as_ref())),
+        Some(_) => Err(()),
+        None => Ok(None),
+    }
+}
+
+fn insert(members: &mut Members, names: &[&[u8]]) -> usize {
+    let mut count = 0;
+    for name in names {
+        if kv::add_member(members, name) { count += 1; }
+    }
+    count
+}
+
+fn add(db: &mut Store, key: &[u8], names: &[&[u8]]) -> Result<usize, ()> {
+    match db.rows.get_mut(key) {
+        Some(Value::Set(members)) => Ok(insert(members, names)),
+        Some(_) => Err(()),
+        None => {
+            let mut members = Members::new();
+            let count = insert(&mut members, names);
+            kv::put_set(&mut db.rows, key, members);
+            Ok(count)
+        }
+    }
+}
+
+fn remove(db: &mut Store, key: &[u8], names: &[&[u8]]) -> Result<usize, ()> {
+    let mut count = 0;
+    match db.rows.get_mut(key) {
+        Some(Value::Set(members)) => {
+            for name in names {
+                if kv::remove(members.as_mut(), name).is_some() { count += 1; }
+            }
+            if members.is_empty() { db.remove(key); }
+        }
+        Some(_) => return Err(()),
+        None => {}
+    }
+    Ok(count)
+}
+
+fn emit(members: &Members, out: &mut Vec<u8>) {
+    write!(out, "*{}\r\n", members.len()).unwrap();
+    for (name, _) in members.iter() { bulk(out, name); }
+}
+
+pub fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
+    let cmd = args[0];
+    let n = args.len();
+    let add_names = cmd.eq_ignore_ascii_case(b"SADD");
+    if add_names || cmd.eq_ignore_ascii_case(b"SREM") {
+        if n < 3 { return wrong(out, if add_names { "sadd" } else { "srem" }); }
+        let changed = if add_names { add(db, args[1], &args[2..]) }
+            else { remove(db, args[1], &args[2..]) };
+        return match changed {
+            Ok(count) => write!(out, ":{}\r\n", count).unwrap(),
+            Err(()) => out.extend_from_slice(WRONG_TYPE),
+        };
+    }
+    let (name, arity) = if cmd.eq_ignore_ascii_case(b"SISMEMBER") { ("sismember", 3) }
+        else if cmd.eq_ignore_ascii_case(b"SMISMEMBER") { ("smismember", 3) }
+        else if cmd.eq_ignore_ascii_case(b"SMEMBERS") { ("smembers", 2) }
+        else if cmd.eq_ignore_ascii_case(b"SCARD") { ("scard", 2) }
+        else { return out.extend_from_slice(b"-ERR unknown command\r\n"); };
+    if n < arity || (name != "smismember" && n > arity) { return wrong(out, name); }
+    let members = match lookup(db, args[1]) {
+        Ok(value) => value,
+        Err(()) => return out.extend_from_slice(WRONG_TYPE),
+    };
+    if name == "scard" {
+        write!(out, ":{}\r\n", members.map_or(0, |m| m.len())).unwrap();
+    } else if name == "smembers" {
+        if let Some(m) = members { emit(m, out); }
+        else { out.extend_from_slice(b"*0\r\n"); }
+    } else {
+        if name == "smismember" { write!(out, "*{}\r\n", n - 2).unwrap(); }
+        for i in 2..n {
+            let present = members.map_or(false, |m| kv::exists(m, args[i]));
+            out.extend_from_slice(if present { b":1\r\n" } else { b":0\r\n" });
+        }
+    }
+}

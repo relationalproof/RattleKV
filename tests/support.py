@@ -86,3 +86,23 @@ def running_server(name, cpu=None, baseline=None, *, poll_budget=None):
 def server(name, cpu=None, baseline=None):
     with running_server(name, cpu, baseline) as (port, _):
         yield port
+
+
+def bulk_array(reply):
+    """Decode a non-null array of non-null bulk strings, checking RESP framing."""
+    header, data = reply.split(b"\r\n", 1)
+    count = int(header[1:])
+    assert header == b"*%d" % count and count >= 0
+    parts = []
+    pos = 0
+    for _ in range(count):
+        end = data.index(b"\r\n", pos)
+        length = int(data[pos + 1:end])
+        assert length >= 0 and data[pos:end] == b"$%d" % length
+        pos = end + 2
+        parts.append(data[pos:pos + length])
+        pos += length
+        assert data[pos:pos + 2] == b"\r\n"
+        pos += 2
+    assert pos == len(data)
+    return parts

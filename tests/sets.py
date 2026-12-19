@@ -1,0 +1,68 @@
+"""Redis comparisons for unordered set replies and shared key semantics."""
+from support import bulk_array
+
+UNORDERED = {b"SMEMBERS"}
+
+
+def member_set(reply):
+    members = bulk_array(reply)
+    unique = set(members)
+    assert len(unique) == len(members), "duplicate set member"
+    return unique
+
+
+def set_commands():
+    key, member = b"set:\xff\0", b"\0\r\n\xff"
+    for cmd, arity in [(b"SADD", 3), (b"SREM", 3), (b"SISMEMBER", 3),
+                       (b"SMISMEMBER", 3), (b"SCARD", 2), (b"SMEMBERS", 2)]:
+        for n in range(arity - 1):
+            yield (cmd, *[key] * n)
+        if cmd in (b"SISMEMBER", b"SCARD", b"SMEMBERS"):
+            yield (cmd, *[key] * arity)
+    for setup in [None, (b"SET", key, b"x"), (b"HSET", key, b"f", b"x")]:
+        yield (b"DEL", key)
+        if setup:
+            yield setup
+            yield (b"SADD", key, member)
+        yield (b"SCARD", key)
+        yield (b"SMEMBERS", key)
+        yield (b"SISMEMBER", key, member)
+        yield (b"SMISMEMBER", key, member, b"", member)
+        yield (b"SREM", key, member)
+        yield (b"TYPE", key)
+    yield (b"DEL", key)
+    yield (b"sAdD", key, member, member, b"", b"1", b"01", b"-0", b"0")
+    yield (b"TYPE", key)
+    yield (b"EXPIREAT", key, b"4102444800")
+    yield (b"SADD", key, b"", member, b"0")
+    yield (b"smismember", key, member, b"", b"not here", b"0", member)
+    yield (b"sismember", key, member)
+    yield (b"srem", key, member, member, b"01")
+    yield (b"scard", key)
+    yield (b"smembers", key)
+    for cmd in [(b"GET",), (b"GETDEL",), (b"GETSET", b"bad"), (b"GETEX", b"PERSIST"),
+                (b"SET", b"x", b"GET"), (b"SETNX", b"x"), (b"GETRANGE", b"0", b"-1"),
+                (b"STRLEN",), (b"APPEND", b"x"), (b"SETRANGE", b"1", b"x"),
+                (b"INCR",), (b"HSET", b"f", b"x"), (b"HDEL", b"f"), (b"HGETALL",),
+                (b"MGET", key), (b"MSETNX", b"x", b"untouched", b"x")]:
+        yield (cmd[0], key, *cmd[1:])
+        yield (b"SMEMBERS", key)
+        yield (b"EXPIRETIME", key)
+    yield (b"TYPE", b"untouched")
+    yield (b"SREM", key, b"", b"1", b"-0", b"0")
+    yield (b"TYPE", key)
+    yield (b"PTTL", key)
+    yield (b"SADD", key, b"x")
+    yield (b"TTL", key)
+    yield (b"EXPIREAT", key, b"4102444800")
+    yield (b"SET", key, b"str", b"XX", b"KEEPTTL")
+    yield (b"EXPIRETIME", key)
+    yield (b"DEL", key)
+    # Cross Redis's compact integer encoding threshold, then add binary data.
+    for i in range(0, 600, 30):
+        yield (b"SADD", key, *[str(j).encode() for j in range(i, i + 30)])
+    yield (b"SMEMBERS", key)
+    yield (b"SADD", key, member, b"123", b"0123")
+    yield (b"SMISMEMBER", key, *[str(j).encode() for j in range(590, 620)])
+    yield (b"SMEMBERS", key)
+    yield (b"DEL", key)

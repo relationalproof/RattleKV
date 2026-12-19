@@ -1,4 +1,5 @@
 """RESP2 differential cases for hash commands and shared key semantics."""
+from support import bulk_array
 
 
 def hash_commands():
@@ -97,21 +98,9 @@ def hash_commands():
 def hash_pairs(reply):
     # HGETALL guarantees field/value adjacency, but field order can vary.
     # Keep duplicates visible and check every RESP length and delimiter.
-    header, data = reply.split(b"\r\n", 1)
-    count = int(header[1:])
-    assert header == b"*%d" % count and count >= 0 and count % 2 == 0
-    parts = []
-    pos = 0
-    for _ in range(count):
-        end = data.index(b"\r\n", pos)
-        length = int(data[pos + 1:end])
-        assert length >= 0 and data[pos:end] == b"$%d" % length
-        pos = end + 2
-        parts.append(data[pos:pos + length])
-        pos += length
-        assert data[pos:pos + 2] == b"\r\n"
-        pos += 2
-    assert pos == len(data)
+    parts = bulk_array(reply)
+    count = len(parts)
+    assert count % 2 == 0
     assert len(set(parts[::2])) == count // 2
     return sorted(zip(parts[::2], parts[1::2], strict=True))
 

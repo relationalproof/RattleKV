@@ -9,6 +9,7 @@ from pathlib import Path
 from threading import Barrier
 from expiry_bench import backlog
 from hashes import hash_commands, hash_pairs, mixed_hashes
+from sets import UNORDERED, member_set, set_commands
 from support import REDIS, bulk, connect, frame, receive, running_server, server
 
 
@@ -689,11 +690,13 @@ def mixed_frames(port):
 def main():
     requests = (list(commands()) + list(deadline_commands()) + list(string_options())
                 + list(byte_ranges()) + list(mixed_commands()) + list(mixed_strings())
-                + list(hash_commands()) + list(mixed_hashes()))
+                + list(hash_commands()) + list(mixed_hashes()) + list(set_commands()))
     with server("Redis") as ref, running_server("RattleKV") as (port, pid):
         for i, (expected, actual) in enumerate(zip(check_stream(ref, requests),
                                                   check_stream(port, requests), strict=True)):
-            if requests[i][0].upper() == b"HGETALL" and expected.startswith(b"*"):
+            if requests[i][0].upper() in UNORDERED and expected.startswith(b"*"):
+                assert member_set(expected) == member_set(actual), (i, requests[i])
+            elif requests[i][0].upper() == b"HGETALL" and expected.startswith(b"*"):
                 assert hash_pairs(expected) == hash_pairs(actual), (i, requests[i])
             else:
                 assert expected == actual, (i, requests[i], expected, actual)
