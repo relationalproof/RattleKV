@@ -56,19 +56,25 @@ there. A 64-bit mask deduplicates shards. Workers acquire locks in
 ascending shard order regardless of key order and hold them until the
 command completes. No lock is held during socket I/O.
 
-- GET, MGET, EXISTS and SINTERCARD use shared locks. Readers check absolute
-  deadlines against one timestamp taken after acquiring the locks.
+- GET, MGET, EXISTS, SINTERCARD, SUNION, SINTER and SDIFF use shared
+  locks. Readers check absolute deadlines against one timestamp taken
+  after acquiring the locks. Set algebra builds an owned result and
+  releases the locks before encoding the members.
 - Other commands use exclusive locks. A single-shard request runs directly
-  on that store. For multiple shards, the worker moves the affected entries
-  and deadlines into a temporary store, runs the usual command once, then
-  returns the remaining entries to their shards even on error replies.
-  Repeated keys move once. This preserves aliases and avoids copying
-  collection contents, but adds map and timer updates.
-- A worker tracks shards with pending timers after each exclusive command.
-  Its next epoll timeout includes those shards even after the client leaves.
-  Several workers can wake for the same timer. Each holds one lock at a
-  time during cleanup and processes at most 64 expired keys per shard per
-  turn. Many active timer queues can increase lock traffic.
+  on that store. A cross-shard write uses the same command functions via
+  a view of the locked stores. Keys, values and timers stay on their
+  original shards. MSETNX checks every key before the first write.
+  SMOVE validates both types before removing a member. Set STORE commands
+  finish computing their result before replacing an overlapping source.
+- Multi-key writers check expiry at one timestamp after locking. MSET
+  unconditionally replaces each value and clears its deadline. No current
+  multi-key command adds a timer. A new command that schedules a deadline
+  must also arm the worker that scheduled it.
+- A worker tracks shards with pending timers after single-shard exclusive
+  commands. Its next epoll timeout includes those shards even after the
+  client leaves. Several workers can wake for the same timer. Each holds
+  one lock at a time during cleanup and processes at most 64 expired keys
+  per shard per turn. Many active timer queues can increase lock traffic.
 
 The locking protocol and concurrent execution are outside the AnTT proofs.
 Run the [cross-worker tests](../tests/shards.py) on Linux with access to

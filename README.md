@@ -194,6 +194,13 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Cross-shard MSET](results/shard-writes.md) now updates the locked
+stores in place. With four workers and pipeline depth 16, throughput
+rose 80–94% across two runs on split and hot keys. On the same four
+hot keys, the six-round comparison reached 2.26M commands/s with four
+workers, 2.88M with one sharded worker and 1.52M with Redis 7.2.4.
+Unpipelined throughput and p99 varied across runs.
+
 The [multi-core comparison](results/shards.md) uses four load generators
 and 64 connections. Across GET, SET and SINTERCARD LIMIT 10 at depths 1
 and 16, four workers served 1.66–2.20× as many requests per second as
