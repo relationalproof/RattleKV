@@ -4,7 +4,13 @@
 
 ## Request handling
 
-One level-triggered Linux [epoll loop](../src/epoll.rt) owns all clients and the hash map.
+One level-triggered Linux [epoll loop](../src/epoll.rt) owns all clients and
+the keyspace. A vector indexed by socket descriptor holds optional clients.
+Closing a client clears the slot and drops its buffers. A new connection
+reusing that descriptor starts with empty buffers. This avoids hashing on
+each event. Slot storage remains allocated up to the highest descriptor
+seen, including any gaps caused by inherited descriptors.
+
 Each turn reads at most 64 KiB and stops dispatching after replies reach 64 KiB.
 Complete requests are parsed directly from the shared read buffer. Only
 incomplete requests and deferred pipeline tails need per-client input storage.
@@ -12,6 +18,13 @@ A single MGET reply can approach 31 MiB when a large key is requested repeatedly
 Partial writes resume on writable events before more input is read. Output
 allocations above 1 MiB are released once drained. Connection count and
 total memory are unbounded.
+
+The [dispatcher](../src/main.rt) checks the three bytes of GET and SET
+with ASCII case folding after checking the command length. Both use the
+same parser and expiry handling as the other commands. For bulk replies
+up to 128 bytes of payload, the encoder builds the header, payload and
+trailing CRLF together on the stack and appends them in one operation.
+Larger payloads bypass the extra stack copy.
 
 ## One keyspace, two value types
 
@@ -118,8 +131,10 @@ and concurrent updates. For HGETALL the [comparison](../tests/hashes.py)
 validates the array and bulk lengths, rejects duplicate fields and compares
 sorted pairs. Twelve clients contend for one SET NX or HSETNX. Eight
 clients share a counter and must collectively receive each integer from
-1 through 4,096 exactly once. The suite checks behavior without measuring
-line or branch coverage.
+1 through 4,096 exactly once. The suite also checks all ASCII casings of GET
+and SET, invalid command names with single-byte substitutions, and 160
+clients holding partial requests across three waves of reconnects. These
+checks exercise behavior without measuring line or branch coverage.
 
 Run `python3 tests/proofs.py` to check the proofs against deliberate
 implementation mistakes. This builds a temporary Bazel package under
@@ -161,4 +176,11 @@ values after warmup and checks the final field values and count
 after each case. Use `--compare-auto` to include an adaptive run of the
 same binary.
 
-The [benchmark report](../results/README.md) includes the build and comparison commands.
+The [GET benchmark](../tests/get_bench.py) runs reads alone. It verifies all
+preloaded values before warmup and after each timed case. Multiple
+`--baseline` arguments add named builds to the rotation. Pass `--poll-budgets 8 auto`
+to compare two overrides with the default. Use `--perf` on a host
+with access to the Linux user instruction counter. Without it, rates,
+latencies, CPU time and context switches are still recorded. See the
+[GET profile](../results/get.md) for measurements and reproduction steps.
+The [benchmark report](../results/README.md) includes earlier comparisons.

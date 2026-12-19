@@ -5,6 +5,9 @@ SET and GET. Throughput gains ranged from 51.0% to 80.2%. At depth 1,
 the lead varied by workload and run. The default remains four probes
 during bursts to limit CPU use.
 
+The [follow-up GET profile](get.md) compares the next build with both
+versions below, including user instructions and scheduling measurements.
+
 ## Hash field updates and reads
 
 [Six rounds of raw samples](hash.json) cover one hash named `bench:hash`

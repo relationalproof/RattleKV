@@ -107,7 +107,7 @@ replication and clustering are outside the current scope.
   bulk payload endpoints, string growth, MSET pair counts, the NX/XX decision
   and the adaptive polling window.
 - [Differential and integration tests](tests/check.py) exercise the full server.
-  The suite compares 28,538 RESP2 replies with Redis. It checks HGETALL by
+  The suite compares 28,621 RESP2 replies with Redis. It checks HGETALL by
   field/value pair because ordering can differ. Additional tests cover
   concurrent writes, backpressure, expiration and pipelines up to depth 512.
 
@@ -131,29 +131,28 @@ python3 tests/proofs.py
 
 ## Performance
 
-At pipeline depth 16, adaptive polling delivered **80.2% more HSETs/s**
-and **67.8% more HGETs/s** than Redis 7.2.4. It led in all six rounds
-for both commands. The workload randomly overwrote and read 10,000 fields
-in one preloaded hash.
+The [GET profile](results/get.md) compares Redis OSS 7.2.4 with RattleKV
+before and after adding hashes. With no pipelining, the latest default
+build used **11.8% fewer user instructions per GET** than the first hash
+build. Throughput rose 1.4% and was within 0.3% of the string-only build.
 
-| Pipeline depth | Server | HSET/s | HGET/s | CPU µs/command |
-| ---: | --- | ---: | ---: | ---: |
-| 1 | Redis 7.2.4 | 328,457 | 321,189 | 2.019 |
-| 1 | Default | 321,938 | 322,451 | 1.625 |
-| 1 | Adaptive | 337,133 | 334,188 | 2.062 |
-| 16 | Redis 7.2.4 | 2,489,111 | 2,660,627 | 0.325 |
-| 16 | Default | 4,348,155 | 4,270,700 | 0.156 |
-| 16 | Adaptive | 4,484,305 | 4,464,308 | 0.166 |
+In a separate eight-round GET comparison without profiling, adaptive
+polling led Redis by 1.5% and won five rounds. It used 35.3% more server
+CPU per GET than the default. RattleKV keeps the default at four
+nonblocking epoll probes during bursts.
 
-The table shows medians on a shared host. Each server used one CPU with
-persistence disabled. One load generator used 16 loopback connections
-and 64-byte values. Without pipelining, adaptive polling led Redis by
-2.6% and 4.0% but used 26.9% more server CPU per command than the default.
-RattleKV defaults to four nonblocking epoll probes during bursts.
+| Polling mode | GET/s | CPU µs/GET | p99 (µs) |
+| --- | ---: | ---: | ---: |
+| Redis 7.2.4 | 344,684 | 1.850 | 39 |
+| RattleKV default | 337,555 | 1.450 | 39 |
+| RattleKV 8 probes | 338,124 | 1.500 | 39 |
+| RattleKV adaptive | 349,860 | 1.962 | 39 |
 
-The [benchmark report](results/README.md) includes raw samples and separate
-SET/GET results. At depth 1, default GET throughput fell 4.6% and 7.1%
-against the previous build in two runs. The cause is still open.
+At pipeline depth 16, default RattleKV delivered **36.3% more GETs/s**
+than Redis in the profiling run, winning all eight rounds. These are
+medians from a shared host with one server CPU, 16 loopback connections,
+10,000 preloaded keys, 64-byte values and persistence disabled. See the
+[earlier hash comparison](results/README.md) for HSET and HGET results.
 
 To try adaptive polling, start the server with the following setting.
 
@@ -161,9 +160,10 @@ To try adaptive polling, start the server with the following setting.
 RATTLEKV_POLL_BUDGET=auto ./bazel-bin/rattlekv 6380
 ```
 
-To compare both modes locally, install Linux `taskset` and select two
+To compare polling modes locally, install Linux `taskset` and select two
 logical CPUs on separate physical cores. The harness starts its own servers.
 
 ```sh
+python3 tests/get_bench.py --server-cpu 9 --client-cpu 14 --poll-budgets 8 auto
 python3 tests/bench.py --server-cpu 9 --client-cpu 14 --hash --compare-auto --rounds 6
 ```
