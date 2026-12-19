@@ -106,6 +106,11 @@ clients share a counter and must collectively receive each integer from
 1 through 4,096 exactly once. The suite checks behavior without measuring
 line or branch coverage.
 
+Run `python3 tests/proofs.py` to check the proofs against deliberate
+implementation mistakes. This builds a temporary Bazel package under
+`build/` and checks that each mutation fails the intended obligation.
+The working source files are left untouched.
+
 ## Reproduce the comparison
 
 The reference build downloads a SHA-256-pinned source archive and runs make

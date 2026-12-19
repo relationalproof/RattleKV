@@ -1,0 +1,52 @@
+"""Check that selected bad implementations fail their own AnTT contracts."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+from support import ROOT
+
+
+# Match the failed obligation by name. A syntax error or a tool failure
+# should never count as a successful negative test.
+MUTATIONS = [
+    ("bounds", "bulk_end", "size > available - start - 2", "size > available - start - 1"),
+    ("bounds", "mset_pairs", "argc < 3 || argc % 2 == 0", "argc < 3"),
+    ("bounds", "may_set", "if nx { !present }", "if nx { present }"),
+    ("kv", "overwrite", "data.clone_into(value);", "value.clear();"),
+]
+
+
+def main():
+    rattle = (ROOT / os.environ.get("RATTLE_DIR", "../../rattle/rattle")).resolve()
+    bazel = Path(os.environ.get("BAZEL", rattle / "build/bazel"))
+    executable = bazel.resolve() if bazel.is_file() else "bazel"
+    # A separate package protects the working sources and reuses the
+    # already checked standard library in this workspace's Bazel cache.
+    (ROOT / "build").mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=ROOT / "build", prefix="mutation_") as tmp:
+        work = Path(tmp)
+        shutil.copy2(ROOT / "BUILD.bazel", work)
+        for name in ["proofs", "src"]:
+            shutil.copytree(ROOT / name, work / name)
+        target = f"//build/{work.name}:rattlekv"
+        build = [executable, "build", f"--override_module=rattle={rattle}", target]
+        subprocess.run(build, cwd=ROOT, check=True)
+        for module, function, before, after in MUTATIONS:
+            path = work / "src" / f"{module}.rt"
+            original = path.read_text()
+            if original.count(before) != 1:
+                raise ValueError(f"Update mutation for {module}.{function}")
+            path.write_text(original.replace(before, after))
+            result = subprocess.run(build, cwd=ROOT, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True)
+            path.write_text(original)
+            diagnostic = f"error: `{module}-{function}` has goals that its tactic doesn't prove"
+            if result.returncode == 0 or diagnostic not in result.stdout:
+                raise AssertionError(f"Expected {diagnostic}\n{result.stdout}")
+            print(f"PASS rejected mutation in {module}.{function}", flush=True)
+
+
+if __name__ == "__main__":
+    main()
