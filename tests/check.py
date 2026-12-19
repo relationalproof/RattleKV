@@ -251,6 +251,26 @@ def mixed_commands():
     yield (b"DEL", *keys)
 
 
+def mixed_strings():
+    rng = random.Random(2302)
+    keys = [b"str:" + rng.randbytes(3) for _ in range(8)]
+    for _ in range(2048):
+        key, other = rng.choices(keys, k=2)
+        value = rng.choice([b"", b"1", b"-3", b"42", b"\xff\x00", rng.randbytes(8)])
+        start, end = [str(rng.randint(-16, 16)).encode() for _ in range(2)]
+        yield rng.choice([
+            (b"SETRANGE", key, start, value), (b"APPEND", key, value),
+            (b"INCRBY", key, value), (b"DECRBY", key, value),
+            (b"GETDEL", key), (b"GETSET", key, value),
+            (b"SETNX", key, value), (b"MSETNX", key, value, other, b"4"),
+            (b"SET", key, value, b"PXAT", b"4102444800123"),
+            (b"SETEX", key, b"600", value), (b"PSETEX", key, b"600000", value),
+            (b"GETRANGE", key, start, end), (b"STRLEN", key),
+        ])
+        yield (b"MGET", key, other)
+    yield (b"DEL", *keys)
+
+
 def check_stream(port, requests):
     with connect(port) as s:
         # Drain large ECHO replies before sending another large request.
@@ -574,7 +594,7 @@ def mixed_frames(port):
 
 def main():
     requests = (list(commands()) + list(deadline_commands()) + list(string_options())
-                + list(byte_ranges()) + list(mixed_commands()))
+                + list(byte_ranges()) + list(mixed_commands()) + list(mixed_strings()))
     with server("Redis") as ref, running_server("RattleKV") as (port, pid):
         for i, (expected, actual) in enumerate(zip(check_stream(ref, requests),
                                                   check_stream(port, requests), strict=True)):
@@ -602,7 +622,7 @@ def main():
             millisecond_deadline(target)
         expiration(ref, port, pid)
         print("PASS idle expiry, renewal, cancellation and TTL preservation")
-        backlog(port, pid, 4096)
+        backlog(port, pid, 4096, check_strings=True)
         print("PASS reads and conditional writes while 4,096 keys expire")
         boundaries(port)
         print("PASS 1 MiB frame limit and failed SET NX leaves data intact")

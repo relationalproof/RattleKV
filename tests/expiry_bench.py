@@ -10,7 +10,7 @@ import time
 from support import bulk, connect, frame, receive, running_server
 
 
-def backlog(port, pid, count):
+def backlog(port, pid, count, *, check_strings=False):
     # Only the dedicated child created by running_server is stopped. Queue
     # work during the pause so the first reply includes any synchronous sweep.
     keys = [b"wave:%08d" % i for i in range(count)]
@@ -31,6 +31,12 @@ def backlog(port, pid, count):
         a, b, c, d, e, f, g, h, i = keys[-9:]
         commands = [(b"PING",), (b"MGET", a, b), (b"DEL", c, d), (b"EXISTS", e, f),
                     (b"INCR", g), (b"SET", h, b"new", b"NX"), (b"SET", i, b"new", b"XX")]
+        if check_strings:
+            # These keys sort after the first 64 due timers. In particular
+            # MSETNX has to check the second key, skipping the value argument.
+            j, k, l, m = keys[-13:-9]
+            commands.extend([(b"MSETNX", j, b"x", k, b"y"), (b"MGET", j, k),
+                             (b"GETDEL", l), (b"APPEND", m, b"x"), (b"GET", m)])
         try:
             os.kill(pid, signal.SIGSTOP)
             _, status = os.waitpid(pid, os.WUNTRACED)
@@ -43,6 +49,8 @@ def backlog(port, pid, count):
         assert receive(s, 7) == b"+PONG\r\n"
         elapsed = (time.perf_counter_ns() - start) / 1e6
         expected = b"*2\r\n$-1\r\n$-1\r\n:0\r\n:0\r\n:1\r\n+OK\r\n$-1\r\n"
+        if check_strings:
+            expected += b":1\r\n*2\r\n" + bulk(b"x") + bulk(b"y") + b"$-1\r\n:1\r\n" + bulk(b"x")
         assert receive(s, len(expected)) == expected
         # Recreated values must survive collection of the old timers.
         s.sendall(frame(b"MGET", g, h, i))
