@@ -35,7 +35,7 @@ def receive(sock, n):
 
 
 @contextlib.contextmanager
-def running_server(name, cpu=None, baseline=None, *, poll_budget=None):
+def running_server(name, cpu=None, baseline=None, *, poll_budget=None, stdout=subprocess.DEVNULL):
     with socket.socket() as s:
         s.bind((HOST, 0))
         port = s.getsockname()[1]
@@ -55,7 +55,7 @@ def running_server(name, cpu=None, baseline=None, *, poll_budget=None):
         if name == "Auto":
             poll_budget = "auto"
         env = None if poll_budget is None else dict(os.environ, RATTLEKV_POLL_BUDGET=poll_budget)
-        proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.DEVNULL, env=env)
+        proc = subprocess.Popen(cmd, cwd=cwd, stdout=stdout, env=env)
         try:
             for _ in range(200):
                 if proc.poll() is not None:
