@@ -259,6 +259,12 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Rolling dispatch](results/rolling.md) raised median SINTERCARD LIMIT 10
+throughput by 23.3% and 15.0% over double buffering on the same build
+at depth 16. Worst-generator p99 fell 34.3% and 20.1%. Both runs had
+heavy CPU contention. MSET throughput changed direction between runs
+and GET p99 rose at depth 1. Rolling remains opt-in.
+
 [Counting intersections separately](results/card.md) cut isolated
 SINTERCARD LIMIT 10 user cycles by 14.0% with the tenth match at
 position 21. RattleKV beat Redis 7.2.4 in 24 of 24 paired trials on

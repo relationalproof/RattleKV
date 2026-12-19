@@ -112,7 +112,9 @@ happens once, so a pipeline always returns to the same loop.
 A mutex protects the live counts and pending clients. Registration and
 insertion into the pending table share one critical section. If the
 destination wakes immediately, its first lookup waits for publication.
-After that lookup, ready events use the loop's local descriptor array.
+A client in the loop's local descriptor array needs no shared lookup.
+In rolling mode a readiness event for a client still with the owner can
+find an empty slot and check the pending table again.
 Both EOF during receive and closure during reply delivery release a live
 slot. The count includes idle clients and clients in outstanding batches,
 so an even count can still leave one loop with most of the traffic.
