@@ -11,8 +11,8 @@ const BATCH: usize = 128;
 
 pub struct Poll {
     fd: OwnedFd,
-    poll_budget: usize,
-    active: bool,
+    poll_budget: Option<usize>,
+    window: usize,
     events: [u8; EVENT_SIZE * BATCH],
 }
 
@@ -29,11 +29,11 @@ fn event(fd: u32, interest: u8) -> [u8; 12] {
 }
 
 impl Poll {
-    pub fn new(poll_budget: usize) -> io::Result<Poll> {
+    pub fn new(poll_budget: Option<usize>) -> io::Result<Poll> {
         let fd = check(linux::epoll_create1(0x80000))?;
         // The successful epoll_create1 call gives us sole ownership.
         let owned = unsafe { OwnedFd::from_raw_fd(fd as i32) };
-        Ok(Poll { fd: owned, poll_budget, active: false, events: [0; EVENT_SIZE * BATCH] })
+        Ok(Poll { fd: owned, poll_budget, window: poll_budget.unwrap_or(1).min(1), events: [0; EVENT_SIZE * BATCH] })
     }
 
     pub fn add(&self, fd: u32) -> io::Result<()> {
@@ -49,9 +49,9 @@ impl Poll {
     }
 
     pub fn wait(&mut self, sleep_ms: u32) -> io::Result<usize> {
-        // A cold loop probes once. Only consecutive ready batches justify
-        // polling longer. After a quiet gap sleep until the next event.
-        let mut remaining = if sleep_ms == 0 { 0 } else if self.active { self.poll_budget } else { self.poll_budget.min(1) };
+        // A zero timeout means the collector still has work. Poll once
+        // and do not interpret timer-driven wakeups as socket bursts.
+        let mut remaining = if sleep_ms == 0 { 0 } else { self.window };
         loop {
             let timeout = if remaining == 0 { sleep_ms } else { 0 };
             let count = linux::epoll_wait(self.fd.as_raw_fd() as u32, &mut self.events, BATCH as u32, timeout);
@@ -60,7 +60,12 @@ impl Poll {
                 remaining -= 1;
                 continue;
             }
-            self.active = remaining > 0 || count > 1;
+            if sleep_ms != 0 {
+                self.window = match self.poll_budget {
+                    Some(max) => if remaining > 0 || count > 1 { max } else { max.min(1) },
+                    None => crate::bounds::poll_window(self.window, remaining > 0, count > 1),
+                };
+            }
             return check(count);
         }
     }

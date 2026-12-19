@@ -56,3 +56,20 @@ pub fn write_end(offset: usize, size: usize) -> Option<usize>
     if offset > 1048576 || size > 1048576 - offset { return None; }
     Some(offset + size)
 }
+
+// Adaptive polling starts cold after a blocking wakeup. A batch of
+// ready sockets starts at four probes. Consecutive hits double the
+// window until it reaches 128. This applies only in adaptive mode.
+#[total]
+pub fn poll_window(previous: usize, hit: bool, batch: bool) -> usize
+    ensures bounded { (1 ≤ result) × (result ≤ 128) }
+    ensures cold { hit ≡ false → batch ≡ false → result ≡ 1 }
+    ensures burst { hit ≡ false → batch ≡ true → result ≡ 4 }
+    ensures growth { hit ≡ true → 1 ≤ previous → previous ≤ 64 → result ≡ previous * 2 }
+    ensures capped { hit ≡ true → 64 ≤ previous → result ≡ 128 }
+{
+    if !hit { return if batch { 4 } else { 1 }; }
+    if previous >= 64 { return 128; }
+    if previous == 0 { return 1; }
+    previous * 2
+}

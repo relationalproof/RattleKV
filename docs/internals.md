@@ -13,6 +13,15 @@ Partial writes resume on writable events before more input is read. Output
 allocations above 1 MiB are released once drained. Connection count and
 total memory are unbounded.
 
+## String growth
+
+APPEND and SETRANGE preserve a live deadline and update the value in place.
+The checked `write_end` function returns the exact sum of offset and payload
+size when it fits in 1 MiB. It rejects larger writes before allocation. An
+empty SETRANGE only returns the previous length, even at a large offset.
+The proof covers the endpoint calculation. Differential tests check the
+resulting bytes, zero filling and deadline preservation.
+
 ## Expiration
 
 The [expiry index](../src/expiry.rt) pairs a key-to-deadline map with an
@@ -41,6 +50,12 @@ For example, on a shared machine you can start the server with
 ```sh
 RATTLEKV_POLL_BUDGET=0 ./bazel-bin/rattlekv 6380
 ```
+
+Set `RATTLEKV_POLL_BUDGET=auto` to try adaptive polling. It starts with one
+probe. When a probe finds work, the next window doubles up to 128 attempts.
+After blocking, the next window resets to one attempt for a single socket or
+four for a batch. A zero timeout during expiry cleanup bypasses polling
+retries. The `poll_window` contract checks the cap, doubling and reset rules.
 
 ## Verification
 

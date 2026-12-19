@@ -15,6 +15,7 @@ MUTATIONS = [
     ("bounds", "mset_pairs", "argc < 3 || argc % 2 == 0", "argc < 3"),
     ("bounds", "may_set", "if nx { !present }", "if nx { present }"),
     ("bounds", "write_end", "size > 1048576 - offset", "size >= 1048576 - offset"),
+    ("bounds", "poll_window", "previous >= 64", "previous > 65"),
     ("kv", "overwrite", "data.clone_into(value);", "value.clear();"),
 ]
 
