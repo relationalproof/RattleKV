@@ -702,7 +702,7 @@ Redis 7.2.4 accepted GET with a trailing NUL in one run and rejected it
 in others. The extra length checks for NUL-suffixed GET, SET, INCR, DECR,
 MSET, LPOP and RPOP run against each RattleKV transport independently. They
 require an error and an unchanged value. These cases are separate from
-the 45,912 differential replies.
+the 46,100 differential replies.
 
 The [experimental segmented queue](../results/verified-blocks.md)
 models its two ends and full interior blocks as one list. Its separate

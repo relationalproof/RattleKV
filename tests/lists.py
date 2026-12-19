@@ -32,7 +32,37 @@ def list_boundaries():
             yield (b"TYPE", key)
 
 
+def list_promotion():
+    key = b"promote:\xff"
+    for push, pop, opposite in ((b"LPUSH", b"LPOP", b"RPOP"), (b"RPUSH", b"RPOP", b"LPOP")):
+        # Rotate the deque so the promoted full block spans both physical slices.
+        for start in range(0, 512, 16):
+            yield (push, key, *(i.to_bytes(2, "big") for i in range(start, start + 16)))
+        yield (b"EXPIREAT", key, b"4102444800")
+        yield (opposite, key, b"13")
+        yield (push, key, *(bytes([i, 255]) for i in range(12)))
+        for value in (None, b"", b"\0\r\n"):
+            if value is not None:
+                yield (push, key, value)
+            yield (b"LLEN", key)
+            yield (b"TYPE", key)
+            yield (b"EXPIRETIME", key)
+            yield (b"LRANGE", key, b"0", b"-1")
+            yield (b"LRANGE", key, b"8", b"17")
+            yield (b"LRANGE", key, b"-18", b"-9")
+        yield (pop, key, b"510")
+        yield (b"LRANGE", key, b"0", b"-1")
+        for start in range(0, 512, 16):
+            yield (push, key, *(i.to_bytes(2, "little") for i in range(start, start + 16)))
+        yield (b"LRANGE", key, b"0", b"-1")
+        yield (b"EXPIRETIME", key)
+        yield (opposite, key, b"515")
+        yield (b"TYPE", key)
+        yield (b"EXPIRETIME", key)
+
+
 def list_commands():
+    yield from list_promotion()
     yield from list_boundaries()
     key = b"list:\x00\xff"
     for cmd, arity in [(b"LPUSH", 3), (b"RPUSH", 3), (b"LLEN", 2), (b"LINDEX", 3), (b"LRANGE", 4)]:
