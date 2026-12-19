@@ -6,7 +6,7 @@ from statistics import mean, median
 
 import quiet
 from owner_bench import schedule
-from parse_instructions import CYCLE_EVENTS
+from parse_instructions import CACHE_EVENTS, CYCLE_EVENTS, HITS, L1, L2
 from recheck import GET, INTERSECTION, LONG_SPLIT, MSET, OPTIONS, PARSER, REGRESSIONS, ROLLING, SPREAD, requests
 from shard_writes import SPREAD_KEYS
 
@@ -40,6 +40,10 @@ def validate(report):
         raise ValueError("incomplete rotation")
     counted = "instructions" in rows[0]
     events = CYCLE_EVENTS if "cycles" in rows[0] else ("instructions",)
+    if "counters" in report:
+        if report["counters"] != "cache" or not counted:
+            raise ValueError("unexpected counter group")
+        events = CACHE_EVENTS
     it = iter(rows)
     for i in range(rounds):
         for name, ((case, cores, depth),) in schedule(names, i, True, cases):
@@ -65,7 +69,10 @@ def validate(report):
                 for tid, values in enumerate(zip(*(row[e] for e in events), strict=True)):
                     if tid and cores > 1 and len(events) > 1 and not any(values):
                         continue
-                    if any(n == 0 and e != "branch-misses" for e, n in zip(events, values, strict=True)):
+                    if events == CACHE_EVENTS:
+                        if values[0] == 0 or values[1] == 0 or row[HITS][tid] > row[L2][tid]:
+                            raise ValueError(f"inconsistent cache counters {key}")
+                    elif any(n == 0 and e != "branch-misses" for e, n in zip(events, values, strict=True)):
                         raise ValueError(f"inconsistent counters {key}")
             elif ("instructions" in row or len(row["generators"]) != 4 or row["seconds"] <= 0
                   or len(row["runnable_wait_ms"]) != threads or row["rps"] != row["requests"] / row["seconds"]):
@@ -122,9 +129,19 @@ def main():
                 ("Main thread instructions per command", lambda r: r["instructions"][0] / r["requests"], ",.1f"),
                 ("Main thread user cycles per command", lambda r: r["cycles"][0] / r["requests"], ",.1f"),
                 ("Main thread CPU in ns per command", lambda r: r["thread_ms"][0] * 1e6 / r["requests"], ",.1f"),
-                ("Main thread branches per command", lambda r: r["branches"][0] / r["requests"], ",.1f"),
-                ("Main thread branch misses per command", lambda r: r["branch-misses"][0] / r["requests"], ".2f"),
             ])
+            if report.get("counters") == "cache":
+                metrics.extend([
+                    ("Main thread L1 data misses per command", lambda r: r[L1][0] / r["requests"], ".3f"),
+                    ("Main thread L2 data accesses per command", lambda r: r[L2][0] / r["requests"], ".3f"),
+                    ("Main thread L2 data misses per command",
+                     lambda r: (r[L2][0] - r[HITS][0]) / r["requests"], ".3f"),
+                ])
+            else:
+                metrics.extend([
+                    ("Main thread branches per command", lambda r: r["branches"][0] / r["requests"], ",.1f"),
+                    ("Main thread branch misses per command", lambda r: r["branch-misses"][0] / r["requests"], ".2f"),
+                ])
         if cases in (MSET, LONG_SPLIT, SPREAD):
             metrics.append(("Main thread runnable wait in ns per command",
                             lambda r: r["runnable_wait_ms"][0] * 1e6 / r["requests"], ",.1f"))

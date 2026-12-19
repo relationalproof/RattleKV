@@ -10,7 +10,7 @@ from pathlib import Path
 import quiet
 from bench import CLIENTS, KEYS, OPTION_COMMANDS, SIZE
 from owner_bench import run, schedule
-from parse_instructions import CYCLE_EVENTS, sample
+from parse_instructions import CACHE_EVENTS, CYCLE_EVENTS, sample
 from shard_bench import pin_threads
 from shard_writes import SPREAD_KEYS
 from support import REDIS, connect, frame, running_server
@@ -63,6 +63,7 @@ def main():
     parser.add_argument("--builds", type=Path, nargs="+", required=True)
     parser.add_argument("--redis", action="store_true")
     metrics = parser.add_mutually_exclusive_group()
+    metrics.add_argument("--cache", action="store_true", help="count L1 misses and AMD L2 data access and hits")
     metrics.add_argument("--instructions", action="store_true")
     metrics.add_argument("--cycles", action="store_true", help="group cycles, instructions and branch counters")
     workloads = parser.add_mutually_exclusive_group()
@@ -83,7 +84,7 @@ def main():
     if args.require_quiet and not args.auto_cpus:
         parser.error("--require-quiet needs --auto-cpus")
     if args.auto_cpus:
-        if not args.options or args.cycles or args.instructions or args.server_cpus or args.client_cpus:
+        if not args.options or args.cycles or args.cache or args.instructions or args.server_cpus or args.client_cpus:
             parser.error("--auto-cpus needs --options timing without manual CPUs")
         try:
             placement = quiet.select()
@@ -144,8 +145,13 @@ def main():
         report.update(set_sizes=[10000, 1000], overlap=500, limit=10, tenth_match=21)
     if args.redis:
         report["redis"] = subprocess.check_output([REDIS / "redis-server", "--version"], text=True).strip()
-    collect = sample if args.instructions or args.cycles else run
-    counters = dict(events=CYCLE_EVENTS) if args.cycles else {}
+    collect = sample if args.instructions or args.cycles or args.cache else run
+    counters = {}
+    if args.cache:
+        counters["events"] = CACHE_EVENTS
+        report["counters"] = "cache"
+    elif args.cycles:
+        counters["events"] = CYCLE_EVENTS
     for i in range(args.rounds):
         for (name, path), targets in schedule(modes, i, True, cases):
             (case, cores, depth), = targets

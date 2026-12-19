@@ -9,13 +9,9 @@ from pathlib import Path
 from statistics import median
 
 from mset_probe import STAGES
-from parse_instructions import counting
+from parse_instructions import CACHE_EVENTS, HITS, L1, L2, counting
 
 KEYS = (64, 1024, 16384, 262144)
-L1 = "L1-dcache-load-misses"
-L2 = "l2_cache_req_stat.dc_access_in_l2"
-HITS = "l2_cache_req_stat.dc_hit_in_l2"
-EVENTS = ("instructions", "cycles", L1, L2, HITS)
 
 
 def order(rounds, paired=False):
@@ -42,7 +38,7 @@ def measure(binary, cpu, stage, keys, calls):
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         try:
             barrier(proc)
-            with counting(proc.pid, counts, EVENTS):
+            with counting(proc.pid, counts, CACHE_EVENTS):
                 proc.stdin.write(b"+")
                 proc.stdin.flush()
                 barrier(proc)
@@ -55,7 +51,7 @@ def measure(binary, cpu, stage, keys, calls):
                 proc.kill()
     # Each probe must have one thread for the whole run.
     result = {}
-    for field in EVENTS:
+    for field in CACHE_EVENTS:
         result[field], = counts[field]
     return result
 
@@ -72,7 +68,7 @@ def report(data):
     for row, expected in zip(rows, order(data["rounds"], paired), strict=True):
         if (row["round"], row["keys"], row["stage"], row.get("build")) != expected:
             raise ValueError("unexpected measurement order")
-        if (any(type(row.get(e)) is not int or row[e] < 0 for e in EVENTS)
+        if (any(type(row.get(e)) is not int or row[e] < 0 for e in CACHE_EVENTS)
                 or row["instructions"] == 0 or row["cycles"] == 0 or row[HITS] > row[L2]):
             raise ValueError("invalid cache counters")
     if paired:
@@ -93,7 +89,7 @@ def report(data):
     for keys in KEYS:
         for stage in STAGES:
             group = [s for s in rows if s["keys"] == keys and s["stage"] == stage]
-            fields = [median(s[e] / calls for s in group) for e in EVENTS[:-1]]
+            fields = [median(s[e] / calls for s in group) for e in CACHE_EVENTS[:-1]]
             fields.append(median((s[L2] - s[HITS]) / calls for s in group))
             print(keys, stage, *(f"{v:.3f}" for v in fields))
 

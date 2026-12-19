@@ -3,14 +3,15 @@ import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 
-from mset_cache import EVENTS, HITS, KEYS, STAGES, order, report
+from mset_cache import KEYS, STAGES, order, report
+from parse_instructions import CACHE_EVENTS, HITS
 
 
 def dataset(paired):
     rows = []
     for i, keys, stage, name in order(4, paired):
         n = 65536 if name == "after" else 131072
-        rows.append(dict(round=i, stage=stage, keys=keys, build=name, **dict.fromkeys(EVENTS, n)))
+        rows.append(dict(round=i, stage=stage, keys=keys, build=name, **dict.fromkeys(CACHE_EVENTS, n)))
     return dict(sha256={"before": "a", "after": "b"} if paired else "a",
                 commands=65536, samples=rows, rounds=4)
 

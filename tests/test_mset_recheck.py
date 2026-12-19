@@ -3,8 +3,8 @@ import unittest
 from unittest.mock import patch
 
 from owner_bench import schedule
-from parse_instructions import CYCLE_EVENTS
-from recheck import LONG_SPLIT, MSET, background_ttl, requests
+from parse_instructions import CACHE_EVENTS, CYCLE_EVENTS, HITS, L1
+from recheck import LONG_SPLIT, MSET, SPREAD, background_ttl, requests
 from recheck_report import paired_time, validate
 
 
@@ -26,6 +26,25 @@ class MsetRecheck(unittest.TestCase):
         b = dict(common, server="b", seconds=1.1, thread_ms=[590, 800, 500, 700],
                  runnable_wait_ms=[200, 100, 100, 100])
         self.assertEqual(list(paired_time([a, b], "a", "b")), [("slower", 1, (100, -10, 100, 10))])
+
+    def test_random_cache_rotation(self):
+        names = ["old", "new"]
+        rows = []
+        for i in range(2):
+            for name, ((case, cores, depth),) in schedule(names, i, True, SPREAD):
+                rows.append(dict(round=i + 1, server=name, layout=case, cores=cores, pipeline=depth,
+                                 requests=1966080, thread_ms=[100] * cores, seconds=0.5,
+                                 runnable_wait_ms=[0] * cores,
+                                 **{event: [100, 50, 50, 0] for event in CACHE_EVENTS}))
+        data = dict(workload="spread", random_keys=262144, counters="cache", samples=rows,
+                    sha256={"old": "a", "new": "b"})
+        self.assertEqual(validate(data), (names, SPREAD, 2, True))
+        for change in (dict(random_keys=16), dict(counters="unknown")):
+            with self.assertRaises(ValueError):
+                validate(dict(data, **change))
+        for change in ({HITS: [101, 50, 50, 0]}, {L1: [0]}, dict(requests=640000)):
+            with self.assertRaises(ValueError):
+                validate(dict(data, samples=[dict(rows[0], **change), *rows[1:]]))
 
     def test_counter_rotation(self):
         builds = {"before": "a", "after": "b"}

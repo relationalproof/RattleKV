@@ -16,6 +16,10 @@ from shard_bench import pin_threads, thread_ns
 from support import ROOT, running_server
 
 
+L1 = "L1-dcache-load-misses"
+L2 = "l2_cache_req_stat.dc_access_in_l2"
+HITS = "l2_cache_req_stat.dc_hit_in_l2"
+CACHE_EVENTS = ("instructions", "cycles", L1, L2, HITS)
 CYCLE_EVENTS = ("instructions", "cycles", "branches", "branch-misses")
 
 
