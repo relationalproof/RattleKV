@@ -262,6 +262,13 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Storing short strings in the map](results/short-values.md) saved
+about 4 MiB for 262,144 resident 16-byte values. Paired four-key MSET
+throughput was flat on one CPU group and rose 13.4% on another. At
+64 bytes it fell by 16.4% and 5.8%. The prototype remains a test
+patch. The retained server reached 3.50× and 5.34× Redis 7.2.4 IO4
+for 16-byte and 64-byte values respectively at pipeline depth 16.
+
 [Random four-key MSET](results/mset-cache.md) over 262,144 resident
 keys reached 891,068 commands/s at the median and 6.21× Redis 7.2.4
 IO4 by paired throughput. Both servers used four CPUs and pipeline
