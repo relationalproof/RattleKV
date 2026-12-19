@@ -1,12 +1,12 @@
 # RattleKV
 
 RattleKV is an experimental in-memory key-value server written in
-[Rattle](https://github.com/anthropics/rattle). It supports strings and
-hashes over a subset of Redis's RESP2 protocol and runs on a single Linux
-event loop. The project combines AnTT proofs of storage operations with
+[Rattle](https://github.com/anthropics/rattle). It supports strings, hashes
+and sets over a subset of Redis's RESP2 protocol and runs on a single
+Linux event loop. The project combines AnTT proofs of storage operations with
 differential tests against Redis OSS 7.2.4.
 
-[Run locally](#run-locally) · [Commands](#supported-commands) · [Verification](#what-is-verified) · [Benchmarks](results/README.md)
+[Run locally](#run-locally) · [Commands](#supported-commands) · [Verification](#what-is-verified) · [Benchmarks](results/sets.md)
 
 > [!WARNING]
 > Use only with trusted local clients and disposable data. RattleKV listens on
@@ -61,6 +61,23 @@ redis-cli -2 -p 6380 HGET job:42 owner
 The conditional write returns `0` because the field exists. HGET still
 returns `alice`.
 
+### Try a set
+
+Track which workers are online and which are idle. On fresh keys the
+first SADD returns `2` because it counts `alice` only once.
+
+```sh
+redis-cli -2 -p 6380 SADD online alice bob alice
+redis-cli -2 -p 6380 SADD idle bob chris
+redis-cli -2 -p 6380 SINTER online idle
+redis-cli -2 -p 6380 SINTERCARD 2 online idle LIMIT 1
+redis-cli -2 -p 6380 SDIFFSTORE busy online idle
+redis-cli -2 -p 6380 SMEMBERS busy
+```
+
+Only `bob` is both online and idle. SDIFFSTORE saves the online workers
+who are absent from idle, so the last command returns `alice`.
+
 ## Supported commands
 
 | Operation | Commands | Behavior |
@@ -69,6 +86,10 @@ returns `alice`.
 | Strings | `GET`, `SET`, `GETEX` | SET supports NX, XX, GET, KEEPTTL and the four expiry options. GETEX can set a deadline or clear it with PERSIST. |
 | Hash writes | `HSET`, `HSETNX`, `HMSET`, `HDEL` | HSET accepts up to 15 pairs and counts new fields. Deleting the last field removes the key. |
 | Hash reads | `HGET`, `HMGET`, `HGETALL`, `HLEN`, `HEXISTS`, `HSTRLEN` | HMGET accepts up to 30 fields. HGETALL returns field/value pairs in unspecified order. |
+| Set writes | `SADD`, `SREM`, `SMOVE` | Add or remove up to 30 members. SMOVE transfers one member atomically. |
+| Set reads | `SISMEMBER`, `SMISMEMBER`, `SCARD`, `SMEMBERS` | SMISMEMBER follows argument order. SMEMBERS returns unique members in unspecified order. |
+| Set operations | `SINTER`, `SUNION`, `SDIFF`, `SINTERCARD` | Missing keys act as empty sets. SINTERCARD accepts LIMIT. Zero means unlimited. |
+| Store a set | `SINTERSTORE`, `SUNIONSTORE`, `SDIFFSTORE` | Replace the destination and clear its TTL. An empty result deletes the destination. |
 | Byte reads | `STRLEN`, `GETRANGE`, `SUBSTR` | Ranges include both endpoints. Negative offsets count from the end. |
 | Byte writes | `APPEND`, `SETRANGE` | Preserve the deadline. SETRANGE fills gaps with zero bytes. |
 | Read and modify | `GETDEL`, `GETSET` | Return the previous value and delete or replace it in one command. |
@@ -82,15 +103,17 @@ returns `alice`.
 
 The four expiry options for SET and GETEX are `EX`, `PX`, `EXAT` and `PXAT`.
 Plain SET and MSET clear old deadlines. Failed conditional writes and
-counter changes preserve them. Expiry applies to a whole hash. Field writes
-preserve the deadline. GET on a hash returns WRONGTYPE, while MGET returns
-a null entry for that key.
+counter changes preserve them. Expiry applies to a whole hash or set.
+Field and member updates preserve the deadline. Removing the last field
+or member deletes the key. GET on either type returns WRONGTYPE, while
+MGET returns a null entry for that key.
 
 The [RESP2 parser](src/resp.rt) accepts arrays of bulk strings, including
 binary keys and values, fragmented requests and pipelines. Each encoded
 request is limited to 1 MiB and 32 arguments including the command.
 Stored strings also have a 1 MiB limit, including after APPEND or SETRANGE.
-HGETALL buffers the full reply and can exceed the request size limit.
+HGETALL and set operations can buffer large replies. Sets can grow
+across many requests, and a large intersection or union can delay other clients.
 Invalid frames close the connection. Error text can differ from Redis.
 
 Only `CONFIG GET save` and `CONFIG GET appendonly` are implemented for
@@ -103,12 +126,14 @@ replication and clustering are outside the current scope.
   removal against Rattle's standard library map model. Updating or removing
   one key preserves the values of all other keys. Hash contracts cover
   installing a hash and distinguishing a new field from an overwrite.
+  Set contracts cover installing a set, adding a member and reporting
+  whether the member was previously absent.
 - [Bounds and command contracts](src/bounds.rt) cover decimal length parsing,
   bulk payload endpoints, string growth, MSET pair counts, the NX/XX decision
   and the adaptive polling window.
 - [Differential and integration tests](tests/check.py) exercise the full server.
-  The suite compares 28,621 RESP2 replies with Redis. It checks HGETALL by
-  field/value pair because ordering can differ. Additional tests cover
+  The suite compares 37,179 RESP2 replies with Redis. For unordered replies,
+  it validates framing and compares hash pairs or set members. Tests cover
   concurrent writes, backpressure, expiration and pipelines up to depth 512.
 
 The proofs cover specific functions. Network handling, complete command
@@ -119,7 +144,7 @@ memory behavior and polling controls.
 ### Run the checks
 
 After building RattleKV, the following commands build the pinned Redis
-reference locally, run both servers on temporary ports and check nine
+reference locally, run both servers on temporary ports and check eleven
 deliberately broken implementations against their expected proof failures.
 You need Python 3.10+, curl, tar, sha256sum, GNU make and a C toolchain.
 
@@ -131,28 +156,30 @@ python3 tests/proofs.py
 
 ## Performance
 
-The [GET profile](results/get.md) compares Redis OSS 7.2.4 with RattleKV
-before and after adding hashes. With no pipelining, the latest default
-build used **11.8% fewer user instructions per GET** than the first hash
-build. Throughput rose 1.4% and was within 0.3% of the string-only build.
+The [set benchmark report](results/sets.md) compares RattleKV with Redis
+OSS 7.2.4 on a shared host. Each server ran on one CPU with persistence
+disabled, 16 loopback connections and 64-byte members. The table shows
+median requests per second. Set membership tests used six rounds and
+intersection tests used four.
 
-In a separate eight-round GET comparison without profiling, adaptive
-polling led Redis by 1.5% and won five rounds. It used 35.3% more server
-CPU per GET than the default. RattleKV keeps the default at four
-nonblocking epoll probes during bursts.
+| Command | Pipeline depth | RattleKV mode | Redis/s | RattleKV/s | Change |
+| --- | ---: | --- | ---: | ---: | ---: |
+| SADD | 16 | Adaptive | 2,766,781 | 4,430,119 | +60.1% |
+| SISMEMBER | 16 | Adaptive | 2,747,880 | 4,429,657 | +61.2% |
+| SINTER | 1 | Default | 20,408 | 29,851 | +46.3% |
+| SINTERCARD | 1 | Default | 35,336 | 77,221 | +118.5% |
+| SINTERCARD LIMIT 10 | 1 | Default | 356,507 | 346,622 | −2.8% |
 
-| Polling mode | GET/s | CPU µs/GET | p99 (µs) |
-| --- | ---: | ---: | ---: |
-| Redis 7.2.4 | 344,684 | 1.850 | 39 |
-| RattleKV default | 337,555 | 1.450 | 39 |
-| RattleKV 8 probes | 338,124 | 1.500 | 39 |
-| RattleKV adaptive | 349,860 | 1.962 | 39 |
+Each SADD pass started empty and drew from 10,000 possible members, so
+most requests were duplicates. SISMEMBER measured hits. Without pipelining,
+both commands showed substantial variation across runs. The intersection
+tests used fixed inputs with 500 shared members. SINTER had higher p99
+latency on RattleKV despite the throughput gain.
 
-At pipeline depth 16, default RattleKV delivered **36.3% more GETs/s**
-than Redis in the profiling run, winning all eight rounds. These are
-medians from a shared host with one server CPU, 16 loopback connections,
-10,000 preloaded keys, 64-byte values and persistence disabled. See the
-[earlier hash comparison](results/README.md) for HSET and HGET results.
+String GET throughput was within 0.4% of the build before set support at
+both depths. See the [GET profile](results/get.md) for polling costs and
+the [earlier hash comparison](results/README.md) for HSET and HGET results.
+RattleKV defaults to four nonblocking epoll probes during bursts.
 
 To try adaptive polling, start the server with the following setting.
 
@@ -165,5 +192,7 @@ logical CPUs on separate physical cores. The harness starts its own servers.
 
 ```sh
 python3 tests/get_bench.py --server-cpu 9 --client-cpu 14 --poll-budgets 8 auto
+python3 tests/bench.py --server-cpu 9 --client-cpu 14 --set --compare-auto --rounds 6
+python3 tests/intersection_bench.py --server-cpu 9 --client-cpu 14
 python3 tests/bench.py --server-cpu 9 --client-cpu 14 --hash --compare-auto --rounds 6
 ```

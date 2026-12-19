@@ -26,12 +26,12 @@ up to 128 bytes of payload, the encoder builds the header, payload and
 trailing CRLF together on the stack and appends them in one operation.
 Larger payloads bypass the extra stack copy.
 
-## One keyspace, two value types
+## One keyspace, three value types
 
 Each top-level key maps to a single [value](../src/kv.rt). A string holds
-a byte vector and a hash holds a boxed field map. Boxing keeps the inner
-map out of the storage for string entries. A field and its value are both
-byte vectors. The same lookup, membership and removal contracts apply at
+a byte vector. Hashes and sets hold boxed maps to keep the maps out of the
+storage for string entries. A hash maps byte vectors to byte vectors.
+A set maps each binary member to the unit value `()`. The same lookup, membership and removal contracts apply at
 both levels.
 
 [Hash writes](../src/hashes.rt) validate the full argument count before
@@ -46,6 +46,31 @@ HGETALL builds a complete RESP2 array in memory. Each field name precedes
 its value and pair order is unspecified. The server has no aggregate hash
 size limit. A large HGETALL can therefore allocate a large reply and delay
 other clients. Use HMGET to request a bounded set of fields.
+
+## Set operations
+
+[Set commands](../src/sets.rt) validate arity and key types before writing.
+SADD and SREM count only changes, including when an argument is repeated.
+SMOVE first checks for a missing source and validates the destination
+before removal. Moving to the same key becomes a membership check. A
+destination that already contains the member still causes removal from
+a different source. Each surviving key retains its deadline.
+
+Set algebra resolves every input before computing the result. A missing
+source acts as an empty set, but a later type error still aborts the
+command. SINTER starts with the smallest input. SDIFF starts with the
+first. SUNION visits every input. SINTERCARD uses the intersection scan
+without collecting matching members and stops at a positive LIMIT.
+
+The three STORE variants compute a temporary set before changing the
+destination, so sources may overlap the destination. Empty results delete
+the key. Nonempty results replace the previous value and cancel its TTL.
+The expiry scan checks all source keys, even during a cleanup backlog.
+For SINTERCARD, the parser and the expiry scan share the key count check.
+
+Large set operations run to completion on the event loop. SINTER, SDIFF
+and SUNION can hold both a temporary set and its encoded reply in memory.
+Use SINTERCARD when only the count is needed.
 
 ## String growth
 
@@ -119,6 +144,12 @@ a field stores the new bytes, that every other field remains unchanged,
 and that the return value is true exactly when the field was absent.
 The loop summing the HSET count is tested separately.
 
+The `put_set` contract checks that the set is installed under the supplied
+key and preserves other keys. The `add_member` contract checks membership
+after insertion, preservation of other members and the boolean returned
+for a new or existing member. Set algebra, TTL interactions and atomicity
+are covered by tests.
+
 The network, command and framing code uses Rattle's Rust dialect. Full parser
 and database semantics are covered only by examples and differential tests.
 These local proofs give no guarantee of full Redis compatibility.
@@ -129,7 +160,10 @@ options, and seeded mixes of reads, writes and expiry changes. It also
 checks slow readers, pipelined replies through depth 512, idle expiration
 and concurrent updates. For HGETALL the [comparison](../tests/hashes.py)
 validates the array and bulk lengths, rejects duplicate fields and compares
-sorted pairs. Twelve clients contend for one SET NX or HSETNX. Eight
+sorted pairs. [Set tests](../tests/sets.py) reject duplicate members and
+ignore order for SMEMBERS, SINTER, SUNION and SDIFF. SMISMEMBER must
+match Redis byte for byte. Twelve clients compete to move the same member
+to different destinations, or contend for one SET NX or HSETNX. Eight
 clients share a counter and must collectively receive each integer from
 1 through 4,096 exactly once. The suite also checks all ASCII casings of GET
 and SET, invalid command names with single-byte substitutions, and 160
@@ -175,6 +209,12 @@ the field name independently on each request. The harness changes all
 values after warmup and checks the final field values and count
 after each case. Use `--compare-auto` to include an adaptive run of the
 same binary.
+
+Pass `--set` to measure SADD and SISMEMBER with 10,000 possible members.
+The harness clears the set after warmup and verifies its cardinality and
+all members after timing. The [intersection benchmark](../tests/intersection_bench.py)
+checks the exact overlap and both counts before and after measurement.
+See the [set report](../results/sets.md) for commands and raw samples.
 
 The [GET benchmark](../tests/get_bench.py) runs reads alone. It verifies all
 preloaded values before warmup and after each timed case. Multiple
