@@ -6,6 +6,9 @@ The direction of the throughput and p99 differences changed between
 two CPU pairs. At depth 16 io_uring beat Redis in every round and the
 standalone server in 9 of 16.
 
+The [multishot follow-up](multishot.md) compares the original single-shot
+receive design with provided buffers in the same executable.
+
 The [experimental build](../experiments/uring/README.md) shares command
 and storage code with RattleKV. Four servers took turns.
 

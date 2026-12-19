@@ -30,7 +30,9 @@ The [optional io_uring driver](../experiments/uring/README.md) shares
 the request parser and storage implementation. It has different buffer
 ownership and connection limits. The standalone executable does not link
 liburing. See the [transport comparison](../results/uring.md) for the two
-builds and the epoll control.
+builds and the epoll control. The [multishot experiment](../results/multishot.md)
+also measures a receive that can deliver multiple buffers before being
+submitted again.
 
 ## One keyspace, four value types
 

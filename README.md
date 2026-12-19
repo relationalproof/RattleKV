@@ -184,6 +184,11 @@ Without pipelining, io_uring beat the standalone epoll server in 8 of
 16 rounds. The default remains epoll. The experimental binary has a
 512-client limit and no end-to-end proof.
 
+The [multishot follow-up](results/multishot.md) adds `--multishot` to
+the experimental executable. With no pipeline, this mode used 3.2%
+and 6.9% less main-thread CPU per RPOP than single-shot io_uring in
+two runs. It won 8 of 16 throughput comparisons against single-shot.
+
 The [RPOP profile](results/rpop.md) separates TCP reply time from command
 processing. Earlier list dispatch and a direct scalar pop reduced user
 instructions per RPOP by about 30% at depth 1 and 36% at depth 16.

@@ -1,7 +1,9 @@
 # Experimental io_uring transport
 
-The [comparison](../../results/uring.md) covers the standalone RattleKV
-server, the two modes below and Redis. Use a disposable local dataset.
+The [epoll comparison](../../results/uring.md) covers the standalone
+server and the epoll control. The [multishot comparison](../../results/multishot.md)
+tests both receive modes against each other, epoll and Redis.
+Use a disposable local dataset.
 This prototype has no authentication, durability or total memory limit.
 
 ## Run
@@ -21,24 +23,49 @@ required port from 1 to 65535 and binds to IPv4 loopback.
 ./build/rattlekv-uring 6380
 ```
 
-For the epoll control in the same executable, stop the first process
-and run the following command.
+The command above uses one receive submission at a time. To enable
+multishot receive with provided buffer rings, stop it and run the
+following command. This requires kernel and liburing support for both
+features. A buffer group is registered when a slot is first used.
+
+```sh
+./build/rattlekv-uring 6380 --multishot
+```
+
+For the epoll control in the same executable, stop the server and run
+the following command.
 
 ```sh
 ./build/rattlekv-uring 6380 --epoll
 ```
 
-Both modes ignore `RATTLEKV_POLL_BUDGET`. The control uses the default
+All three modes ignore `RATTLEKV_POLL_BUDGET`. The control uses the default
 four probes. The ordinary `./build.sh` target still produces the standalone
 epoll server in `bazel-bin/rattlekv` with its existing polling settings.
 
 ## Ownership and limits
 
-The [driver](driver.c) submits one accept at a time, and one receive,
-send or readiness poll per active connection. Up to 512 sockets can be
-active. At capacity it stops accepting until a slot becomes available.
-Each slot reserves a stable 64 KiB receive buffer, for 32 MiB of virtual
-buffer space. Large replies and database values allocate separately.
+The [driver](driver.c) submits one accept at a time. Both io_uring
+modes allow up to 512 active sockets. At capacity the driver stops
+accepting until a slot becomes available. Each slot reserves 64 KiB
+for input, for 32 MiB of virtual buffer space. Ring metadata, large
+replies and database values allocate separately.
+
+Single-shot mode alternates one receive and one send, with readiness
+polls as needed. Multishot mode can keep a receive active during a send.
+Each slot has a group of four 16 KiB input buffers. The kernel selects
+a buffer per successful receive. The driver queues the buffer IDs in
+arrival order while output is pending. It returns each buffer to the
+kernel after the Rattle parser has consumed it or saved the unfinished
+frame. A slow connection can exhaust only its own group.
+
+The driver checks the completion flags even on errors. If a receive
+terminates with `ENOBUFS`, it processes queued data and returns the
+buffers before submitting another receive. A half-close still lets
+queued replies drain. After a write failure or a final protocol error,
+the driver cancels any active receive and waits for both its terminal
+completion and the cancellation acknowledgement before reusing the slot.
+The group stays registered for the next connection.
 
 The [Rattle bridge](bridge.rt) takes ownership of each accepted descriptor
 and stores the client in the engine. It uses the same RESP parser, command
@@ -66,6 +93,8 @@ across calls and kernel behavior rely on implementation review and tests.
 ```sh
 ./build-redis.sh
 python3 tests/check.py --server Uring
+python3 tests/check.py --server Multishot
+python3 tests/multishot.py
 python3 tests/check.py --server JoinedEpoll
 python3 tests/check.py
 ```
@@ -73,3 +102,9 @@ python3 tests/check.py
 The ring-specific check fills every slot with a partially received binary
 request and queues another client. It checks that freeing a slot admits
 the waiting client with no data left over from its predecessor.
+
+The [multishot stress test](../../tests/multishot.py) stalls a client
+behind 16 MiB of replies and checks that a queued write stays invisible
+until the earlier replies drain. It enables `RATTLEKV_URING_TRACE` on a
+disposable process to confirm buffer exhaustion and cancellation.
+Leave this variable unset for benchmarks.
