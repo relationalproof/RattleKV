@@ -16,18 +16,18 @@ CASES = [(4, width) for width in (8, 16, 64, 256)] + [(16, 16), (256, 16)]
 EVENTS = ("instructions:u", "cycles:u")
 
 
-def counters(text):
+def counters(text, events=EVENTS):
     counts = {}
     for line in text.splitlines():
         fields = line.split(",")
-        if len(fields) < 5 or fields[2] not in EVENTS:
+        if len(fields) < 5 or fields[2] not in events:
             continue
         if not fields[0].isdigit() or int(fields[0]) == 0 or float(fields[4]) < 99 or fields[2] in counts:
             raise ValueError(f"missing, multiplexed or duplicate count {line}")
         counts[fields[2]] = int(fields[0])
-    if set(counts) != set(EVENTS):
+    if set(counts) != set(events):
         raise ValueError(f"incomplete perf output {text}")
-    return dict(instructions=counts["instructions:u"], cycles=counts["cycles:u"])
+    return {key.removesuffix(":u"): value for key, value in counts.items()}
 
 
 def order(rounds):

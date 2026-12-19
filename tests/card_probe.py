@@ -9,6 +9,10 @@ from statistics import median
 
 from map_probe import EVENTS, counters
 
+# Optional AMD counters. Require one group throughout each process.
+FRONTEND = EVENTS + ("branch-misses:u", "de_no_dispatch_per_slot.no_ops_from_frontend:u",
+                     "op_cache_hit_miss.op_cache_miss:u", "L1-dcache-load-misses:u")
+
 # Tenth hit, operations per process. Amortize startup and set construction
 # over roughly the same number of member visits in each case.
 CASES = [(10, 524288), (21, 262144), (100, 65536)]
@@ -32,7 +36,9 @@ def summarize(report):
     expected = list(order(names, report["rounds"]))
     if expected != [(r["round"], r["rank"], r["iterations"], r["build"]) for r in rows]:
         raise ValueError("unexpected workload or incomplete rotation")
-    for field in ("instructions", "cycles"):
+    events = FRONTEND if report.get("frontend") else EVENTS
+    for event in events:
+        field = event.removesuffix(":u")
         print(field, "per call", *names)
         for rank, count in CASES:
             values = [[(r[field] - r["setup"][field]) / count for r in rows
@@ -45,18 +51,19 @@ def summarize(report):
                 print(f"  vs {name} {median(values[-1]) / median(previous) - 1:+.1%} ({wins}/{len(previous)})")
 
 
-def measure(cpu, path, rank, iterations):
+def measure(cpu, path, rank, iterations, events):
     cmd = ["taskset", "-c", str(cpu), "perf", "stat", "-x,", "--no-big-num",
-           "-e", "{" + ",".join(EVENTS) + "}", "--", path, "probe", str(rank), str(iterations)]
+           "-e", "{" + ",".join(events) + "}", "--", path, "probe", str(rank), str(iterations)]
     result = subprocess.run(cmd, stderr=subprocess.PIPE, text=True, env=dict(os.environ, LC_ALL="C"))
     if result.returncode:
         raise RuntimeError(f"{cmd} failed\n{result.stderr}")
-    return counters(result.stderr)
+    return counters(result.stderr, events)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cpu", type=int)
+    parser.add_argument("--frontend", action="store_true", help="also measure AMD dispatch slots and cache misses")
     parser.add_argument("--rounds", type=int, default=9)
     parser.add_argument("--builds", type=Path, nargs="+")
     parser.add_argument("--output", type=Path, required=True)
@@ -72,10 +79,13 @@ def main():
         parser.error("use distinct binary names and contents")
     rows = []
     report = dict(cpu=args.cpu, rounds=args.rounds, sha256=hashes, samples=rows)
+    events = FRONTEND if args.frontend else EVENTS
+    if args.frontend:
+        report["frontend"] = True
     for i, rank, count, name in order(list(builds), args.rounds):
         # A run with zero calls still builds, verifies and drops both sets.
-        setup = measure(args.cpu, builds[name], rank, 0)
-        total = measure(args.cpu, builds[name], rank, count)
+        setup = measure(args.cpu, builds[name], rank, 0, events)
+        total = measure(args.cpu, builds[name], rank, count, events)
         rows.append(dict(round=i, rank=rank, iterations=count, build=name, setup=setup, **total))
     summarize(report)
     args.output.write_text(json.dumps(report, indent=2) + "\n")

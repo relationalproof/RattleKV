@@ -3,10 +3,17 @@ import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 
-from card_probe import CASES, order, summarize
+from card_probe import CASES, FRONTEND, order, summarize
+from map_probe import counters
 
 
 class CardProbe(unittest.TestCase):
+    def test_optional_group(self):
+        log = "".join(f"100,,{event},900,100.00,,\n" for event in FRONTEND)
+        self.assertEqual(counters(log, FRONTEND)["de_no_dispatch_per_slot.no_ops_from_frontend"], 100)
+        with self.assertRaises(ValueError):
+            counters(log.replace("L1-dcache-load-misses:u", "<not supported>"), FRONTEND)
+
     def test_rotation(self):
         names = ["old", "shared", "count"]
         rows = list(order(names, 3))
