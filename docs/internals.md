@@ -99,6 +99,37 @@ python3 tests/check.py --dispatch 4 --buffers 2
 python3 tests/dispatch.py
 ```
 
+### Parsing on I/O threads
+
+Set `RATTLEKV_DISPATCH_PARSE=io` with `RATTLEKV_DISPATCH=N` to parse
+requests on the accepting loop. This works with either one or two buffers.
+The default is `owner`. Each batch gets its own reusable [index](../src/parsed.rt).
+The loop records offsets into the client's existing input allocation,
+using the [same RESP checks](../src/resp.rt) as the owner. It never sends
+borrowed slices across threads. The input stays with the batch and the
+owner reconstructs slices for one command at a time. Command selection,
+expiry checks, storage operations and reply encoding stay on the owner.
+
+The index has a budget of 256 arguments per client per turn, including
+command names. At 128 events this bounds the number of recorded arguments
+at 32,768 per loop turn across both buffers. The budget is independent of
+the wire limit of 32 arguments per command. It limits speculative work
+when an early command produces a large reply. It does not limit the
+number of commands the server can execute in one pipeline.
+
+Only complete frames enter the index. On an incomplete or malformed
+frame the loop discards its tentative offsets. The owner executes the
+valid prefix and passes the remainder to the original parser, including
+a frame that would exceed the budget. If replies already reached 64 KiB,
+the client retains the input starting at the first unexecuted command.
+The next writable turn drains replies before indexing that tail again.
+This preserves ordering even when a protocol error follows a large reply.
+
+```sh
+python3 tests/check.py --dispatch 4 --buffers 2 --parse io
+python3 tests/dispatch.py
+```
+
 ## Experimental epoll workers
 
 Set `RATTLEKV_WORKERS` to a count from 1 to 64 on the standalone server.

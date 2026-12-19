@@ -93,6 +93,11 @@ loop reads the second, enable [double buffering](docs/internals.md#double-buffer
 RATTLEKV_DISPATCH=4 RATTLEKV_DISPATCH_BUFFERS=2 ./bazel-bin/rattlekv 6380
 ```
 
+To try [RESP parsing on I/O threads](docs/internals.md#parsing-on-io-threads),
+add `RATTLEKV_DISPATCH_PARSE=io` to either Dispatch configuration.
+The owner still executes all commands. Parsing on the owner remains
+the default.
+
 Choose one mode at a time. Unset all four counts and their optional
 settings to return to the default single loop.
 
@@ -245,6 +250,13 @@ python3 tests/proofs.py
 ```
 
 ## Performance
+
+[Moving RESP parsing to the I/O threads](results/parse.md) reduced
+the store owner's user-space instruction count by 27.6% on shared-key
+MSET while raising the server total by 11.4%. At depth 16, median MSET
+throughput rose 4.2% over double buffering with owner parsing. Random
+GET and SET fell 16.3% and 13.2%. The report includes both Redis modes,
+a longer comparison and a separate trial with narrower offsets.
 
 [Double-buffered dispatch](results/double.md) overlapped socket writes
 with command execution. On four shared keys at depth 16, it beat the
