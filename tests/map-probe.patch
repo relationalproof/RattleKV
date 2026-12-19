@@ -1,6 +1,6 @@
 --- a/src/main.rt
 +++ b/src/main.rt
-@@ -493,7 +493,76 @@
+@@ -493,7 +493,100 @@
      e.kind() == io::ErrorKind::WouldBlock || e.kind() == io::ErrorKind::Interrupted
  }
 
@@ -22,7 +22,31 @@
 +        direct.push(value.to_vec());
 +    }
 +    let mut data = [0u8; 64];
-+    if mode == "key" {
++    if mode == "pair" || mode == "equal" {
++        // The two slices have identical bytes in separate allocations.
++        let stored = names.clone();
++        if mode == "pair" {
++            for i in 0..iterations {
++                let slot = i % keys;
++                black_box((&names[slot][..], &stored[slot][..]));
++            }
++        } else {
++            for i in 0..iterations {
++                let slot = i % keys;
++                black_box(&names[slot][..] == &stored[slot][..]);
++            }
++        }
++    } else if mode == "contains" {
++        for i in 0..iterations {
++            let key = &names[i % keys];
++            black_box(kv::exists(&rows, key));
++        }
++    } else if mode == "mutable" {
++        for i in 0..iterations {
++            let key = &names[i % keys][..];
++            black_box(rows.get_mut(key));
++        }
++    } else if mode == "key" {
 +        for i in 0..iterations {
 +            let key = &names[i % keys][..];
 +            black_box(key);

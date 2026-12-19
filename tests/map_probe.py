@@ -13,6 +13,7 @@ from support import ROOT
 
 MODES = ("get", "put", "copy")
 LOOKUP = ("key", "hash", "get")
+DETAIL = ("pair", "equal", "hash", "contains", "get", "mutable")
 CASES = [(4, width) for width in (8, 16, 64, 256)] + [(16, 16), (256, 16)]
 EVENTS = ("instructions:u", "cycles:u")
 
@@ -42,7 +43,7 @@ def order(rounds, modes=MODES):
 def summarize(report):
     rows = report["samples"]
     modes = tuple(report.get("modes", MODES))
-    if modes not in (MODES, LOOKUP) or report["rounds"] <= 0 or report["rounds"] % len(modes):
+    if modes not in (MODES, LOOKUP, DETAIL) or report["rounds"] <= 0 or report["rounds"] % len(modes):
         raise ValueError("unexpected modes or incomplete rounds")
     expected = list(order(report["rounds"], modes))
     if expected != [(r["round"], r["keys"], r["width"], r["mode"]) for r in rows]:
@@ -56,7 +57,9 @@ def summarize(report):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--lookup", action="store_true", help="isolate key access, hashing and lookup")
+    probes = parser.add_mutually_exclusive_group()
+    probes.add_argument("--detail", action="store_true", help="compare slice equality, membership and value access")
+    probes.add_argument("--lookup", action="store_true", help="isolate key access, hashing and lookup")
     parser.add_argument("--cpu", type=int, required=True)
     parser.add_argument("--rounds", type=int, default=6)
     parser.add_argument("--iterations", type=int, default=1048576)
@@ -64,21 +67,21 @@ def main():
     args = parser.parse_args()
     if args.cpu not in os.sched_getaffinity(0):
         parser.error("choose an available CPU")
-    if args.rounds < 1 or args.rounds % len(MODES):
-        parser.error("use a positive multiple of three rounds")
+    modes = DETAIL if args.detail else LOOKUP if args.lookup else MODES
+    if args.rounds < 1 or args.rounds % len(modes):
+        parser.error(f"use a positive multiple of {len(modes)} rounds")
     if args.iterations < 256 or args.iterations % 256:
         parser.error("use a positive multiple of 256 operations")
     (ROOT / "build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / "build", prefix="map_") as tmp:
         binary = build(Path(tmp), "map-probe.patch")
-        measure(binary, args)
+        measure(binary, args, modes)
 
 
-def measure(binary, args):
+def measure(binary, args, modes):
     rows = []
     report = dict(cpu=args.cpu, iterations=args.iterations, rounds=args.rounds,
                   sha256=hashlib.sha256(binary.read_bytes()).hexdigest(), value_bytes=64, samples=rows)
-    modes = LOOKUP if args.lookup else MODES
     report["modes"] = list(modes)
     for i, keys, width, mode in order(args.rounds, modes):
         cmd = ["taskset", "-c", str(args.cpu), "perf", "stat", "-x,", "--no-big-num",

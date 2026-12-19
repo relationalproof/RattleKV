@@ -3,7 +3,7 @@ import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 
-from map_probe import CASES, LOOKUP, MODES, counters, order, summarize
+from map_probe import CASES, DETAIL, LOOKUP, MODES, counters, order, summarize
 
 
 class MapProbe(unittest.TestCase):
@@ -30,6 +30,20 @@ class MapProbe(unittest.TestCase):
                     dict(samples=rows[::-1]), dict(rounds=2, samples=rows[:36])):
             with self.assertRaises(ValueError):
                 summarize({**report, **bad})
+
+    def test_detail_rotation(self):
+        runs = list(order(6, DETAIL))
+        for keys, width in CASES:
+            modes = [mode for _, k, w, mode in runs if (k, w) == (keys, width)]
+            self.assertEqual(modes[::6], list(DETAIL))
+        rows = [dict(round=i, keys=k, width=w, mode=m, instructions=1000, cycles=500)
+                for i, k, w, m in runs]
+        report = dict(rounds=6, samples=rows, modes=list(DETAIL), iterations=100)
+        with redirect_stdout(StringIO()) as out:
+            summarize(report)
+        self.assertIn("16 16 mutable 10.0 5.0", out.getvalue())
+        with self.assertRaisesRegex(ValueError, "incomplete rounds"):
+            summarize(dict(report, rounds=3, samples=rows[:len(rows)//2]))
 
     def test_each_mode_leads_once(self):
         rows = list(order(3))
