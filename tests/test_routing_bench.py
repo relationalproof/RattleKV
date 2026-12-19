@@ -14,7 +14,7 @@ from owner_bench import (DISPATCH_CASES, DISPATCH_HOT_CASES, DOUBLE_MODES, DOUBL
                          ADAPTIVE_CONTROL, ADAPTIVE_MODES, HANDOFF_CASES, ROLLING_MODES, ROLLING_PAIR,
                          observe_loops, resume, run, schedule)
 from parse_instructions import counters
-from recheck import INTERSECTION, PARSER, REGRESSIONS, requests
+from recheck import INTERSECTION, PARSER, REGRESSIONS, ROLLING, requests
 from recheck_report import validate as validate_recheck
 from shard_bench import pin_threads, thread_ns
 from shard_writes import counter
@@ -233,6 +233,17 @@ class Recheck(unittest.TestCase):
             report["samples"].pop()
             with self.assertRaisesRegex(ValueError, "rotation"):
                 validate_recheck(report)
+
+    def test_rolling_controls(self):
+        report = self.report(ROLLING)
+        report.update(buffers="rolling", set_sizes=[10000, 1000], overlap=500, limit=10, tenth_match=21)
+        self.assertEqual(validate_recheck(report)[1], ROLLING)
+        for change in (dict(buffers="adaptive"), dict(limit=12), dict(samples=report["samples"][1:])):
+            with self.assertRaises(ValueError):
+                validate_recheck({**report, **change})
+        del report["tenth_match"]
+        with self.assertRaisesRegex(ValueError, "buffer"):
+            validate_recheck(report)
 
     def test_fixed_intersection(self):
         report = self.report(INTERSECTION)

@@ -6,7 +6,7 @@ from statistics import median
 
 from owner_bench import schedule
 from parse_instructions import CYCLE_EVENTS
-from recheck import INTERSECTION, PARSER, REGRESSIONS, requests
+from recheck import INTERSECTION, PARSER, REGRESSIONS, ROLLING, requests
 
 
 def validate(report):
@@ -16,11 +16,13 @@ def validate(report):
         names.append("Redis")
     if not rows or len(names) < 2 or len(names) != len(set(names)):
         raise ValueError("need samples from distinct modes")
+    if "buffers" in report and (report["buffers"] != "rolling" or "tenth_match" not in report):
+        raise ValueError("unexpected buffer configuration")
     if "tenth_match" in report:
         if (report["set_sizes"], report["overlap"], report["limit"], report["tenth_match"]) != (
                 [10000, 1000], 500, 10, 21):
             raise ValueError("unexpected intersection setup")
-        cases = INTERSECTION
+        cases = ROLLING if "buffers" in report else INTERSECTION
     else:
         cases = PARSER if any(r["pipeline"] == 1 for r in rows) else REGRESSIONS
     rounds, partial = divmod(len(rows), len(names) * len(cases))
@@ -60,7 +62,9 @@ def validate(report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
-    report = json.loads(parser.parse_args().input.read_text())
+    parser.add_argument("--matched", action="store_true", help="also compare same-round throughput ratios")
+    args = parser.parse_args()
+    report = json.loads(args.input.read_text())
     names, cases, rounds, counted = validate(report)
     rows = report["samples"]
     print(f'Median host CPU utilization was {median(r["host_busy_fraction"] for r in rows):.1%}.')
@@ -84,6 +88,15 @@ def main():
     before, after = names[0], list(report["sha256"])[-1]
     if before == after:
         before = "Redis"
+    if args.matched and not counted:
+        from balance_report import paired_rate
+        print(f"\n### {after} throughput by matched round\n")
+        for case, cores, depth in cases:
+            group = [r for r in rows if (r["layout"], r["cores"], r["pipeline"]) == (case, cores, depth)]
+            for base in names:
+                if base != after:
+                    ratio, wins = paired_rate(group, base, after)
+                    print(case, cores, depth, "vs", base, f"{ratio:.3f}x", f"{wins}/{rounds}")
     for title, measure, fmt in metrics:
         print(f"\n### {title}\n")
         labels = ["Workload", "CPUs", "Depth", *names, f"{after} vs {before}", "Wins"]
