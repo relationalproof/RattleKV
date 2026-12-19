@@ -732,6 +732,32 @@ def command_names(port):
         assert reply.startswith(b"-ERR unknown command"), (request, reply)
 
 
+def pop_names(port):
+    key = b"pop:sentinel"
+    invalid = set()
+    for verb in (b"LPOP", b"RPOP"):
+        for mask in range(16):
+            cmd = bytes(c + 32 if mask & (1 << i) else c for i, c in enumerate(verb))
+            requests = [(b"RPUSH", key, b"head", b"tail"), (cmd, key), (cmd, key, b"1")]
+            first, second = (b"head", b"tail") if verb == b"LPOP" else (b"tail", b"head")
+            assert list(check_stream(port, requests)) == [b":2\r\n", bulk(first), b"*1\r\n" + bulk(second)]
+        for i in range(4):
+            for byte in range(256):
+                cmd = verb[:i] + bytes([byte]) + verb[i + 1:]
+                if cmd.upper() not in (b"LPOP", b"RPOP"):
+                    invalid.add(cmd)
+        invalid.update([verb[:-1], verb + b"\0", b" " + verb, verb + b" "])
+    requests = [(b"RPUSH", key, b"head", b"tail")]
+    requests.extend((cmd, key) for cmd in sorted(invalid))
+    requests.append((b"LRANGE", key, b"0", b"-1"))
+    replies = list(check_stream(port, requests))
+    assert replies[0] == b":2\r\n"
+    # Redis recognizes SPOP, but applying it to a list must still fail.
+    for request, reply in zip(requests[1:-1], replies[1:-1], strict=True):
+        assert reply.startswith(b"-"), (request, reply)
+    assert replies[-1] == b"*2\r\n" + bulk(b"head") + bulk(b"tail")
+
+
 def connection_churn(port):
     # More clients than one epoll batch. Keep partial frames on some sockets
     # while others close mid-frame and get replaced by fresh connections.
@@ -788,8 +814,13 @@ def main():
         with ThreadPoolExecutor(max_workers=8) as pool:
             list(pool.map(lambda i: peer(port, i), range(16)))
         print("PASS split writes, large pipelines, concurrent clients and reconnects")
-        for target in (ref, port):
-            command_names(target)
+        for name, target in (("Redis", ref), ("RattleKV", port)):
+            try:
+                command_names(target)
+                pop_names(target)
+            except AssertionError as error:
+                raise AssertionError(f"{name} command name check failed: {error}") from error
+        print("PASS all LPOP/RPOP casings and single-byte lookalikes preserve list semantics")
         print("PASS binary GET/SET lookalikes are rejected and preserve the stored value")
         connection_churn(port)
         print("PASS 160 interleaved clients with partial frames and mid-request reconnects")
