@@ -53,6 +53,9 @@ def validate(report):
             if actual != (i + 1, name, case, depth, count):
                 raise ValueError(f"unexpected order or workload {actual}")
             if workloads == PLACEMENT_CASES and name in ("Double", "Least"):
+                if (len(sample.get("runnable_wait_ms", [])) != cores or len(sample["thread_ms"]) != cores
+                        or any(wait < 0 for wait in sample["runnable_wait_ms"])):
+                    raise ValueError(f"invalid thread timing {actual}")
                 counts = sample.get("loop_clients", [])
                 if (len(counts) != 3 or any(type(n) is not int or n < 0 for n in counts)
                         or counts != sorted(counts)):
@@ -61,6 +64,28 @@ def validate(report):
                     or sum(sample["thread_ms"]) <= 0 or sample["rps"] != count / sample["seconds"]):
                 raise ValueError(f"inconsistent counters {actual}")
     return names, rounds, workloads
+
+
+def paired_wait(samples):
+    # Compare the same workload in the same round. Ties are uninformative.
+    def wait(row):
+        return row["runnable_wait_ms"][0] / row["seconds"]
+
+    def tail(row):
+        return max(g["p99_latency_ms"] for g in row["generators"])
+
+    lower_wait = faster = lower_p99 = ties = 0
+    shared, least = ([r for r in samples if r["server"] == name] for name in ("Double", "Least"))
+    for a, b in zip(shared, least, strict=True):
+        if wait(a) == wait(b):
+            ties += 1
+            continue
+        if wait(b) < wait(a):
+            lower_wait += 1
+            a, b = b, a
+        faster += a["rps"] > b["rps"]
+        lower_p99 += tail(a) < tail(b)
+    return len(shared) - ties, lower_wait, faster, lower_p99
 
 
 def main():
@@ -90,6 +115,12 @@ def main():
             peak = [max(v) for v in snapshots if sum(v) == 4 * report["clients_per_generator"]]
             mid = median(peak) if peak else "—"
             print(f"| {name} | {len(peak)}/{len(snapshots)} | {mid} | {max(peak, default='—')} |")
+        print("\n### Outcomes for the mode with less owner runnable wait as a share of elapsed time\n")
+        print("| Workload | Pairs excluding ties in wait | Least waited less | Higher throughput | Lower p99 |")
+        print("|---|---:|---:|---:|---:|")
+        for case, _, _ in workloads:
+            n, least, faster, lower = paired_wait([s for s in rows if s["layout"] == case])
+            print(f"| {case} | {n} | {least} | {faster} | {lower} |")
     for mode in ("Dispatch", "OldDouble", "Double", "Parsed", "Least"):
         if mode not in names:
             continue

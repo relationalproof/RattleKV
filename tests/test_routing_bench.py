@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import call, patch
 
-from balance_report import validate
+from balance_report import paired_wait, validate
 from dispatch_probe import summarize
 from owner_bench import (DISPATCH_CASES, DISPATCH_HOT_CASES, DOUBLE_MODES, DOUBLE_PAIR,
                          EXECUTION_CASES, EXECUTION_LONG, EXECUTION_MODES, EXECUTION_PAIR, EXECUTION_SINGLE,
@@ -137,6 +137,16 @@ class InstructionCounters(unittest.TestCase):
 
 
 class BufferComparison(unittest.TestCase):
+    def test_wait_shares_and_ties(self):
+        def row(name, wait, seconds, p99):
+            return dict(server=name, runnable_wait_ms=[wait], seconds=seconds, rps=1 / seconds,
+                        generators=[{"p99_latency_ms": n} for n in (1, p99)])
+
+        rows = [row("Double", 30, 2, 5), row("Least", 20, 1, 6),
+                row("Least", 10, 1, 7), row("Double", 40, 2, 6),
+                row("Double", 20, 2, 7), row("Least", 10, 1, 5)]
+        self.assertEqual(paired_wait(rows), (2, 1, 1, 1))
+
     def test_listener_excluded_from_snapshot(self):
         with tempfile.TemporaryDirectory() as root:
             paths = [Path(root) / str(n) for n in (25, 0, 37, 5)]
@@ -160,6 +170,7 @@ class BufferComparison(unittest.TestCase):
             if modes == PLACEMENT_MODES:
                 for row in rows:
                     if row["server"] in ("Double", "Least"):
+                        row["runnable_wait_ms"] = [0] * 4
                         row["loop_clients"] = [0, 1, 63]
             report = dict(adjacent=True, modes=[list(m) for m in modes], samples=rows)
             names, n, workloads = validate(report)
