@@ -75,7 +75,9 @@ more work than counting them. RattleKV led Redis in all four rounds for
 both commands. SINTER had a higher p99 on RattleKV despite the throughput
 gain. SINTERCARD without a cap achieved 2.19 times Redis throughput.
 With `LIMIT 10`, Redis led by a small margin. This last case measures
-how soon ten matches appear in each server's iteration order.
+how soon ten matches appear in each server's iteration order. The
+[follow-up investigation](limit.md) controls this position and measures
+the client and polling costs separately.
 
 The three cases used 2,000 SINTER, 10,000 SINTERCARD and 100,000
 SINTERCARD LIMIT 10 requests per round. These are short trials on a

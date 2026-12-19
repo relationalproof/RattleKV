@@ -1,7 +1,7 @@
 # Hash and string performance vs Redis 7.2.4
 
-See the [set benchmarks](sets.md) for the latest set operations and
-string regression check.
+See the [List benchmarks](lists.md), [set benchmarks](sets.md) and
+[SINTERCARD LIMIT investigation](limit.md) for later measurements.
 
 At depth 16, adaptive RattleKV led Redis in every round of HSET, HGET,
 SET and GET. Throughput gains ranged from 51.0% to 80.2%. At depth 1,

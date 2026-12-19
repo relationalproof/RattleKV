@@ -26,7 +26,7 @@ up to 128 bytes of payload, the encoder builds the header, payload and
 trailing CRLF together on the stack and appends them in one operation.
 Larger payloads bypass the extra stack copy.
 
-## One keyspace, three value types
+## One keyspace, four value types
 
 Each top-level key maps to a single [value](../src/kv.rt). A string holds
 a byte vector. Hashes and sets hold boxed maps to keep the maps out of the
@@ -46,6 +46,30 @@ HGETALL builds a complete RESP2 array in memory. Each field name precedes
 its value and pair order is unspecified. The server has no aggregate hash
 size limit. A large HGETALL can therefore allocate a large reply and delay
 other clients. Use HMGET to request a bounded set of fields.
+
+## Lists
+
+[Lists](../src/lists.rt) store boxed `VecDeque<Vec<u8>>` values. The ring
+buffer allows pushes and pops at either end without shifting the other
+elements. It can retain spare capacity until the key is removed. Pushes
+process arguments left to right, so LPUSH reverses the argument order at
+the head. A counted RPOP returns elements from the tail inward. Duplicate
+and empty binary elements are preserved.
+
+Both pop commands validate a nonnegative signed 64-bit count before
+looking up the key. On a missing key the scalar form returns a null bulk
+string and the counted form returns a null array. For a present list,
+zero returns an empty array and large counts are capped at its length.
+The final pop removes the key and deadline. LRANGE uses an inclusive
+stop. It clamps a negative start before the head to zero, while a stop
+before the head yields an empty range. Large replies are fully buffered.
+
+The [storage contracts](../src/kv.rt) describe the logical deque as a
+sequence from the head. Each push adds one element at the specified end.
+Each pop returns that endpoint, or None for an empty deque. The remaining
+sequence is the original with the endpoint removed and its length is
+reduced by one, saturating at zero. Separate tests cover count parsing,
+multi-element commands, key deletion, expiry and RESP encoding.
 
 ## Set operations
 
@@ -215,6 +239,11 @@ The harness clears the set after warmup and verifies its cardinality and
 all members after timing. The [intersection benchmark](../tests/intersection_bench.py)
 checks the exact overlap and both counts before and after measurement.
 See the [set report](../results/sets.md) for commands and raw samples.
+
+The [List benchmark](../tests/list_bench.py) checks every pushed value
+outside the timed interval and the absence of the key after the last pop.
+The [LIMIT investigation](../results/limit.md) compares fixed match
+positions and different numbers of load generators.
 
 The [GET benchmark](../tests/get_bench.py) runs reads alone. It verifies all
 preloaded values before warmup and after each timed case. Multiple
