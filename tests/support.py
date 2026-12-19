@@ -34,7 +34,7 @@ def receive(sock, n):
 
 
 @contextlib.contextmanager
-def server(name, cpu=None):
+def server(name, cpu=None, baseline=None):
     with socket.socket() as s:
         s.bind((HOST, 0))
         port = s.getsockname()[1]
@@ -43,6 +43,8 @@ def server(name, cpu=None):
                "--save", "", "--appendonly", "no"]
     elif name == "RattleKV":
         cmd = [ROOT / "bazel-bin/rattlekv", str(port)]
+    elif name == "Baseline" and baseline is not None:
+        cmd = [baseline.resolve(), str(port)]
     else:
         raise ValueError(name)
     if cpu is not None:

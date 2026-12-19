@@ -1,44 +1,63 @@
-# RattleKV vs Redis OSS 7.2.4
+# RattleKV event loop benchmark
 
-Five rounds on an AMD Ryzen AI Max+ 395, Linux x86-64. Each entry is the
-median of the five per-run statistics. Rates are commands per second.
-Latency is in milliseconds as reported by Redis 7.2.4 redis-benchmark.
-
-| Pipeline | Command | Redis rps | RattleKV rps | Relative rate | Redis p50 | RattleKV p50 | Redis p99 | RattleKV p99 |
+| Pipeline | Command | Threaded rps | epoll rps | Speedup | Redis rps | Threaded p99 (ms) | epoll p99 (ms) | Redis p99 (ms) |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|
-| 1 | SET | 351,494 | 294,118 | 83.7% | 0.031 | 0.031 | 0.047 | 0.071 |
-| 1 | GET | 354,925 | 293,040 | 82.6% | 0.031 | 0.031 | 0.039 | 0.055 |
-| 16 | SET | 2,869,440 | 1,100,110 | 38.3% | 0.087 | 0.015 | 0.119 | 4.127 |
-| 16 | GET | 3,300,330 | 1,024,590 | 31.0% | 0.071 | 0.015 | 0.127 | 3.815 |
+| 1 | SET | 297,398 | 347,826 | 1.17× | 356,506 | 0.063 | 0.039 | 0.039 |
+| 1 | GET | 300,978 | 343,643 | 1.14× | 354,925 | 0.055 | 0.039 | 0.039 |
+| 16 | SET | 1,105,583 | 4,608,295 | 4.17× | 2,732,240 | 4.087 | 0.047 | 0.183 |
+| 16 | GET | 1,048,218 | 4,618,938 | 4.41× | 3,189,793 | 3.751 | 0.047 | 0.151 |
+
+At pipeline depth 16, throughput rose by about 4.2–4.4×. The larger gain
+was in tail latency. The p99 fell by a factor of 87 for SET and 80 for GET.
+The p50 rose from 0.015 to 0.031 ms for both. At depth 1, median throughput
+rose 14–17% and remained slightly below Redis. The data does not support
+a general 10× speedup.
+
+## What changed
+
+In a separate profile of the original server, `perf record -e cycles:u -F 997`
+sampled the server process during three million SETs followed by three million
+GETs at pipeline depth 16. Of 3,930 samples, the cycle-weighted share for
+`os::lock::contend` was 87.69%. This describes userspace CPU cycles in one run.
+It excludes time spent sleeping, executing kernel code or waiting for the client.
+
+The threaded server took the same mutex on every GET, SET and DEL. With one
+server CPU, a preempted lock holder could leave other threads spinning.
+The new server owns the map on one thread. It uses nonblocking sockets,
+resumes partial writes and limits the work each ready client can do per turn.
+It also reuses argument storage across a batch and value buffers on overwrites.
+The comparison measures these changes together.
 
 ## Method
 
-[Raw samples](redis-7.2.4.json) are from [bench.py](../tests/bench.py).
-Both servers run locally on CPU 10, one at a time, with redis-benchmark on
-CPU 12. Five rounds alternate the starting server. Each fresh instance has
-persistence disabled. The harness preloads and checks 10,000 keys. It uses
-16 persistent connections, 64-byte values, random keys from that same range
-and the built-in SET then GET workloads. SET overwrites and GET hits.
-For each command the warmup is 20% of the measured count. The timed counts
-are 400,000 at pipeline 1 and 2,000,000 at pipeline 16 per command per round.
+[Raw measurements](epoll.json) cover five rounds on a shared AMD Ryzen AI Max+ 395.
+Each round rotates the starting server among Redis OSS 7.2.4, the current O3
+binary and the O3 binary from `4aeaa35`. They ran individually on logical CPU 10.
+Redis's benchmark client ran on CPU 12. Both CPUs are on different physical
+cores. The [original comparison](threaded.md) is archived separately.
 
-Redis uses the default optimized source build with jemalloc. RattleKV uses
-O3. The host is shared. No attempt was made to isolate interrupts or other
-workloads. Redis 7.2.4 records latency at the first readable event for a
-batch. Pipeline percentiles do not measure completion of each command.
-See [redis-benchmark.c](https://github.com/redis/redis/blob/7.2.4/src/redis-benchmark.c#L487-L490).
+Each fresh server used loopback, disabled persistence, 16 connections and
+10,000 preloaded and verified keys. The workload randomly overwrites 64-byte
+values and reads hits. Each command ran for 400,000 requests at depth 1 and
+2,000,000 at depth 16, after a 20% warmup. Each table entry is a median of
+five runs. Speedup divides the new median rate by the old median rate.
 
-The [initial shorter run](short.json) used CPUs 4 and 6 and a quarter of
-the requests. Its pipeline 16 GET rates for RattleKV ranged from 0.91 to
-3.11 million/s. The longer run on CPUs 10 and 12 ranged from 0.95 to 1.08
-million/s. Both duration and affinity changed, so the cause is unresolved.
-The table uses only the longer run.
+[redis-benchmark](https://github.com/redis/redis/blob/7.2.4/src/redis-benchmark.c#L487-L490)
+times the first readable event per batch. Its p99 describes time to initial
+response readiness. It cannot tell us when the last reply was consumed.
+These measurements cover two commands on a small in-memory dataset and
+give no estimate for a production workload or a multicore deployment.
 
-## What to investigate next
+## Reproduce from the repository root
 
-Pipelining improves absolute throughput but widens the gap to Redis.
-The low median and high p99 at depth 16 warrant measuring scheduling delays
-and per-connection progress. Compare the current thread-per-connection
-implementation with a single event loop under the same CPU budget before
-attributing the gap to Rattle. This experiment covers a small in-memory
-workload and gives no estimate for large datasets or persistent writes.
+```sh
+./build.sh
+./build-redis.sh
+python3 tests/check.py
+old=$(mktemp -d)
+git archive 4aeaa35 | tar -x -C "$old"
+RATTLE_DIR="$(realpath "${RATTLE_DIR:-../../rattle/rattle}")" "$old/build.sh"
+python3 tests/bench.py --baseline "$old/bazel-bin/rattlekv" --output build/repeat.json
+```
+
+Choose different cores with `--server-cpu` and `--client-cpu` if needed.

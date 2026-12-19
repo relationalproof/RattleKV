@@ -1,15 +1,15 @@
 #![dialect(Rust)]
 
 mod bounds;
+mod epoll;
 mod resp;
 
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::{Arc, Mutex};
-use std::thread;
+use std::os::fd::AsRawFd;
 
-type Store = Mutex<HashMap<Vec<u8>, Vec<u8>>>;
+type Store = HashMap<Vec<u8>, Vec<u8>>;
 
 fn bulk(out: &mut Vec<u8>, value: &[u8]) {
     out.push(b'$');
@@ -22,26 +22,35 @@ fn wrong(out: &mut Vec<u8>, name: &str) {
     write!(out, "-ERR wrong number of arguments for '{}' command\r\n", name).unwrap();
 }
 
-fn execute(db: &Store, args: &[&[u8]], out: &mut Vec<u8>) {
+fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
     let cmd = args[0];
     let n = args.len();
     if cmd.eq_ignore_ascii_case(b"GET") {
         if n != 2 { return wrong(out, "get"); }
-        let rows = db.lock().unwrap();
-        match rows.get(args[1]) {
+        match db.get(args[1]) {
             Some(value) => bulk(out, value),
             None => out.extend_from_slice(b"$-1\r\n"),
         }
     } else if cmd.eq_ignore_ascii_case(b"SET") {
         if n != 3 { return wrong(out, "set"); }
-        db.lock().unwrap().insert(args[1].to_vec(), args[2].to_vec());
+        // Keep the key and reuse a similarly sized value buffer on overwrite.
+        // Release oversized allocations when a large value shrinks.
+        if let Some(value) = db.get_mut(args[1]) {
+            if value.capacity() > args[2].len() * 4 {
+                *value = args[2].to_vec();
+            } else {
+                value.clear();
+                value.extend_from_slice(args[2]);
+            }
+        } else {
+            db.insert(args[1].to_vec(), args[2].to_vec());
+        }
         out.extend_from_slice(b"+OK\r\n");
     } else if cmd.eq_ignore_ascii_case(b"DEL") {
         if n < 2 { return wrong(out, "del"); }
-        let mut rows = db.lock().unwrap();
         let mut deleted = 0;
         for i in 1..n {
-            if rows.remove(args[i]).is_some() { deleted += 1; }
+            if db.remove(args[i]).is_some() { deleted += 1; }
         }
         write!(out, ":{}\r\n", deleted).unwrap();
     } else if cmd.eq_ignore_ascii_case(b"PING") {
@@ -65,56 +74,129 @@ fn execute(db: &Store, args: &[&[u8]], out: &mut Vec<u8>) {
     }
 }
 
-fn serve(mut client: TcpStream, db: &Store) -> io::Result<()> {
-    client.set_nodelay(true)?;
-    let mut chunk = [0u8; 16384];
-    let mut input = Vec::new();
-    let mut out = Vec::new();
-    loop {
-        let read = client.read(&mut chunk)?;
-        if read == 0 { return Ok(()); }
-        input.extend_from_slice(&chunk[..read]);
+struct Client {
+    stream: TcpStream,
+    input: Vec<u8>,
+    out: Vec<u8>,
+    sent: usize,
+    closing: bool,
+    writing: bool,
+}
+
+impl Client {
+    fn new(stream: TcpStream) -> io::Result<Client> {
+        stream.set_nonblocking(true)?;
+        stream.set_nodelay(true)?;
+        Ok(Client {
+            stream, input: Vec::new(), out: Vec::new(),
+            sent: 0, closing: false, writing: false,
+        })
+    }
+
+    // Leave the incomplete frame in input. A large pipeline gets another
+    // turn after sending this batch, even if the kernel has no new input.
+    fn dispatch(&mut self, db: &mut Store) -> bool {
         let mut pos = 0;
-        while pos < input.len() {
-            let empty: &[u8] = b"";
-            let mut args = [empty; resp::MAX_ARGS];
-            match resp::parse(&input[pos..], &mut args) {
+        let empty: &[u8] = b"";
+        let mut args = [empty; resp::MAX_ARGS];
+        while pos < self.input.len() && self.out.len() < 65536 {
+            match resp::parse(&self.input[pos..], &mut args) {
                 Ok((count, used)) => {
-                    execute(db, &args[..count], &mut out);
+                    execute(db, &args[..count], &mut self.out);
                     pos += used;
                 }
-                Err(resp::Failure::Incomplete) if input.len() - pos < resp::LIMIT => break,
+                Err(resp::Failure::Incomplete) if self.input.len() - pos < resp::LIMIT => break,
                 Err(_) => {
-                    out.extend_from_slice(b"-ERR Protocol error\r\n");
-                    return client.write_all(&out);
+                    self.out.extend_from_slice(b"-ERR Protocol error\r\n");
+                    self.closing = true;
+                    return false;
                 }
             }
-            if out.len() >= 65536 {
-                client.write_all(&out)?;
-                out.clear();
-            }
-        }
-        if !out.is_empty() {
-            client.write_all(&out)?;
-            out.clear();
         }
         if pos > 0 {
-            input.copy_within(pos.., 0);
-            input.truncate(input.len() - pos);
+            self.input.copy_within(pos.., 0);
+            self.input.truncate(self.input.len() - pos);
         }
+        !self.input.is_empty() && self.out.len() >= 65536
     }
+
+    fn flush(&mut self) -> io::Result<bool> {
+        if self.sent < self.out.len() {
+            match self.stream.write(&self.out[self.sent..]) {
+                Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero)),
+                Ok(n) => self.sent += n,
+                Err(e) if retry(&e) => return Ok(false),
+                Err(e) => return Err(e),
+            }
+            if self.sent < self.out.len() { return Ok(false); }
+            self.sent = 0;
+            self.out.clear();
+        }
+        Ok(true)
+    }
+
+    // Only read when no response is queued. A slow reader must never stall
+    // unrelated sockets or cause the server to buffer unlimited output.
+    fn ready(&mut self, db: &mut Store, chunk: &mut [u8], poll: &epoll::Poll) -> io::Result<bool> {
+        if self.writing {
+            if !self.flush()? { return Ok(true); }
+            if self.closing { return Ok(false); }
+        } else {
+            match self.stream.read(chunk) {
+                Ok(0) => return Ok(false),
+                Ok(n) => self.input.extend_from_slice(&chunk[..n]),
+                Err(e) if retry(&e) => return Ok(true),
+                Err(e) => return Err(e),
+            }
+        }
+        let more = self.dispatch(db);
+        let writing = !self.flush()? || more;
+        if self.closing && !writing { return Ok(false); }
+        if self.writing != writing {
+            poll.set_writing(self.stream.as_raw_fd() as u32, writing)?;
+            self.writing = writing;
+        }
+        Ok(true)
+    }
+}
+
+fn retry(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::WouldBlock || e.kind() == io::ErrorKind::Interrupted
 }
 
 fn main() -> io::Result<()> {
     let port = std::env::args().nth(1).unwrap_or_else(|| "6380".to_string());
     let listener = TcpListener::bind(("127.0.0.1", port.parse::<u16>().expect("invalid port")))?;
+    listener.set_nonblocking(true)?;
+    let mut poll = epoll::Poll::new()?;
+    let listen_fd = listener.as_raw_fd() as u32;
+    poll.add(listen_fd)?;
     println!("RattleKV listening on {}", listener.local_addr()?);
-    let db = Arc::new(Mutex::new(HashMap::new()));
+    let mut db = Store::new();
+    let mut clients: HashMap<u32, Client> = HashMap::new();
+    let mut chunk = [0u8; 16384];
     loop {
-        let (client, _) = listener.accept()?;
-        let shared = db.clone();
-        thread::spawn(move || {
-            let _ = serve(client, &shared);
-        });
+        let count = poll.wait()?;
+        for i in 0..count {
+            let fd = poll.socket(i);
+            if fd == listen_fd {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        let key = stream.as_raw_fd() as u32;
+                        if let Ok(client) = Client::new(stream) {
+                            poll.add(key)?;
+                            clients.insert(key, client);
+                        }
+                    }
+                    Err(e) if retry(&e) || e.kind() == io::ErrorKind::ConnectionAborted => {}
+                    Err(e) => return Err(e),
+                }
+            } else if let Some(client) = clients.get_mut(&fd) {
+                if !client.ready(&mut db, &mut chunk, &poll).unwrap_or(false) {
+                    // Dropping the sole descriptor also removes it from epoll.
+                    clients.remove(&fd);
+                }
+            }
+        }
     }
 }

@@ -1,6 +1,7 @@
 """Compare one server at a time, pinned to the same logical CPU."""
 import argparse
 import csv
+import hashlib
 import io
 import json
 import platform
@@ -13,7 +14,6 @@ KEYS = 10000
 SIZE = 64
 CLIENTS = 16
 CASES = [(1, 400000), (16, 2000000)]
-SERVERS = ["Redis", "RattleKV"]
 
 
 def preload(port):
@@ -45,10 +45,14 @@ def main():
     parser.add_argument("--server-cpu", type=int, default=10)
     parser.add_argument("--client-cpu", type=int, default=12)
     parser.add_argument("--rounds", type=int, default=5)
+    parser.add_argument("--baseline", type=Path, help="include an older RattleKV binary")
     parser.add_argument("--output", type=Path, default=Path("build/bench.json"))
     args = parser.parse_args()
     if args.server_cpu == args.client_cpu or args.rounds < 1:
         parser.error("choose distinct CPUs and at least one round")
+    servers = ["Redis", "RattleKV"]
+    if args.baseline:
+        servers.append("Baseline")
     samples = []
     cpu = next(line.split(":")[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines()
                if line.startswith("model name"))
@@ -56,9 +60,13 @@ def main():
                   client_cpu=args.client_cpu, clients=CLIENTS, keys=KEYS, value_bytes=SIZE,
                   redis=subprocess.check_output([REDIS / "redis-server", "--version"], text=True).strip(),
                   samples=samples)
+    if args.baseline:
+        report["baseline_sha256"] = hashlib.sha256(args.baseline.read_bytes()).hexdigest()
     for i in range(args.rounds):
-        for name in (SERVERS if i % 2 == 0 else SERVERS[::-1]):
-            with server(name, args.server_cpu) as port:
+        # Rotate all candidates through the starting position.
+        start = i % len(servers)
+        for name in servers[start:] + servers[:start]:
+            with server(name, args.server_cpu, args.baseline) as port:
                 preload(port)
                 for depth, count in CASES:
                     measure(port, depth, count // 5, args.client_cpu)
@@ -69,7 +77,7 @@ def main():
     print("Medians: pipeline command server requests/s p50_ms p99_ms")
     for depth, _ in CASES:
         for cmd in ("SET", "GET"):
-            for name in SERVERS:
+            for name in servers:
                 data = [s[cmd] for s in samples if s["server"] == name and s["pipeline"] == depth]
                 print(depth, cmd, name, *(statistics.median(r[k] for r in data)
                                           for k in ("rps", "p50_latency_ms", "p99_latency_ms")))

@@ -32,8 +32,10 @@ build/redis-7.2.4/src/redis-cli -p 6380 GET greeting
 - `CONFIG GET save` and `CONFIG GET appendonly` report disabled persistence for redis-benchmark.
 - Maximum 32 arguments including the command and 1 MiB per encoded request.
   Invalid frames close that connection. Error text can differ from Redis.
-- One OS thread per connection. Commands share one mutex-protected hash map.
-  Socket writes happen outside the lock. Connection count and total memory are unbounded.
+- One level-triggered Linux [epoll loop](src/epoll.rt) owns all clients and the hash map.
+  Each turn reads at most 16 KiB and stops dispatching after replies reach 64 KiB.
+  A single reply can exceed that threshold. Partial writes resume on writable events
+  before more input is read. Connection count and total memory are unbounded.
 - No inline protocol, RESP3, conditional SET, expiration, authentication, persistence,
   replication, scripting or cluster support. Clients requiring other commands may fail.
 
@@ -66,4 +68,5 @@ python3 tests/bench.py --server-cpu 10 --client-cpu 12
 
 Choose two available logical CPUs on separate physical cores. The benchmark
 writes raw data to `build/bench.json`. Use `--output PATH` to save another run.
-See [benchmark results](results/README.md) for the measured comparison.
+To include the original threaded server, pass `--baseline PATH` to the benchmark.
+The [benchmark report](results/README.md) includes the build and comparison commands.

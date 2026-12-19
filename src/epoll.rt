@@ -1,0 +1,60 @@
+// Linux x86-64 packs epoll_event as a u32 mask and a u64 user token.
+// Use the low 32 bits of the token for the socket descriptor.
+use std::io;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::linux;
+
+const READ: u8 = 1;
+const WRITE: u8 = 4;
+const EVENT_SIZE: usize = 12;
+const BATCH: usize = 128;
+
+pub struct Poll {
+    fd: OwnedFd,
+    events: [u8; EVENT_SIZE * BATCH],
+}
+
+fn check(result: isize) -> io::Result<usize> {
+    if result < 0 {
+        return Err(io::Error::from_raw_os_error(-result as i32));
+    }
+    Ok(result as usize)
+}
+
+fn event(fd: u32, interest: u8) -> [u8; 12] {
+    let b = fd.to_le_bytes();
+    [interest, 0, 0, 0, b[0], b[1], b[2], b[3], 0, 0, 0, 0]
+}
+
+impl Poll {
+    pub fn new() -> io::Result<Poll> {
+        let fd = check(linux::epoll_create1(0x80000))?;
+        // The successful epoll_create1 call gives us sole ownership.
+        let owned = unsafe { OwnedFd::from_raw_fd(fd as i32) };
+        Ok(Poll { fd: owned, events: [0; EVENT_SIZE * BATCH] })
+    }
+
+    pub fn add(&self, fd: u32) -> io::Result<()> {
+        let bytes = event(fd, READ);
+        check(linux::epoll_ctl_add(self.fd.as_raw_fd() as u32, 1, fd, Some(&bytes)))?;
+        Ok(())
+    }
+
+    pub fn set_writing(&self, fd: u32, writing: bool) -> io::Result<()> {
+        let bytes = event(fd, if writing { WRITE } else { READ });
+        check(linux::epoll_ctl_mod(self.fd.as_raw_fd() as u32, 3, fd, Some(&bytes)))?;
+        Ok(())
+    }
+
+    pub fn wait(&mut self) -> io::Result<usize> {
+        loop {
+            let count = linux::epoll_wait(self.fd.as_raw_fd() as u32, &mut self.events, BATCH as u32, u32::MAX);
+            if count != -4 { return check(count); }
+        }
+    }
+
+    pub fn socket(&self, index: usize) -> u32 {
+        let i = index * EVENT_SIZE + 4;
+        u32::from_le_bytes([self.events[i], self.events[i + 1], self.events[i + 2], self.events[i + 3]])
+    }
+}

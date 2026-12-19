@@ -1,5 +1,6 @@
 """Compare RESP2 bytes from the same seeded command stream and check framing."""
 import random
+import socket
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from support import REDIS, bulk, connect, frame, receive, server
@@ -60,6 +61,36 @@ def peer(port, i):
         assert read_reply(s) == bulk(value)
 
 
+def backpressure(port):
+    # Queue more than a socket send buffer. Half-close while replies are
+    # pending and verify both the resume offset and order across writes.
+    key = b"large"
+    value = bytes(range(256)) * 1024
+    with connect(port) as slow, connect(port) as other:
+        slow.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
+        slow.sendall(frame(b"SET", key, value))
+        assert read_reply(slow) == b"+OK\r\n"
+        slow.sendall(frame(b"GET", key) * 80 + frame(b"PING"))
+        slow.shutdown(socket.SHUT_WR)
+        assert slow.recv(1, socket.MSG_PEEK) == b"$"
+        other.sendall(frame(b"ECHO", b"alive"))
+        assert read_reply(other) == bulk(b"alive")
+        for _ in range(80):
+            assert read_reply(slow) == bulk(value)
+        assert read_reply(slow) == b"+PONG\r\n"
+        assert slow.recv(1) == b""
+
+    # Disconnect with unread replies, then exercise descriptor reuse.
+    with connect(port) as s:
+        s.sendall(frame(b"GET", key) * 80)
+        assert s.recv(1) == b"$"
+    for i in range(20):
+        with connect(port) as fresh:
+            token = bytes([i])
+            fresh.sendall(frame(b"PING", token))
+            assert read_reply(fresh) == bulk(token)
+
+
 def boundaries(port):
     # A frame ending exactly at the byte limit must not consume the next one.
     size = 1048576 - len(b"*2\r\n$4\r\nECHO\r\n$0000000\r\n\r\n")
@@ -90,6 +121,8 @@ def main():
         with ThreadPoolExecutor(max_workers=8) as pool:
             list(pool.map(lambda i: peer(port, i), range(16)))
         print("PASS split writes, large pipelines, concurrent clients and reconnects")
+        backpressure(port)
+        print("PASS slow reader, half-close, pending-write disconnect and descriptor reuse")
         boundaries(port)
         print("PASS 1 MiB frame limit and unsupported SET option leaves data intact")
         for bad in [b"*\r\n", b"*33\r\n", b"*1\r\n$999999999999999999999",
