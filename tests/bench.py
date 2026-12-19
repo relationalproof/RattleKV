@@ -108,6 +108,8 @@ def main():
                            help="measure only the listed pipeline depths")
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--baseline", type=Path, help="include an older RattleKV binary")
+    parser.add_argument("--compare-auto", action="store_true",
+                        help="also run this binary with adaptive polling enabled")
     parser.add_argument("--output", type=Path, default=Path("build/bench.json"))
     args = parser.parse_args()
     if args.split_clients and args.extra_client_cpu is None:
@@ -122,6 +124,10 @@ def main():
     servers = ["Redis", "RattleKV"]
     if args.baseline:
         servers.append("Baseline")
+    if args.compare_auto:
+        if os.environ.get("RATTLEKV_POLL_BUDGET") == "auto":
+            parser.error("unset RATTLEKV_POLL_BUDGET or select a numeric budget for comparison")
+        servers.append("Auto")
     samples = []
     cpu = next(line.split(":")[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines()
                if line.startswith("model name"))
@@ -133,6 +139,9 @@ def main():
     report["verified_keys_after_each_case"] = KEYS
     report["extra_client_cpu"] = args.extra_client_cpu
     report["poll_budget_override"] = os.environ.get("RATTLEKV_POLL_BUDGET")
+    if args.compare_auto:
+        report["auto_sha256"] = report["rattlekv_sha256"]
+        report["auto_poll_budget"] = "auto"
     if args.split_clients:
         report["split_clients"] = True
     if args.baseline:
@@ -163,10 +172,14 @@ def main():
         for name, runs in per_server.items():
             micros = statistics.median(r["server_cpu_seconds"] for r in runs) * 1e6 / (2 * count)
             print(f"Pipeline {depth} {name} server CPU per command (SET + GET) {micros:.3f} us")
-        for cmd in ("SET", "GET"):
-            wins = sum(a[cmd]["rps"] > b[cmd]["rps"]
-                       for a, b in zip(per_server["RattleKV"], per_server["Redis"], strict=True))
-            print(f"Pipeline {depth} {cmd} RattleKV faster in {wins}/{args.rounds} rounds")
+        comparisons = [("RattleKV", "Redis")]
+        if args.compare_auto:
+            comparisons.extend([("Auto", "Redis"), ("Auto", "RattleKV")])
+        for current, reference in comparisons:
+            for cmd in ("SET", "GET"):
+                wins = sum(a[cmd]["rps"] > b[cmd]["rps"]
+                           for a, b in zip(per_server[current], per_server[reference], strict=True))
+                print(f"Pipeline {depth} {cmd} {current} beat {reference} in {wins}/{args.rounds} rounds")
     fields = ["rps"] if args.split_clients else ["rps", "p50_latency_ms", "p99_latency_ms"]
     print("Medians: pipeline command server", *fields)
     for depth, _ in cases:

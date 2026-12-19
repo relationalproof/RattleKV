@@ -1,5 +1,6 @@
 """Run isolated, disposable loopback servers for compatibility and timing."""
 import contextlib
+import os
 import socket
 import subprocess
 import tempfile
@@ -41,7 +42,7 @@ def running_server(name, cpu=None, baseline=None):
     if name == "Redis":
         cmd = [REDIS / "redis-server", "--port", str(port), "--bind", HOST,
                "--save", "", "--appendonly", "no"]
-    elif name == "RattleKV":
+    elif name in ("RattleKV", "Auto"):
         cmd = [ROOT / "bazel-bin/rattlekv", str(port)]
     elif name == "Baseline" and baseline is not None:
         cmd = [baseline.resolve(), str(port)]
@@ -50,7 +51,10 @@ def running_server(name, cpu=None, baseline=None):
     if cpu is not None:
         cmd = ["taskset", "-c", str(cpu), *cmd]
     with tempfile.TemporaryDirectory() as cwd:
-        proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.DEVNULL)
+        # Keep the override local to the auto candidate. Older binaries
+        # accept only numeric budgets and must inherit the original environment.
+        env = dict(os.environ, RATTLEKV_POLL_BUDGET="auto") if name == "Auto" else None
+        proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.DEVNULL, env=env)
         try:
             for _ in range(200):
                 if proc.poll() is not None:
