@@ -1,17 +1,18 @@
 """Verify the layout rotation and the distinct deque growth windows."""
 import unittest
 
-from block_bench import CLIENTS, COUNTS, CROSSINGS, DEPTH, MODES, SIZE, SMALL, main_ns, rotation, validate
+from block_bench import (CLIENTS, COUNTS, CROSSINGS, DEPTH, MIXED, MODES, SIZE, SMALL,
+                         main_ns, rotation, validate, workload_counts)
 
 
-def fixture(modes=MODES, crossings=CROSSINGS):
+def fixture(modes=MODES, crossings=CROSSINGS, counts=COUNTS):
     samples = []
     for i, mode in rotation(4, modes):
         commands = [dict(command=op, pipeline=DEPTH, requests=n, seconds=1.0, huge_kib=0)
-                    for op, n in COUNTS.items()]
+                    for op, n in counts.items()]
         windows = [dict(size=n, phase=p) for n in crossings for p in ("before", "cross", "after")]
         samples.append(dict(round=i, server=mode, commands=commands, windows=windows))
-    return dict(rounds=4, samples=samples, sha256={m: m for m in modes[:-1]},
+    return dict(rounds=4, samples=samples, sha256={m: m for m in modes if m != "Redis"},
                 clients_per_generator=CLIENTS, small_keys=SMALL, value_bytes=SIZE)
 
 
@@ -42,6 +43,31 @@ class BlockBench(unittest.TestCase):
         for row in report["samples"]:
             row["windows"][:0] = [dict(size=512, phase=p) for p in ("before", "cross", "after")]
         validate(report)
+
+    def test_split_study_requires_four_builds_and_mixed_lengths(self):
+        self.assertEqual((len(MIXED), sum(MIXED)), (16, 16 * SIZE))
+        modes = ("Hybrid", "Match", "Scalar", "Access")
+        report = dict(fixture(modes, (), workload_counts(False, "split")),
+                      candidate="split", small_keys=0, mixed_sizes=list(MIXED))
+        validate(report)
+        report["mixed_sizes"][0] = 1
+        with self.assertRaisesRegex(ValueError, "mixed sizes"):
+            validate(report)
+        report["mixed_sizes"] = list(MIXED)
+        del report["sha256"]["Scalar"]
+        with self.assertRaisesRegex(ValueError, "different binaries"):
+            validate(report)
+
+    def test_joined_requires_counted_pop_workload(self):
+        modes = ("Hybrid", "Access", "Joined", "Redis")
+        report = dict(fixture(modes, (), workload_counts(True, "joined")), candidate="joined",
+                      small_keys=0, mixed_sizes=list(MIXED), long_range=True)
+        validate(report)
+        last = report["samples"][0]["commands"][-1]
+        self.assertEqual((last["command"], last["requests"]), ("RPOP 16", 80000))
+        last["requests"] *= 16
+        with self.assertRaisesRegex(ValueError, "workload"):
+            validate(report)
 
     def test_access_rotation(self):
         modes = ("Flat", "Access", "Hybrid", "Redis")
