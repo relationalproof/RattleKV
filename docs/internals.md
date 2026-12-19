@@ -48,8 +48,8 @@ from command execution when every connection writes the same key.
 1. Each loop accepts connections and retains their epoll registrations.
    It reads ready sockets and appends the bytes to each client's input
    buffer. This adds a copy even for complete frames.
-2. The loop sends one batch of clients to the owner per nonempty read
-   turn and waits for its return. Each loop can have only one outstanding
+2. By default the loop sends one batch of clients to the owner per
+   nonempty read turn and waits for its return. Each loop can have one
    batch of at most 128 clients. The request channel holds N−1 batches
    and each reply channel has room for one. The owner never needs a
    socket to become writable to send back a batch.
@@ -66,8 +66,36 @@ limit outstanding work, while total connections and memory use remain
 unbounded. Tests cover the scheduling protocol. The existing storage
 proofs do not establish concurrency or liveness properties.
 
+### Double-buffered dispatch
+
+Use `RATTLEKV_DISPATCH_BUFFERS=2` with `RATTLEKV_DISPATCH=N` to allow
+two batches per loop. Omit the buffer setting or set it to `1` for the
+original behavior. Other values and a buffer setting without Dispatch
+are rejected.
+
+For a list of at least eight ready events, the frontend sends the
+first half to the owner before reading the second half. A turn with
+fewer than eight events still uses one batch. The threshold is a
+heuristic to avoid extra channel operations on small turns. The loop
+never waits for more sockets to reach it.
+
+One list still covers at most 128 events. A socket appears in at most
+one batch and stays registered with its original loop. Two submissions
+let the owner start on the first batch while the loop reads the second.
+The loop can also flush the first reply batch while the owner executes
+the second. Each reply channel has two slots and the request channel
+has 2 × (N−1). Empty halves require no submission or corresponding
+receive. The loop collects every submitted batch in order before
+calling epoll again, including when clients disconnect.
+
+The [test](../tests/dispatch.py) queues entire bursts while a temporary
+server is paused. It covers both sides of the split threshold and the
+128-event boundary, groups containing only closed connections, ordered
+counter replies, and unchanged socket registrations across loops.
+
 ```sh
 python3 tests/check.py --dispatch 4
+python3 tests/check.py --dispatch 4 --buffers 2
 python3 tests/dispatch.py
 ```
 

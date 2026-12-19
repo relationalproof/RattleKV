@@ -86,7 +86,15 @@ network I/O and one executes every command, including reads.
 RATTLEKV_DISPATCH=4 ./bazel-bin/rattlekv 6380
 ```
 
-Choose one mode at a time. Unset all four counts for the default single loop.
+To let the owner execute the first half of a ready list while the I/O
+loop reads the second, enable [double buffering](docs/internals.md#double-buffered-dispatch).
+
+```sh
+RATTLEKV_DISPATCH=4 RATTLEKV_DISPATCH_BUFFERS=2 ./bazel-bin/rattlekv 6380
+```
+
+Choose one mode at a time. Unset all four counts and their optional
+settings to return to the default single loop.
 
 To limit handoffs to loops that already have many clients, enable
 [load-aware handoff](docs/internals.md#load-aware-handoff) with Hybrid.
