@@ -10,7 +10,8 @@ from owner_bench import BALANCE_CASES, schedule
 def validate(report):
     modes = report["modes"]
     names = [row[0] for row in modes]
-    if names != ["RedisIO4", "Shared", "Hybrid", "Balanced"] or not report["adjacent"]:
+    if (names[:2] not in (["RedisIO4", "Shared"], ["Redis", "Hybrid1"])
+            or names[2:] != ["Hybrid", "Balanced"] or not report["adjacent"]):
         raise ValueError("expected an adjacent --balance comparison")
     samples = report["samples"]
     rounds, partial = divmod(len(samples), len(BALANCE_CASES) * len(modes))
@@ -47,7 +48,7 @@ def main():
     ]
     for title, measure, fmt, higher in metrics:
         print(f"\n### {title}\n")
-        print("| Workload | Depth | RedisIO4 | Shared | Hybrid | Balanced | vs Hybrid | Wins |")
+        print("| Workload | Depth | " + " | ".join(names) + " | vs Hybrid | Wins |")
         print("|---|---:|---:|---:|---:|---:|---:|---:|")
         for case, depth, _ in BALANCE_CASES:
             series = {n: [measure(s) for s in rows if s["layout"] == case and s["pipeline"] == depth

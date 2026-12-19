@@ -94,6 +94,7 @@ def main():
     parser.add_argument("--server-cpus", type=int, nargs=4, required=True)
     parser.add_argument("--client-cpus", type=int, nargs=4, required=True)
     comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument("--balance-control", action="store_true", help="repeat balance cases with one-CPU controls")
     comparison.add_argument("--balance", action="store_true", help="compare hybrid handoff limits on four CPUs")
     comparison.add_argument("--equal-cpus", action="store_true", help="compare Redis and Hybrid on one and four CPUs")
     comparison.add_argument("--hybrid", action="store_true", help="rotate Redis, Shared, Burst and Hybrid per workload")
@@ -111,12 +112,15 @@ def main():
         modes = [("Redis", "Redis", 1, {}), ("Hybrid1", "RattleKV", 1, {"hybrid": 1}),
                  ("RedisIO4", "RedisIO4", 4, {}), ("Hybrid", "RattleKV", 4, {"hybrid": 4})]
         workloads = CONTROL_CASES
-    if args.balance:
-        modes = [("RedisIO4", "RedisIO4", 4, {}), ("Shared", "RattleKV", 4, {"workers": 4}),
-                 ("Hybrid", "RattleKV", 4, {"hybrid": 4}),
-                 ("Balanced", "RattleKV", 4, {"hybrid": 4, "balance": True})]
+    if args.balance or args.balance_control:
+        if args.balance_control:
+            modes = [("Redis", "Redis", 1, {}), ("Hybrid1", "RattleKV", 1, {"hybrid": 1})]
+        else:
+            modes = [("RedisIO4", "RedisIO4", 4, {}), ("Shared", "RattleKV", 4, {"workers": 4})]
+        modes.extend([("Hybrid", "RattleKV", 4, {"hybrid": 4}),
+                      ("Balanced", "RattleKV", 4, {"hybrid": 4, "balance": True})])
         workloads = BALANCE_CASES
-    adjacent = args.paired or args.hybrid or args.equal_cpus or args.balance
+    adjacent = args.paired or args.hybrid or args.equal_cpus or args.balance or args.balance_control
     if args.connection_baseline:
         modes.append(("Connection", "Baseline", 4, {"owners": 4, "owner_streak": 4}))
     if args.rounds is None:
