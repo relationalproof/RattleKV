@@ -262,6 +262,13 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Checking for a byte vector first](results/bytes-first.md) improved
+aggregate throughput by 5.7% and 6.3% on two CPU groups. Four-key
+MSET with 64-byte values over 262,144 resident keys reached
+2.03–2.20 million commands/s, or 5.30–5.51× Redis 7.2.4 IO4 at
+pipeline depth 16. The new server won eight of nine pairs against
+the previous build. One round regressed by 35.5%.
+
 [Adding an unused string variant](results/unused-short.md) increased
 median paired cycles by 3.0–5.7% on two CPUs for four-key MSET
 over 262,144 keys. Restoring the 64-bit tag load still cost
