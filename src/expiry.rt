@@ -86,13 +86,8 @@ impl Store {
         }
     }
 
-    // Keep the empty-index check small enough to inline at each write.
-    // In particular MSET calls put once for every key in the command.
     pub fn persist(&mut self, key: &[u8]) -> bool {
-        !self.deadlines.is_empty() && self.remove_deadline(key)
-    }
-
-    fn remove_deadline(&mut self, key: &[u8]) -> bool {
+        if self.deadlines.is_empty() { return false; }
         if let Some((owned, when)) = self.deadlines.remove_entry(key) {
             self.timers.remove(&(when, owned));
             return true;
