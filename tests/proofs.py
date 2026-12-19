@@ -49,11 +49,29 @@ SHORT_MUTATIONS = [
 ]
 
 
+# Each mutation must reach the proof obligation on the named method.
+BLOCK_MUTATIONS = [
+    ("lib", "push_front", "self.middle.push_front(", "self.middle.push_back("),
+    ("lib", "push_back", "self.middle.push_back(", "self.middle.push_front("),
+    ("lib", "remove_front", "self.middle.pop_front().unwrap()", "self.middle.pop_back().unwrap()"),
+    ("lib", "remove_back", "pull_back(&mut self.middle)", "self.middle.pop_front().unwrap()"),
+    ("lib", "pop_front", "Some(self.remove_front())", "Some(self.remove_back())"),
+    ("lib", "pop_back", "Some(self.remove_back())", "Some(self.remove_front())"),
+    ("lib", "at", "rest % WIDTH", "rest % (WIDTH - 1)"),
+    ("lib", "at", "rest - self.middle.len() * WIDTH", "0"),
+    ("lib", "len", "        self.count\n", "        self.first.len()\n"),
+]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--short-values", action="store_true", help="apply the packed-value prototype and test its three write cases")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--blocks", action="store_true", help="test the verified block list library")
+    mode.add_argument("--short-values", action="store_true", help="apply the packed-value prototype and test its three write cases")
     parser.add_argument("--put-only", action="store_true", help="only check mutations of kv.put in the selected layout")
     args = parser.parse_args()
+    if args.blocks and args.put_only:
+        parser.error("--put-only expects a kv layout")
     rattle = (ROOT / os.environ.get("RATTLE_DIR", "../../rattle/rattle")).resolve()
     bazel = Path(os.environ.get("BAZEL", rattle / "build/bazel"))
     executable = bazel.resolve() if bazel.is_file() else "bazel"
@@ -62,16 +80,19 @@ def main():
     (ROOT / "build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / "build", prefix="mutation_") as tmp:
         work = Path(tmp)
-        shutil.copy2(ROOT / "BUILD.bazel", work)
-        for name in ["proofs", "src"]:
-            shutil.copytree(ROOT / name, work / name)
+        source = ROOT / "experiments/blocks" if args.blocks else ROOT
+        shutil.copy2(source / "BUILD.bazel", work)
+        for name in ["proofs", "src", "specs"]:
+            if (source / name).is_dir():
+                shutil.copytree(source / name, work / name)
         if args.short_values:
             subprocess.run(["git", "apply", "--directory", work.relative_to(ROOT),
                             ROOT / "tests/short-values.patch"], cwd=ROOT, check=True)
-        target = f"//build/{work.name}:rattlekv"
+        name = "blocklist" if args.blocks else "rattlekv"
+        target = f"//build/{work.name}:{name}"
         build = [executable, "build", f"--override_module=rattle={rattle}", target]
         subprocess.run(build, cwd=ROOT, check=True)
-        mutations = SHORT_MUTATIONS if args.short_values else MUTATIONS
+        mutations = BLOCK_MUTATIONS if args.blocks else SHORT_MUTATIONS if args.short_values else MUTATIONS
         if args.put_only:
             mutations = [m for m in mutations if m[:2] == ("kv", "put")]
             if not mutations:
@@ -85,7 +106,8 @@ def main():
             result = subprocess.run(build, cwd=ROOT, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, text=True)
             path.write_text(original)
-            diagnostic = f"error: `{module}-{function}` has goals that its tactic doesn't prove"
+            prefix = "impl-Blocks" if args.blocks else module
+            diagnostic = f"error: `{prefix}-{function}` has goals that its tactic doesn't prove"
             if result.returncode == 0 or diagnostic not in result.stdout:
                 raise AssertionError(f"Expected {diagnostic}\n{result.stdout}")
             print(f"PASS rejected mutation in {module}.{function}", flush=True)
