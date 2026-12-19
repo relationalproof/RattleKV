@@ -52,6 +52,7 @@ class CardProbe(unittest.TestCase):
         with redirect_stdout(StringIO()) as out:
             summarize(report)
             self.assertEqual(out.getvalue().count("21 9.0 8.0"), 2)
+            self.assertIn("paired -11.1%", out.getvalue())
             rows[-1]["instructions"] = 1
             with self.assertRaisesRegex(ValueError, "counter"):
                 summarize(report)

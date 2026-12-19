@@ -49,10 +49,13 @@ def summarize(report):
                        if r[key] == case and r["build"] == name] for name in names]
             if any(n <= 0 for group in values for n in group):
                 raise ValueError("invalid counter")
-            print(case, *(round(median(v), 1) for v in values))
+            precision = 3 if field == "branch-misses" else 1
+            print(case, *(round(median(v), precision) for v in values))
             for name, previous in zip(names[:-1], values[:-1], strict=True):
-                wins = sum(x < y for x, y in zip(values[-1], previous, strict=True))
-                print(f"  vs {name} {median(values[-1]) / median(previous) - 1:+.1%} ({wins}/{len(previous)})")
+                ratios = [x / y for x, y in zip(values[-1], previous, strict=True)]
+                wins = sum(r < 1 for r in ratios)
+                print(f"  vs {name} {median(values[-1]) / median(previous) - 1:+.1%} "
+                      f"({wins}/{len(previous)}), paired {median(ratios) - 1:+.1%}")
 
 
 def measure(cpu, path, case, iterations, events):
