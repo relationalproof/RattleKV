@@ -522,6 +522,39 @@ def concurrent_lists(port):
     assert list(check_stream(port, [(b"TYPE", key)])) == [b"+none\r\n"]
 
 
+def list_array_framing(port):
+    # A missing or doubled CRLF must not be hidden by parsing replies
+    # separately. Check the exact stream through the final PONG.
+    key = b"array:framing"
+    sizes = (0, 1, 9, 10, 99, 100, 127, 128, 129)
+    values = [(b"\x00\r\n\xff" * 33)[:sizes[i % len(sizes)]] for i in range(513)]
+
+    def array(items):
+        return b"*%d\r\n" % len(items) + b"".join(map(bulk, items))
+
+    with connect(port) as sock:
+        for pop in (b"LPOP", b"RPOP"):
+            for start in range(0, len(values), 16):
+                batch = values[start:start + 16]
+                sock.sendall(frame(b"RPUSH", key, *batch))
+                assert read_reply(sock) == b":%d\r\n" % (start + len(batch))
+            remaining = values[:]
+            requests, replies = [], []
+            for n in (0, 1, 9, 10, 99, 100, 1000):
+                requests.append(frame(b"LRANGE", key, b"0" if n else b"513", str(n - 1).encode()))
+                replies.append(array(remaining[:n]))
+                requests.append(frame(pop, key, str(n).encode()))
+                if pop == b"LPOP":
+                    replies.append(array(remaining[:n]))
+                    remaining = remaining[n:]
+                else:
+                    replies.append(array(remaining[::-1][:n]))
+                    remaining = remaining[:max(0, len(remaining) - n)]
+            sock.sendall(b"".join(requests) + frame(b"PING"))
+            expected = b"".join(replies) + b"+PONG\r\n"
+            assert receive(sock, len(expected)) == expected
+
+
 def large_list(port):
     key = b"large:list"
     values = [bytes([i]) * (256 * 1024) for i in range(6)]
@@ -1349,6 +1382,8 @@ def main():
             print(f"PASS 16,384 replies with changing binary values at depth {depth}")
         concurrent_lists(port)
         print("PASS 1,024 concurrent LPUSH and counted RPOP groups across eight clients")
+        list_array_framing(port)
+        print("PASS pipelined list array lengths, mixed bulk headers and trailing PONG")
         large_list(port)
         print("PASS pipelined 1.5 MiB LRANGE and reverse RPOP replies")
         concurrent_counters(port)
