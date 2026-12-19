@@ -65,7 +65,28 @@ impl Store {
 
     pub fn expire(&mut self, args: &[&[u8]], now: i64, out: &mut Vec<u8>) {
         let key = args[1];
-        if args.len() > 3 { return out.extend_from_slice(b"-ERR syntax error\r\n"); }
+        let (mut nx, mut xx, mut gt, mut lt) = (false, false, false, false);
+        for i in 3..args.len() {
+            // Redis 7.2 parses EXPIRE options as NUL-terminated strings.
+            let option = args[i].split(|b| *b == 0).next().unwrap();
+            if option.eq_ignore_ascii_case(b"NX") { nx = true; }
+            else if option.eq_ignore_ascii_case(b"XX") { xx = true; }
+            else if option.eq_ignore_ascii_case(b"GT") { gt = true; }
+            else if option.eq_ignore_ascii_case(b"LT") { lt = true; }
+            else {
+                out.extend_from_slice(b"-ERR Unsupported option ");
+                for &byte in option {
+                    out.push(if byte == b'\r' || byte == b'\n' { b' ' } else { byte });
+                }
+                return out.extend_from_slice(b"\r\n");
+            }
+        }
+        if nx && (xx || gt || lt) {
+            return out.extend_from_slice(b"-ERR NX and XX, GT or LT options at the same time are not compatible\r\n");
+        }
+        if gt && lt {
+            return out.extend_from_slice(b"-ERR GT and LT options at the same time are not compatible\r\n");
+        }
         let seconds = match integer::parse(args[2]) {
             Some(n) => n,
             None => return out.extend_from_slice(integer::INVALID),
@@ -78,6 +99,11 @@ impl Store {
         if !kv::exists(&self.rows, key) {
             return out.extend_from_slice(b":0\r\n");
         }
+        let allowed = match self.deadlines.get(key) {
+            None => !xx && !gt,
+            Some(old) => !nx && (!gt || when > *old) && (!lt || when < *old),
+        };
+        if !allowed { return out.extend_from_slice(b":0\r\n"); }
         if when <= base {
             self.remove(key);
         } else {

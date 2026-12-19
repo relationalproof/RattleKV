@@ -41,6 +41,18 @@ def commands():
         yield (b"exPire", b"timed", seconds)
         yield (b"TTL", b"timed")
         yield (b"GET", b"timed")
+    for options in [(b"nx",), (b"xx",), (b"GT",), (b"LT",), (b"xx", b"gt"),
+                    (b"lt", b"xx"), (b"nx", b"gt"), (b"nx", b"xx"), (b"lt", b"nx"),
+                    (b"gt", b"lt"), (b"GT", b"gt"), (b"wrong",), (b"\r\nx\x00y",),
+                    (b"nx\0foo",), (b"",)]:
+        yield (b"SET", b"temp", b"v")
+        yield (b"EXPIRE", b"temp", b"100", *options)
+        yield (b"TTL", b"temp")
+        yield (b"EXPIRE", b"temp", b"200")
+        for seconds in (b"400", b"60", b"bad", b"0"):
+            yield (b"EXPIRE", b"temp", seconds, *options)
+            yield (b"TTL", b"temp")
+        yield (b"DEL", b"temp")
     for options in [(b"NX",), (b"XX",), (b"nx", b"NX"), (b"XX", b"xx"),
                     (b"NX", b"XX"), (b"xx", b"nx"), (b"bad",), (b"NX", b"bad")]:
         yield (b"DEL", b"cond")
