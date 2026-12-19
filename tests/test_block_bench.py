@@ -4,14 +4,14 @@ import unittest
 from block_bench import CLIENTS, COUNTS, CROSSINGS, DEPTH, MODES, SIZE, SMALL, main_ns, rotation, validate
 
 
-def fixture():
+def fixture(modes=MODES, crossings=CROSSINGS):
     samples = []
-    for i, mode in rotation(4, MODES):
+    for i, mode in rotation(4, modes):
         commands = [dict(command=op, pipeline=DEPTH, requests=n, seconds=1.0, huge_kib=0)
                     for op, n in COUNTS.items()]
-        windows = [dict(size=n, phase=p) for n in CROSSINGS for p in ("before", "cross", "after")]
+        windows = [dict(size=n, phase=p) for n in crossings for p in ("before", "cross", "after")]
         samples.append(dict(round=i, server=mode, commands=commands, windows=windows))
-    return dict(rounds=4, samples=samples, sha256={m: m for m in MODES[:-1]},
+    return dict(rounds=4, samples=samples, sha256={m: m for m in modes[:-1]},
                 clients_per_generator=CLIENTS, small_keys=SMALL, value_bytes=SIZE)
 
 
@@ -42,6 +42,32 @@ class BlockBench(unittest.TestCase):
         for row in report["samples"]:
             row["windows"][:0] = [dict(size=512, phase=p) for p in ("before", "cross", "after")]
         validate(report)
+
+    def test_access_rotation(self):
+        modes = ("Flat", "Access", "Hybrid", "Redis")
+        report = dict(fixture(modes, (512, *CROSSINGS)), candidate="Access")
+        validate(report)
+        report["samples"][1]["server"] = "Verified"
+        with self.assertRaisesRegex(ValueError, "rotation"):
+            validate(report)
+
+    def test_only_timed_rattlekv_reads_and_pops_have_counters(self):
+        modes = ("Flat", "Access", "Hybrid", "Redis")
+        report = dict(fixture(modes, (512, *CROSSINGS)), candidate="Access", counters=True)
+        for row in report["samples"]:
+            if row["server"] != "Redis":
+                for command in row["commands"][1:]:
+                    command.update(instructions=[1024], cycles=[512])
+        validate(report)
+        commands = report["samples"][0]["commands"]
+        for value in (None, 10, [], [0], [True], [1, 2]):
+            commands[1]["cycles"] = value
+            with self.assertRaisesRegex(ValueError, "positive server counter"):
+                validate(report)
+        commands[1]["cycles"] = [512]
+        commands[0]["instructions"] = [100]
+        with self.assertRaisesRegex(ValueError, "unexpected counter"):
+            validate(report)
 
     def test_include_outer_growth(self):
         report = fixture()

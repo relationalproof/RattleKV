@@ -11,6 +11,7 @@ from bench import CLIENTS, SIZE
 from collection_bench import DEPTH, REQUESTS, aggregate
 from list_bench import KEY, VALUE, verify
 from lpush_bench import boundaries, exchange, measure, rotation, tail
+from parse_instructions import counting
 from recheck import anonymous_kib
 from shard_bench import measure_load, pin_threads
 from shard_writes import run_write
@@ -38,14 +39,19 @@ def singletons(port, pid):
         return anonymous_kib(pid) - before
 
 
-def workload(port, pid, cpus, counts):
+def workload(port, pid, cpus, counts, counters=False):
     rows = [measure(port, pid, cpus)]
 
-    def timed(command, count, *args):
+    def timed(command, count, *args, warmup=False):
         def load(cpu):
             return run_write(port, cpu, DEPTH, count // len(cpus), command, KEY, *args)
 
-        return measure_load(pid, cpus, command, DEPTH, count, load)
+        if not counters or warmup:
+            return measure_load(pid, cpus, command, DEPTH, count, load)
+        events = {}
+        with counting(pid, events, ("instructions", "cycles")):
+            row = measure_load(pid, cpus, command, DEPTH, count, load)
+        return dict(row, **events)
 
     rows.append(timed("RPOP", REQUESTS))
     verify(port, 0)
@@ -60,13 +66,15 @@ def workload(port, pid, cpus, counts):
             reply = (bulk(values[2048]) if command == "LINDEX" else
                      b"*16\r\n" + b"".join(map(bulk, values[2040:2056])))
             exchange(sock, wire, reply)
-            timed(command, counts[command] // 10, *args)
+            timed(command, counts[command] // 10, *args, warmup=True)
             rows.append(timed(command, counts[command], *args))
             exchange(sock, wire, reply)
     return rows
 
 
 def layouts(candidate):
+    if candidate == "Access":
+        return ("Flat", "Access", "Hybrid", "Redis"), (512, *CROSSINGS)
     if candidate == "Hybrid":
         return ("Flat", "Hybrid", "Verified", "Redis"), (512, *CROSSINGS)
     if candidate == "Prototype":
@@ -93,6 +101,14 @@ def validate(report):
         for (op, count), r in zip(counts.items(), row["commands"], strict=True):
             if (r["command"], r["requests"], r["pipeline"]) != (op, count, DEPTH) or not r["seconds"] > 0:
                 raise ValueError("unexpected workload")
+            counted = report.get("counters", False) and mode != "Redis" and op != "LPUSH"
+            for event in ("instructions", "cycles"):
+                if counted:
+                    values = r.get(event)
+                    if not isinstance(values, list) or len(values) != 1 or type(values[0]) is not int or values[0] <= 0:
+                        raise ValueError("expected one positive server counter")
+                elif event in r:
+                    raise ValueError("unexpected counter")
         if [(w["size"], w["phase"]) for w in row["windows"]] != [
                 (n, p) for n in crossings for p in ("before", "cross", "after")]:
             raise ValueError("unexpected windows")
@@ -116,6 +132,10 @@ def summarize(report):
                                          if w["size"] == n and w["phase"] == "cross") for n in crossings])
         for j, op in enumerate(COUNTS):
             data = [r["commands"][j] for r in group]
+            if "instructions" in data[0]:
+                total = sum(r["requests"] for r in data)
+                print(op, "user instructions/op", round(sum(r["instructions"][0] for r in data) / total, 1),
+                      "cycles/op", round(sum(r["cycles"][0] for r in data) / total, 1))
             print(op, round(aggregate(data)), "p99 ms", round(median(tail(r, "p99_latency_ms") for r in data), 3),
                   "main CPU ns/op", round(main_ns(data, "thread_ms"), 1),
                   "runnable wait ns/op", round(main_ns(data, "runnable_wait_ms"), 1))
@@ -126,7 +146,10 @@ def main():
     variant = parser.add_mutually_exclusive_group(required=True)
     variant.add_argument("--prototype", type=Path)
     variant.add_argument("--hybrid", type=Path, help="compare hybrid lists and include the promotion window")
-    parser.add_argument("--verified", type=Path, required=True)
+    control = parser.add_mutually_exclusive_group(required=True)
+    control.add_argument("--verified", type=Path)
+    control.add_argument("--access", type=Path, help="test list command changes with --hybrid as control")
+    parser.add_argument("--counters", action="store_true", help="collect single-loop RattleKV user instructions and cycles for pops and reads")
     parser.add_argument("--server-cpu", type=int, required=True)
     parser.add_argument("--client-cpus", type=int, nargs=4, required=True)
     parser.add_argument("--rounds", type=int, default=4)
@@ -138,15 +161,18 @@ def main():
         parser.error("choose five distinct CPUs and a positive multiple of four rounds")
     if "RATTLEKV_POLL_BUDGET" in os.environ:
         parser.error("unset RATTLEKV_POLL_BUDGET")
-    candidate = "Hybrid" if args.hybrid else "Prototype"
+    if args.access and not args.hybrid:
+        parser.error("--access requires --hybrid")
+    candidate = "Access" if args.access else "Hybrid" if args.hybrid else "Prototype"
     modes, crossings = layouts(candidate)
-    builds = dict(Flat=ROOT / "bazel-bin/rattlekv", Verified=args.verified)
-    builds[candidate] = args.hybrid or args.prototype
+    builds = {"Flat": ROOT / "bazel-bin/rattlekv"}
+    for mode in modes[1:-1]:
+        builds[mode] = getattr(args, mode.lower())
     hashes = {k: hashlib.sha256(v.read_bytes()).hexdigest() for k, v in builds.items()}
     if len(set(hashes.values())) != len(builds):
         parser.error("expected different binaries")
     samples = []
-    report = dict(candidate=candidate, sha256=hashes, server_cpu=args.server_cpu, client_cpus=args.client_cpus,
+    report = dict(candidate=candidate, counters=args.counters, sha256=hashes, server_cpu=args.server_cpu, client_cpus=args.client_cpus,
                   clients_per_generator=CLIENTS, value_bytes=SIZE, small_keys=SMALL,
                   redis=subprocess.check_output([REDIS / "redis-server", "--version"], text=True).strip(),
                   rounds=args.rounds, long_range=args.long_range, samples=samples)
@@ -157,7 +183,8 @@ def main():
             with running_server(kind, args.server_cpu, builds.get(mode), base_pages=kind == "Baseline") as (port, pid):
                 pin_threads(pid, [args.server_cpu], kind)
                 if case == "commands":
-                    row[case] = workload(port, pid, args.client_cpus, workload_counts(args.long_range))
+                    row[case] = workload(port, pid, args.client_cpus, workload_counts(args.long_range),
+                                         counters=args.counters and mode != "Redis")
                 elif case == "windows":
                     row[case] = boundaries(port, pid, crossings)
                 else:
