@@ -114,3 +114,27 @@ def hash_pairs(reply):
     assert pos == len(data)
     assert len(set(parts[::2])) == count // 2
     return sorted(zip(parts[::2], parts[1::2], strict=True))
+
+
+def mixed_hashes():
+    import random
+
+    rng = random.Random(572)
+    keys = [b"object:" + bytes([i]) for i in range(6)]
+    fields = [b"", b"\xff\0", b"\r\n", b"count", b"x"]
+    for _ in range(2048):
+        key = rng.choice(keys)
+        first, last = rng.choices(fields, k=2)
+        value = rng.randbytes(rng.randrange(20))
+        yield rng.choice([
+            (b"HSET", key, first, value, last, b"123"),
+            (b"HSETNX", key, last, value), (b"HMSET", key, first, value),
+            (b"HDEL", key, first, last), (b"HMGET", key, last, first, last),
+            (b"HEXISTS", key, first), (b"HLEN", key), (b"HSTRLEN", key, last),
+            (b"SET", key, value), (b"SET", key, value, b"GET"),
+            (b"EXPIRE", key, b"0"), (b"DEL", key), (b"GETDEL", key),
+        ])
+        yield (b"TYPE", key)
+        yield (b"HGETALL", key)
+        yield (b"MGET", key)
+    yield (b"DEL", *keys)

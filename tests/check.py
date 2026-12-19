@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier
 from expiry_bench import backlog
-from hashes import hash_commands, hash_pairs
+from hashes import hash_commands, hash_pairs, mixed_hashes
 from support import REDIS, bulk, connect, frame, receive, running_server, server
 
 
@@ -383,14 +383,16 @@ def multikey(port):
         assert read_reply(reader) == b"*2\r\n" + bulk(b"new") * 2
 
 
-def concurrent_pairs(port):
-    # Every completed MSET writes the same version to both keys. Any
-    # mixed version observed by a concurrent MGET would be a torn update.
+def concurrent_pairs(port, *, fields=False):
+    # Each update writes one version twice. Readers must see both together.
+    write = (b"HSET", b"versions") if fields else (b"MSET",)
+    read = (b"HMGET", b"versions") if fields else (b"MGET",)
+    updated = b":0\r\n" if fields else b"+OK\r\n"
     keys = (b"left", b"right")
     gate = Barrier(4, timeout=5)
     with connect(port) as s:
-        s.sendall(frame(b"MSET", keys[0], b"init", keys[1], b"init"))
-        assert read_reply(s) == b"+OK\r\n"
+        s.sendall(frame(*write, keys[0], b"init", keys[1], b"init"))
+        assert read_reply(s) == (b":2\r\n" if fields else updated)
 
     def worker(i):
         with connect(port) as s:
@@ -398,10 +400,10 @@ def concurrent_pairs(port):
             for batch in range(16):
                 if i < 2:
                     versions = [bytes([i, batch, j, 0xff]) for j in range(128)]
-                    s.sendall(b"".join(frame(b"MSET", keys[0], v, keys[1], v) for v in versions))
-                    assert receive(s, 5 * 128) == b"+OK\r\n" * 128
+                    s.sendall(b"".join(frame(*write, keys[0], v, keys[1], v) for v in versions))
+                    assert receive(s, len(updated) * 128) == updated * 128
                 else:
-                    s.sendall(frame(b"MGET", *keys) * 128)
+                    s.sendall(frame(*read, *keys) * 128)
                     replies = receive(s, 24 * 128)
                     for offset in range(0, len(replies), 24):
                         v = replies[offset + 8:offset + 12]
@@ -488,6 +490,10 @@ def expiration(ref, port, pid):
              (b"GETEX", b"clear", b"PERSIST"),
              (b"SET", b"shorten", b"gone", b"EX", b"60"),
              (b"GETEX", b"shorten", b"PX", b"400")]
+    setup.extend([(b"HSET", b"expiring", b"a", b"1"), (b"PEXPIRE", b"expiring", b"500"),
+                  (b"HSET", b"expiring", b"b", b"2"), (b"HDEL", b"expiring", b"a"),
+                  (b"HSET", b"recycled", b"k", b"old"), (b"PEXPIRE", b"recycled", b"500"),
+                  (b"HDEL", b"recycled", b"k"), (b"HSET", b"recycled", b"k", b"new")])
     for key in (b"vanish", b"retry", b"n", b"overwrite", b"pair", b"renew", b"reuse"):
         setup.extend([(b"SET", key, b"5"), (b"EXPIRE", key, b"1")])
     setup.extend([(b"SET", b"retry", b"x", b"nx"), (b"INCR", b"n"), (b"DECR", b"n"),
@@ -514,7 +520,10 @@ def expiration(ref, port, pid):
              (b"MGET", b"lock", b"extend", b"clear", b"shorten"),
              (b"SET", b"lock", b"next", b"NX", b"PX", b"60000"),
              (b"SET", b"retry", b"ok", b"NX"), (b"INCR", b"n"), (b"DEL", b"renew")]
+    after.extend([(b"TYPE", b"expiring"), (b"SET", b"expiring", b"v", b"NX"),
+                  (b"HGET", b"recycled", b"k"), (b"TTL", b"recycled")])
     expected = list(check_stream(ref, after))
+    assert expected[-4:] == [b"+none\r\n", b"+OK\r\n", bulk(b"new"), b":-1\r\n"]
     assert expected[4] == b"*4\r\n$-1\r\n" + bulk(b"keep") + bulk(b"forever") + b"$-1\r\n"
     assert expected[5] == b"+OK\r\n"
     assert expected[:3] == [b":-2\r\n", b"$-1\r\n", b":0\r\n"]
@@ -618,7 +627,7 @@ def mixed_frames(port):
 def main():
     requests = (list(commands()) + list(deadline_commands()) + list(string_options())
                 + list(byte_ranges()) + list(mixed_commands()) + list(mixed_strings())
-                + list(hash_commands()))
+                + list(hash_commands()) + list(mixed_hashes()))
     with server("Redis") as ref, running_server("RattleKV") as (port, pid):
         for i, (expected, actual) in enumerate(zip(check_stream(ref, requests),
                                                   check_stream(port, requests), strict=True)):
@@ -636,6 +645,8 @@ def main():
         print("PASS partial MSET isolation, large MGET and fragmented pipeline tail")
         concurrent_pairs(port)
         print("PASS 4,096 concurrent MSET writes and 4,096 consistent MGET snapshots")
+        concurrent_pairs(port, fields=True)
+        print("PASS 4,096 concurrent HSET writes and 4,096 consistent HMGET snapshots")
         for depth in (128, 256, 512):
             deep_pipeline(port, depth)
             print(f"PASS 16,384 replies with changing binary values at depth {depth}")
