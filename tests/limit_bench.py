@@ -28,7 +28,7 @@ def order(port):
         return items
 
 
-def configure(port, step):
+def configure(port, step, *, stop_at_21=False):
     # Both implementations iterate SMALL in SMEMBERS order. Change only
     # LARGE to fix the rank of the tenth match, even with randomized hashing.
     items = order(port)
@@ -36,6 +36,11 @@ def configure(port, step):
         hits = {member(i) for i in range(9500, 10000)}
     else:
         hits = set(items[step - 1::step])
+        if stop_at_21:
+            # Start with every second element and postpone the tenth hit
+            # one slot to match the original RattleKV scan at 50% overlap.
+            hits.remove(items[19])
+            hits.add(items[20])
         names = sorted(hits) + [member(20000 + i) for i in range(10000 - len(hits))]
         with connect(port) as s:
             s.sendall(frame(b"DEL", LARGE))
@@ -46,7 +51,7 @@ def configure(port, step):
                 if receive(s, 5) != b":20\r\n":
                     raise ValueError("failed to set up controlled overlap")
     rank = [i for i, name in enumerate(items, 1) if name in hits][9]
-    if step and rank != step * 10:
+    if step and rank != (21 if stop_at_21 else step * 10):
         raise ValueError("incorrect stop position")
     return items, hits, rank
 
@@ -62,9 +67,9 @@ def check(port, items, hits):
             raise ValueError("wrong intersection or count")
 
 
-def run(port, cpu, depth, requests):
+def run(port, cpu, depth, requests, clients=CLIENTS):
     cmd = ["taskset", "-c", str(cpu), REDIS / "redis-benchmark", "--csv",
-           "-p", str(port), "-c", str(CLIENTS), "-P", str(depth), "-n", str(requests), *COMMAND]
+           "-p", str(port), "-c", str(clients), "-P", str(depth), "-n", str(requests), *COMMAND]
     text = subprocess.check_output(cmd, text=True, timeout=60)
     row, = csv.DictReader(io.StringIO(text))
     if row["test"].split()[0] != "SINTERCARD":
