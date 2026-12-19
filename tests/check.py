@@ -939,13 +939,28 @@ def overwrite_frames(port):
 def pair_frames(port):
     # Same framing for commands with different effects. The prefix alone
     # must never select an operation or bypass argument and type checks.
-    for size in (0, 1, 9, 10, 99, 100, 1000):
+    for size in (0, 1, 9, *range(10, 100), 100, 1000):
         key = (b"\0\xff\r\n$" * 200)[:size]
         requests = [(b"SET", key, b"ok"), (b"gEt", key), (b"tTl", key), (b"DeL", key),
                     (b"GET", key), (b"LPUSH", key, b"v"), (b"GET", key), (b"DEL", key)]
         replies = list(check_stream(port, requests))
         assert replies[:6] == [b"+OK\r\n", bulk(b"ok"), b":-1\r\n", b":1\r\n", b"$-1\r\n", b":1\r\n"]
         assert replies[6].startswith(b"-WRONGTYPE ") and replies[7] == b":1\r\n"
+
+    # Stop inside each part of a binary key and its delimiters. The
+    # leading PING ensures the first write has reached the parser.
+    for width in (10, 99):
+        key = (b"bit\x00\xff\r\n" * 15)[:width]
+        assert list(check_stream(port, [(b"SET", key, b"value")])) == [b"+OK\r\n"]
+        request = frame(b"GET", key)
+        with connect(port) as peer:
+            for cut in range(13, len(request)):
+                peer.sendall(frame(b"PING") + request[:cut])
+                assert read_reply(peer) == b"+PONG\r\n"
+                peer.sendall(request[cut:] + frame(b"PING"))
+                assert read_reply(peer) == bulk(b"value"), cut
+                assert read_reply(peer) == b"+PONG\r\n"
+        assert list(check_stream(port, [(b"DEL", key)])) == [b":1\r\n"]
 
     key = b"pair:guard"
     assert list(check_stream(port, [(b"SET", key, b"ok")])) == [b"+OK\r\n"]
