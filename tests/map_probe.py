@@ -1,0 +1,89 @@
+"""Measure existing string reads, replacements and direct copies outside RESP."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+from statistics import median
+import subprocess
+import tempfile
+
+from rpop_probe import build
+from support import ROOT
+
+MODES = ("get", "put", "copy")
+CASES = [(4, width) for width in (8, 16, 64, 256)] + [(16, 16), (256, 16)]
+EVENTS = ("instructions:u", "cycles:u")
+
+
+def counters(text):
+    counts = {}
+    for line in text.splitlines():
+        fields = line.split(",")
+        if len(fields) < 5 or fields[2] not in EVENTS:
+            continue
+        if not fields[0].isdigit() or int(fields[0]) == 0 or float(fields[4]) < 99 or fields[2] in counts:
+            raise ValueError(f"missing, multiplexed or duplicate count {line}")
+        counts[fields[2]] = int(fields[0])
+    if set(counts) != set(EVENTS):
+        raise ValueError(f"incomplete perf output {text}")
+    return dict(instructions=counts["instructions:u"], cycles=counts["cycles:u"])
+
+
+def order(rounds):
+    for i in range(rounds):
+        shift = i % len(MODES)
+        for keys, width in CASES if i % 2 == 0 else reversed(CASES):
+            for mode in MODES[shift:] + MODES[:shift]:
+                yield i + 1, keys, width, mode
+
+
+def summarize(report):
+    rows = report["samples"]
+    expected = list(order(report["rounds"]))
+    if expected != [(r["round"], r["keys"], r["width"], r["mode"]) for r in rows]:
+        raise ValueError("unexpected workload or incomplete rounds")
+    for keys, width in CASES:
+        for mode in MODES:
+            group = [r for r in rows if (r["keys"], r["width"], r["mode"]) == (keys, width, mode)]
+            print(keys, width, mode, *(round(median(r[field] for r in group) / report["iterations"], 1)
+                                      for field in ("instructions", "cycles")))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cpu", type=int, required=True)
+    parser.add_argument("--rounds", type=int, default=6)
+    parser.add_argument("--iterations", type=int, default=1048576)
+    parser.add_argument("--output", type=Path, default=ROOT / "build/map-probe.json")
+    args = parser.parse_args()
+    if args.cpu not in os.sched_getaffinity(0):
+        parser.error("choose an available CPU")
+    if args.rounds < 1 or args.rounds % len(MODES):
+        parser.error("use a positive multiple of three rounds")
+    if args.iterations < 256 or args.iterations % 256:
+        parser.error("use a positive multiple of 256 operations")
+    (ROOT / "build").mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=ROOT / "build", prefix="map_") as tmp:
+        binary = build(Path(tmp), "map-probe.patch")
+        measure(binary, args)
+
+
+def measure(binary, args):
+    rows = []
+    report = dict(cpu=args.cpu, iterations=args.iterations, rounds=args.rounds,
+                  sha256=hashlib.sha256(binary.read_bytes()).hexdigest(), value_bytes=64, samples=rows)
+    for i, keys, width, mode in order(args.rounds):
+        cmd = ["taskset", "-c", str(args.cpu), "perf", "stat", "-x,", "--no-big-num",
+               "-e", "{" + ",".join(EVENTS) + "}", "--", binary, "probe", mode,
+               str(width), str(keys), str(args.iterations)]
+        sample = subprocess.run(cmd, stderr=subprocess.PIPE, text=True, env=dict(os.environ, LC_ALL="C"))
+        if sample.returncode:
+            raise RuntimeError(f"{cmd} failed\n{sample.stderr}")
+        rows.append(dict(round=i, keys=keys, width=width, mode=mode, **counters(sample.stderr)))
+    summarize(report)
+    args.output.write_text(json.dumps(report, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    main()

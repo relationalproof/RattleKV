@@ -1,0 +1,68 @@
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -493,7 +493,65 @@
+     e.kind() == io::ErrorKind::WouldBlock || e.kind() == io::ErrorKind::Interrupted
+ }
+
++// Disposable storage diagnostic. Every operation targets an existing key.
++// "copy" knows the slot in advance and measures only the value replacement.
++fn map_probe(mode: &str, width: usize, keys: usize, iterations: usize) {
++    use std::hint::black_box;
++    assert!(width >= 8 && keys >= 4 && keys <= 256);
++    assert!(iterations >= keys && iterations % keys == 0);
++    let mut rows = kv::Rows::new();
++    let mut direct = Vec::new();
++    let mut names = Vec::new();
++    for i in 0..keys {
++        let mut key = vec![b'k'; width];
++        key[width - 1] = i as u8;
++        let value = [i as u8; 64];
++        kv::put(&mut rows, &key, &value);
++        names.push(key);
++        direct.push(value.to_vec());
++    }
++    let mut data = [0u8; 64];
++    if mode == "get" {
++        for i in 0..iterations {
++            let key = &names[i % keys];
++            black_box(kv::get(&rows, key));
++        }
++    } else if mode == "put" {
++        for i in 0..iterations {
++            let key = &names[i % keys];
++            data[0] = (i / keys) as u8;
++            kv::put(&mut rows, key, black_box(&data));
++        }
++    } else {
++        assert!(mode == "copy");
++        for i in 0..iterations {
++            let slot = i % keys;
++            data[0] = (i / keys) as u8;
++            kv::overwrite(&mut direct[slot], black_box(&data));
++        }
++    }
++    assert!(rows.len() == keys);
++    for i in 0..keys {
++        let original = [i as u8; 64];
++        let expected: &[u8] = if mode == "put" { &data } else { &original };
++        match kv::get(&rows, &names[i]) {
++            Some(Value::Bytes(v)) => assert!(&v[..] == expected),
++            _ => panic!("missing string"),
++        }
++        let copied: &[u8] = if mode == "copy" { &data } else { &original };
++        assert!(&direct[i][..] == copied);
++    }
++}
++
+ fn main() -> io::Result<()> {
++    if std::env::args().nth(1).unwrap() == "probe" {
++        let mode = std::env::args().nth(2).unwrap();
++        let width = std::env::args().nth(3).unwrap().parse::<usize>().unwrap();
++        let keys = std::env::args().nth(4).unwrap().parse::<usize>().unwrap();
++        let iterations = std::env::args().nth(5).unwrap().parse::<usize>().unwrap();
++        map_probe(&mode, width, keys, iterations);
++        return Ok(());
++    }
+     let port = std::env::args().nth(1).unwrap_or_else(|| "6380".to_string());
+     let listener = TcpListener::bind(("127.0.0.1", port.parse::<u16>().expect("invalid port")))?;
+     let poll_budget = match std::env::var("RATTLEKV_POLL_BUDGET") {
