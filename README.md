@@ -230,6 +230,14 @@ python3 tests/proofs.py
 
 ## Performance
 
+In [two six-round comparisons](results/locks.md), lock-aware routing
+beat Hybrid in all 12 rounds of depth-16 MSET for independent shard
+groups that originally preferred one loop. Median throughput rose 66%
+and 239% in the two runs. For the same four hot keys, it used 43–46%
+less CPU per command than the socket-count policy. That policy still
+led on hot-key throughput in the lighter-load run. The report includes
+both Redis configurations and a separate GET repeat.
+
 The [load-aware handoff experiment](results/balance.md) compares two
 ways that traffic can concentrate on one loop. At depth 16, separate
 groups of MSET keys on disjoint shards gained 49.2% and 79.6% over
