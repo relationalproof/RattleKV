@@ -7,6 +7,7 @@ import platform
 import subprocess
 from pathlib import Path
 
+import quiet
 from bench import CLIENTS, KEYS, OPTION_COMMANDS, SIZE
 from owner_bench import run, schedule
 from parse_instructions import CYCLE_EVENTS, sample
@@ -34,8 +35,10 @@ def requests(case, depth, *, long_get=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--server-cpus", type=int, nargs=4, required=True)
-    parser.add_argument("--client-cpus", type=int, nargs=4, required=True)
+    parser.add_argument("--server-cpus", type=int, nargs=4)
+    parser.add_argument("--client-cpus", type=int, nargs=4)
+    parser.add_argument("--auto-cpus", action="store_true", help="choose five cores sharing L3 by activity for option timings")
+    parser.add_argument("--require-quiet", action="store_true", help="abort if the initial CPU check exceeds 10%% busy")
     parser.add_argument("--builds", type=Path, nargs="+", required=True)
     parser.add_argument("--redis", action="store_true")
     metrics = parser.add_mutually_exclusive_group()
@@ -50,12 +53,26 @@ def main():
     parser.add_argument("--rounds", type=int, default=6)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    cpus = {*args.server_cpus, *args.client_cpus}
+    if args.require_quiet and not args.auto_cpus:
+        parser.error("--require-quiet needs --auto-cpus")
+    if args.auto_cpus:
+        if not args.options or args.cycles or args.instructions or args.server_cpus or args.client_cpus:
+            parser.error("--auto-cpus needs --options timing without manual CPUs")
+        try:
+            placement = quiet.select()
+        except (ValueError, OSError) as error:
+            parser.error(str(error))
+        print("CPU preflight", placement, flush=True)
+        if args.require_quiet and placement["peak_busy"] > quiet.MAX_BUSY:
+            parser.error("CPU preflight exceeds the busy limit")
+        args.server_cpus, args.client_cpus = placement["cpus"][:1], placement["cpus"][1:]
+    else:
+        cpus = set(args.server_cpus or []) | set(args.client_cpus or [])
+        if len(cpus) != 8 or not cpus <= os.sched_getaffinity(0):
+            parser.error("choose eight distinct available CPUs")
     modes = [(p.name, p) for p in args.builds]
     if args.redis:
         modes.append(("Redis", None))
-    if len(cpus) != 8 or not cpus <= os.sched_getaffinity(0):
-        parser.error("choose eight distinct available CPUs")
     if len(modes) < 2 or args.rounds < 1 or args.rounds % len(modes):
         parser.error("use complete rotations of at least two modes")
     if any(p.name == "Redis" for p in args.builds) or len({name for name, _ in modes}) != len(modes):
@@ -76,6 +93,8 @@ def main():
     report = dict(server_cpus=args.server_cpus, client_cpus=args.client_cpus,
                   kernel=platform.release(), sha256=hashes, clients_per_generator=CLIENTS,
                   random_keys=KEYS, value_bytes=SIZE, samples=rows)
+    if args.auto_cpus:
+        report["placement"] = placement
     if args.options:
         report["workload"] = "options"
     if args.get:
@@ -96,7 +115,13 @@ def main():
             options = dict(dispatch=4, buffers=report.get("buffers", 2)) if path and cores == 4 else {}
             with running_server(kind, ",".join(map(str, cpus)), path, **options) as (port, pid):
                 pin_threads(pid, cpus, kind)
-                row = collect(port, pid, args.client_cpus, case, depth, requests(case, depth, long_get=args.get), **counters)
+                stats = {}
+                metrics_args = counters
+                if args.auto_cpus:
+                    metrics_args = dict(measurement=quiet.observe(placement["siblings"], stats))
+                count = requests(case, depth, long_get=args.get)
+                row = collect(port, pid, args.client_cpus, case, depth, count, **metrics_args)
+                row.update(stats)
                 rows.append(dict(round=i + 1, server=name, cores=cores, **row))
                 print(i + 1, name, case, cores, depth, row.get("instructions", row.get("rps")), flush=True)
         args.output.write_text(json.dumps(report, indent=2) + "\n")

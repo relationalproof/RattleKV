@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from statistics import mean, median
 
+import quiet
 from owner_bench import schedule
 from parse_instructions import CYCLE_EVENTS
 from recheck import GET, INTERSECTION, OPTIONS, PARSER, REGRESSIONS, ROLLING, requests
@@ -60,6 +61,14 @@ def validate(report):
             elif ("instructions" in row or len(row["generators"]) != 4 or row["seconds"] <= 0
                   or len(row["runnable_wait_ms"]) != threads or row["rps"] != row["requests"] / row["seconds"]):
                 raise ValueError(f"inconsistent timing {key}")
+    if "placement" in report:
+        placement = report["placement"]
+        cpus = placement["cpus"] + placement["siblings"]
+        if (counted or cases != OPTIONS or len(report["server_cpus"]) != 1 or len(report["client_cpus"]) != 4
+                or placement["cpus"] != report["server_cpus"] + report["client_cpus"]
+                or len(cpus) != len(set(cpus)) or not 0 <= placement["peak_busy"] <= 1):
+            raise ValueError("invalid automatic CPU placement")
+        quiet.quiet_rounds(rows)
     return names, cases, rounds, counted
 
 
@@ -124,6 +133,19 @@ def main():
                 if base != after:
                     ratio, wins = paired_rate(group, base, after)
                     print(case, cores, depth, "vs", base, f"{ratio:.3f}x", f"{wins}/{rounds}")
+        if "placement" in report:
+            print(f"\n### Matched throughput with at most {quiet.MAX_WAIT:.0%} runnable wait "
+                  f"and {quiet.MAX_BUSY:.0%} sibling activity across all builds\n")
+            accepted = quiet.quiet_rounds(rows)
+            for case, _, _ in cases:
+                group = [r for r in accepted if r["layout"] == case]
+                count = len(group) // len(names)
+                print(case, f"{count}/{rounds} rounds")
+                if group:
+                    for base in names:
+                        if base != after:
+                            ratio, wins = paired_rate(group, base, after)
+                            print("  vs", base, f"{ratio:.3f}x", f"{wins}/{count}")
         if any(cores == 1 for _, cores, _ in cases):
             print(f"\n### Single-thread mean changes in ns per command, {after} minus {before}\n")
             print("| Workload | Depth | Outcome | Rounds | Elapsed | CPU | Runnable wait | Other |")
