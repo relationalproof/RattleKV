@@ -11,6 +11,7 @@ from support import ROOT
 # Match the failed obligation by name. A syntax error or a tool failure
 # should never count as a successful negative test.
 MUTATIONS = [
+    ("bounds", "prefer_route", "best == 0 && writers < incumbent", "writers < incumbent"),
     ("bounds", "admit_handoff", "target - mean < mean / 2", "target - mean <= mean / 2"),
     ("bounds", "bulk_end", "size > available - start - 2", "size > available - start - 1"),
     ("bounds", "mset_pairs", "argc < 3 || argc % 2 == 0", "argc < 3"),

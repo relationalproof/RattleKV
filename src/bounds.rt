@@ -98,3 +98,14 @@ pub fn admit_handoff(target: usize, mean: usize) -> bool
 {
     target < 4 || target < mean || target - mean < mean / 2
 }
+
+// Rank loops by the number of shared write locks. If both candidates
+// are disjoint, prefer the one serving fewer sustained writers. A tie
+// with positive overlap keeps the first loop in deterministic scan order.
+#[total]
+pub fn prefer_route(overlap: u32, best: u32, writers: usize, incumbent: usize) -> bool
+    ensures rank { result ≡ (ltb best overlap || (eqb best 0 && eqb overlap 0 && ltb writers incumbent)) }
+{
+    if overlap != best { return overlap > best; }
+    best == 0 && writers < incumbent
+}
