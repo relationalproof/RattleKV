@@ -19,7 +19,8 @@ extern void drop_client(struct engine *, size_t);
 // A Rattle slice crosses this boundary as an address followed by a length.
 extern size_t process_input(struct engine *, size_t, const uint8_t *, size_t, const uint8_t **);
 
-enum { SLOTS = 512, BATCH = 128, ACCEPT = SLOTS };
+enum { SLOTS = 512, BATCH = 128, ACCEPT = SLOTS, RECV = 2 * SLOTS, CANCEL = 3 * SLOTS };
+enum { BUFFERS = 4, CAPACITY = 65536 / BUFFERS };
 struct peer {
     int fd;
     bool polling;
@@ -27,6 +28,16 @@ struct peer {
     const uint8_t *output;
     size_t left;
 };
+
+// Optional diagnostics for exercising rare receive termination paths.
+static bool trace;
+
+static void record(const char *event) {
+    if (trace) {
+        puts(event);
+        fflush(stdout);
+    }
+}
 
 static void fail(const char *what, int error) {
     fprintf(stderr, "%s: %s\n", what, strerror(error));
@@ -40,8 +51,8 @@ static struct io_uring_sqe *request(struct io_uring *ring, unsigned id) {
     return sqe;
 }
 
-// At most one operation is outstanding per slot. The kernel has finished
-// with both buffers before we reuse a slot or release the Rattle client.
+// Single-shot sockets alternate recv and send. Multishot sockets only
+// use this helper for the send side, including retries on POLLOUT.
 static void schedule(struct io_uring *ring, unsigned id, struct peer *p) {
     struct io_uring_sqe *sqe = request(ring, id);
     if (p->polling) {
@@ -78,6 +89,110 @@ static bool advance(struct engine *db, unsigned id, struct peer *p, int result) 
     return p->left != SIZE_MAX;
 }
 
+// Each slot has a separate provided-buffer group. Slow readers can
+// consume only their own buffers. The ring stays registered across reuse.
+struct receiver {
+    struct io_uring_buf_ring *buffers;
+    struct { unsigned id, length; } pending[BUFFERS];
+    unsigned head, count;
+    bool active, eof, stopping, cancelling;
+};
+
+static uint8_t *buffer(struct peer *p, unsigned bid) {
+    return p->input + bid * CAPACITY;
+}
+
+static void recycle(struct receiver *rx, struct peer *p, unsigned bid) {
+    io_uring_buf_ring_add(rx->buffers, buffer(p, bid), CAPACITY, bid, BUFFERS - 1, 0);
+    io_uring_buf_ring_advance(rx->buffers, 1);
+}
+
+static void arm(struct io_uring *ring, unsigned id, struct receiver *rx, int fd) {
+    struct io_uring_sqe *sqe = request(ring, RECV + id);
+    io_uring_prep_recv_multishot(sqe, fd, NULL, 0, 0);
+    sqe->flags |= IOSQE_BUFFER_SELECT;
+    sqe->buf_group = id;
+    rx->active = true;
+}
+
+static void start_receiver(struct io_uring *ring, unsigned id, struct receiver *rx, struct peer *p) {
+    if (!rx->buffers) {
+        int err;
+        rx->buffers = io_uring_setup_buf_ring(ring, BUFFERS, id, 0, &err);
+        if (!rx->buffers) fail("io_uring_setup_buf_ring", -err);
+        for (unsigned i = 0; i < BUFFERS; ++i) recycle(rx, p, i);
+    }
+    rx->stopping = rx->eof = false;
+    arm(ring, id, rx, p->fd);
+}
+
+static void received(struct receiver *rx, struct peer *p, const struct io_uring_cqe *cqe) {
+    int result = cqe->res;
+    rx->active = (cqe->flags & IORING_CQE_F_MORE) != 0;
+    if (cqe->flags & IORING_CQE_F_BUFFER) {
+        unsigned bid = cqe->flags >> IORING_CQE_BUFFER_SHIFT;
+        if (bid >= BUFFERS || result > CAPACITY) fail("invalid selected buffer", EIO);
+        if (result > 0 && !rx->stopping) {
+            if (rx->count == BUFFERS) fail("duplicate buffer completion", EIO);
+            unsigned tail = (rx->head + rx->count++) % BUFFERS;
+            rx->pending[tail].id = bid;
+            rx->pending[tail].length = result;
+        } else {
+            recycle(rx, p, bid);
+        }
+    } else if (result > 0) {
+        fail("multishot receive without a buffer", EIO);
+    }
+    if (result == -EINVAL || result == -EOPNOTSUPP) fail("multishot recv", -result);
+    // ENOBUFS ends a shot. Resume only after consuming queued data.
+    if (result == -ENOBUFS) record("recv ENOBUFS");
+    if (result <= 0 && result != -ENOBUFS && result != -EINTR && result != -EAGAIN)
+        rx->eof = true;
+}
+
+static bool complete(struct io_uring *ring, struct engine *db, unsigned id, struct peer *p,
+                     struct receiver *rx, const struct io_uring_cqe *cqe) {
+    uint64_t tag = io_uring_cqe_get_data64(cqe);
+    if (tag == RECV + id) {
+        received(rx, p, cqe);
+    } else if (tag == CANCEL + id) {
+        if (cqe->res < 0 && cqe->res != -ENOENT && cqe->res != -EALREADY)
+            fail("cancel recv", -cqe->res);
+        record("cancel completed");
+        rx->cancelling = false;
+    } else if (!advance(db, id, p, cqe->res)) {
+        // The write failed or the final protocol error has drained. Wait
+        // for BOTH the cancel acknowledgement and the terminal receive.
+        rx->stopping = true;
+        if (rx->active) {
+            io_uring_prep_cancel64(request(ring, CANCEL + id), RECV + id, 0);
+            rx->cancelling = true;
+        }
+    } else if (p->left) {
+        schedule(ring, id, p);
+    }
+
+    // While a send is pending its Rattle vector must stay unchanged.
+    // EOF (including a half-close) still allows queued replies to drain.
+    if (!rx->stopping && p->left) return true;
+    while (rx->count) {
+        unsigned bid = rx->pending[rx->head].id;
+        unsigned length = rx->pending[rx->head].length;
+        rx->head = (rx->head + 1) % BUFFERS;
+        --rx->count;
+        if (!rx->stopping)
+            p->left = process_input(db, id, buffer(p, bid), length, &p->output);
+        recycle(rx, p, bid);
+        if (!rx->stopping && p->left) {
+            schedule(ring, id, p);
+            return true;
+        }
+    }
+    if (rx->stopping || rx->eof) return rx->active || rx->cancelling;
+    if (!rx->active) arm(ring, id, rx, p->fd);
+    return true;
+}
+
 static void submit(struct io_uring *ring, uint32_t ms) {
     int result;
     if (ms == UINT32_MAX) {
@@ -94,12 +209,16 @@ static void submit(struct io_uring *ring, uint32_t ms) {
         fail("io_uring_submit_and_wait", -result);
 }
 
-static void serve(uint16_t port) {
+static void serve(uint16_t port, bool multishot) {
     struct io_uring ring;
-    int rc = io_uring_queue_init(1024, &ring, IORING_SETUP_SINGLE_ISSUER | IORING_SETUP_DEFER_TASKRUN);
+    // The multishot CQ has room for four buffers, terminal recv,
+    // send and cancellation per slot, plus the listener.
+    int rc = io_uring_queue_init(multishot ? 2048 : 1024, &ring, IORING_SETUP_SINGLE_ISSUER | IORING_SETUP_DEFER_TASKRUN);
     if (rc < 0) fail("io_uring_queue_init", -rc);
     struct peer *peers = calloc(SLOTS, sizeof(*peers));
     if (!peers) fail("allocate receive buffers", ENOMEM);
+    struct receiver *receivers = multishot ? calloc(SLOTS, sizeof(*receivers)) : NULL;
+    if (multishot && !receivers) fail("allocate receiver state", ENOMEM);
     struct engine *db = new_store();
     int listener = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (listener < 0) fail("socket", errno);
@@ -110,7 +229,7 @@ static void serve(uint16_t port) {
     unsigned available[SLOTS], count = SLOTS;
     for (unsigned i = 0; i < SLOTS; ++i) available[i] = i;
     bool accepting = false;
-    printf("RattleKV io_uring listening on 127.0.0.1:%u\n", port);
+    printf("RattleKV io_uring%s listening on 127.0.0.1:%u\n", multishot ? " multishot" : "", port);
     for (;;) {
         if (!accepting && count) {
             io_uring_prep_accept(request(&ring, ACCEPT), listener, NULL, NULL, SOCK_CLOEXEC);
@@ -134,15 +253,24 @@ static void serve(uint16_t port) {
                 peers[id].fd = result;
                 peers[id].polling = false;
                 peers[id].left = 0;
+                if (multishot) start_receiver(&ring, id, &receivers[id], &peers[id]);
+                else schedule(&ring, id, &peers[id]);
+                continue;
+            }
+            if (multishot) {
+                if ((id >= SLOTS && id < RECV) || id >= CANCEL + SLOTS)
+                    fail("invalid multishot token", EIO);
+                id %= SLOTS;
+                if (complete(&ring, db, id, &peers[id], &receivers[id], events[i])) continue;
             } else {
                 if (id >= SLOTS) fail("invalid completion token", EIO);
-                if (!advance(db, id, &peers[id], result)) {
-                    drop_client(db, id);
-                    available[count++] = id;
+                if (advance(db, id, &peers[id], result)) {
+                    schedule(&ring, id, &peers[id]);
                     continue;
                 }
             }
-            schedule(&ring, id, &peers[id]);
+            drop_client(db, id);
+            available[count++] = id;
         }
         io_uring_cq_advance(&ring, n);
     }
@@ -153,9 +281,8 @@ int main(int argc, char **argv) {
     if (argc < 2 || argc > 3) return 2;
     long port = strtol(argv[1], &end, 10);
     if (*end || port < 1 || port > 65535) return 2;
-    if (argc == 3) {
-        if (strcmp(argv[2], "--epoll")) return 2;
-        return run_epoll((uint16_t)port);
-    }
-    serve((uint16_t)port);
+    if (argc == 3 && !strcmp(argv[2], "--epoll")) return run_epoll((uint16_t)port);
+    if (argc == 3 && strcmp(argv[2], "--multishot")) return 2;
+    trace = getenv("RATTLEKV_URING_TRACE") != NULL;
+    serve((uint16_t)port, argc == 3);
 }
