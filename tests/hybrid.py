@@ -40,6 +40,20 @@ def locality(port, pid):
         burst(s, seq, 32, OK + b":0\r\n:2\r\n:1\r\n" + pair)
 
 
+def malformed_tail(port):
+    a, b, c = [binary_key(i, b"broken") for i in (0, 1, 5)]
+    with connect(port) as s:
+        burst(s, frame(b"SET", a, b"x"), 8)
+        # The eighth write hands off the connection. A bad frame in the
+        # tail must release both locks and preserve all previous replies.
+        s.sendall(frame(b"MSET", b, b"x", c, b"y") * 9 + b"*0\r\n")
+        expected = OK * 9 + b"-ERR Protocol error\r\n"
+        assert receive(s, len(expected)) == expected
+        assert not s.recv(1)
+    with connect(port) as other:
+        burst(other, frame(b"MGET", c, b), 1, b"*2\r\n" + bulk(b"y") + bulk(b"x"))
+
+
 def contention(port, pid):
     a, b, c = [binary_key(i, b"pressure") for i in (0, 1, 5)]
     with connect(port) as s, connect(port) as writer:
@@ -77,9 +91,10 @@ if __name__ == "__main__":
         handoffs(port, pid, 8)
         locality(port, pid)
         contention(port, pid)
+        malformed_tail(port)
         pipeline(port, 8)
         expiry(port, 8)
-        print("PASS quiet and contended handoffs, changing masks, half-close, 8,192 increments and TTLs")
+        print("PASS quiet and contended handoffs, changing masks, malformed tail, half-close, 8,192 increments and TTLs")
     with running_server("RattleKV", hybrid=4) as (port, pid), ExitStack() as stack:
         clients = distinct_loops(port, pid, stack)
         snapshots(clients)
