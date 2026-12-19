@@ -21,7 +21,7 @@ fn set(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
     };
     let key = args[1];
     let added = match db.rows.get_mut(key) {
-        Some(Value::Bytes(_)) => return out.extend_from_slice(WRONG_TYPE),
+        Some(Value::Bytes(_)) | Some(Value::Set(_)) => return out.extend_from_slice(WRONG_TYPE),
         Some(Value::Hash(fields)) => {
             if nx && kv::exists(fields.as_ref(), args[2]) { return out.extend_from_slice(b":0\r\n"); }
             set_pairs(fields, args, count)
@@ -42,7 +42,7 @@ fn delete(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
     let key = args[1];
     let mut deleted = 0;
     match db.rows.get_mut(key) {
-        Some(Value::Bytes(_)) => return out.extend_from_slice(WRONG_TYPE),
+        Some(Value::Bytes(_)) | Some(Value::Set(_)) => return out.extend_from_slice(WRONG_TYPE),
         Some(Value::Hash(fields)) => {
             for i in 2..args.len() {
                 if kv::remove(fields, args[i]).is_some() { deleted += 1; }
@@ -74,7 +74,7 @@ pub fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         return wrong(out, name);
     }
     let fields = match kv::get(&db.rows, args[1]) {
-        Some(Value::Bytes(_)) => return out.extend_from_slice(WRONG_TYPE),
+        Some(Value::Bytes(_)) | Some(Value::Set(_)) => return out.extend_from_slice(WRONG_TYPE),
         Some(Value::Hash(fields)) => Some(fields.as_ref()),
         None => None,
     };

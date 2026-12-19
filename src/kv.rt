@@ -4,12 +4,14 @@ use std::collections::HashMap;
 ghost { from Rattle.core.specs.Traits.Cmp use list_eq };
 ghost { from Rattle.std.specs.Collections.Hashed use is_some, lookup, referent };
 
+pub type Members = HashMap<Vec<u8>, ()>;
 pub type Fields = HashMap<Vec<u8>, Vec<u8>>;
 
 #[derive(Drop)]
 pub enum Value {
     Bytes(Vec<u8>),
     Hash(Box<Fields>),
+    Set(Box<Members>),
 }
 
 pub type Rows = HashMap<Vec<u8>, Value>;
@@ -52,6 +54,7 @@ pub fn put(rows: &mut Rows, key: &[u8], data: &[u8])
         match value {
             Value::Bytes(bytes) => overwrite(bytes, data),
             Value::Hash(_) => *value = Value::Bytes(data.to_vec()),
+            Value::Set(_) => *value = Value::Bytes(data.to_vec()),
         }
         return;
     }
@@ -82,4 +85,26 @@ pub fn put_hash(rows: &mut Rows, key: &[u8], fields: Fields)
         return;
     }
     rows.insert(key.to_vec(), Value::Hash(Box::new(fields)));
+}
+
+// Each distinct member contributes exactly one to the SADD reply.
+pub fn add_member(members: &mut Members, name: &[u8]) -> bool
+    ensures fresh { result ≡ not (is_some (lookup members.old (list_eq eqb name.now))) }
+    ensures stored { is_some (lookup members.new (list_eq eqb name.now)) ≡ true }
+    ensures others { (q : List ℕ) → list_eq eqb name.now q ≡ false → lookup members.new (list_eq eqb q) ≡ lookup members.old (list_eq eqb q) }
+{
+    if members.contains_key(name) { return false; }
+    members.insert(name.to_vec(), ());
+    true
+}
+
+pub fn put_set(rows: &mut Rows, key: &[u8], members: Members)
+    ensures stored { lookup rows.new (list_eq eqb key.now) ≡ Some (types.kv-Value.Set members) }
+    ensures others { (q : List ℕ) → list_eq eqb key.now q ≡ false → lookup rows.new (list_eq eqb q) ≡ lookup rows.old (list_eq eqb q) }
+{
+    if let Some(current) = rows.get_mut(key) {
+        *current = Value::Set(Box::new(members));
+        return;
+    }
+    rows.insert(key.to_vec(), Value::Set(Box::new(members)));
 }

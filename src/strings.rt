@@ -56,7 +56,7 @@ pub fn extended(db: &mut Store, args: &[&[u8]], now: i64, set: bool, out: &mut V
     };
     let present = kv::exists(&db.rows, key);
     // GETEX checks key existence before validating the numeric argument.
-    if !set && matches!(kv::get(&db.rows, key), Some(kv::Value::Hash(_))) {
+    if !set && !matches!(kv::get(&db.rows, key), None | Some(kv::Value::Bytes(_))) {
         return out.extend_from_slice(crate::WRONG_TYPE);
     }
     if !set && !present { return out.extend_from_slice(b"$-1\r\n"); }
@@ -127,7 +127,7 @@ pub fn range(db: &Store, args: &[&[u8]], out: &mut Vec<u8>) {
         _ => return out.extend_from_slice(integer::INVALID),
     };
     let value = kv::get(&db.rows, args[1]);
-    if matches!(value, Some(kv::Value::Hash(_))) { return out.extend_from_slice(crate::WRONG_TYPE); }
+    if !matches!(value, None | Some(kv::Value::Bytes(_))) { return out.extend_from_slice(crate::WRONG_TYPE); }
     // Redis rejects a reversed negative range before clamping both ends.
     if start < 0 && start > end { return crate::bulk(out, b""); }
     if let Some(kv::Value::Bytes(data)) = value {
@@ -154,7 +154,7 @@ pub fn patch(db: &mut Store, args: &[&[u8]], append: bool, out: &mut Vec<u8>) {
     };
     let current = match db.rows.get_mut(key) {
         Some(kv::Value::Bytes(bytes)) => Some(bytes),
-        Some(kv::Value::Hash(_)) => return out.extend_from_slice(crate::WRONG_TYPE),
+        Some(_) => return out.extend_from_slice(crate::WRONG_TYPE),
         None => None,
     };
     let len = current.as_ref().map_or(0, |v| v.len());

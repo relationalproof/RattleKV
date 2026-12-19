@@ -60,7 +60,7 @@ fn wrong(out: &mut Vec<u8>, name: &str) {
 fn get(db: &Store, key: &[u8], out: &mut Vec<u8>) -> bool {
     match kv::get(&db.rows, key) {
         Some(Value::Bytes(value)) => bulk(out, value),
-        Some(Value::Hash(_)) => {
+        Some(_) => {
             out.extend_from_slice(WRONG_TYPE);
             return false;
         }
@@ -98,7 +98,7 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         if n != 2 { return wrong(out, "strlen"); }
         let len = match kv::get(&db.rows, args[1]) {
             Some(Value::Bytes(bytes)) => bytes.len(),
-            Some(Value::Hash(_)) => return out.extend_from_slice(WRONG_TYPE),
+            Some(_) => return out.extend_from_slice(WRONG_TYPE),
             None => 0,
         };
         write!(out, ":{}\r\n", len).unwrap();
@@ -159,6 +159,7 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         if n != 2 { return wrong(out, "type"); }
         match kv::get(&db.rows, args[1]) {
             Some(Value::Bytes(_)) => out.extend_from_slice(b"+string\r\n"),
+            Some(Value::Set(_)) => out.extend_from_slice(b"+set\r\n"),
             Some(Value::Hash(_)) => out.extend_from_slice(b"+hash\r\n"),
             None => out.extend_from_slice(b"+none\r\n"),
         }
