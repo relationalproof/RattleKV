@@ -377,7 +377,14 @@ def millisecond_deadline(port):
 
 
 def expiration(ref, port, pid):
-    setup = []
+    setup = [(b"SET", b"lock", b"owner", b"NX", b"PX", b"400"),
+             (b"SET", b"lock", b"updated", b"XX", b"KEEPTTL", b"GET"),
+             (b"SET", b"extend", b"keep", b"PX", b"400"),
+             (b"GETEX", b"extend", b"PX", b"60000"),
+             (b"SET", b"clear", b"forever", b"PX", b"400"),
+             (b"GETEX", b"clear", b"PERSIST"),
+             (b"SET", b"shorten", b"gone", b"EX", b"60"),
+             (b"GETEX", b"shorten", b"PX", b"400")]
     for key in (b"vanish", b"retry", b"n", b"overwrite", b"pair", b"renew", b"reuse"):
         setup.extend([(b"SET", key, b"5"), (b"EXPIRE", key, b"1")])
     setup.extend([(b"SET", b"retry", b"x", b"nx"), (b"INCR", b"n"), (b"DECR", b"n"),
@@ -401,8 +408,12 @@ def expiration(ref, port, pid):
     assert sleeps() > before
     after = [(b"TTL", b"vanish"), (b"GET", b"vanish"), (b"EXISTS", b"vanish", b"n"),
              (b"MGET", b"vanish", b"retry", b"n", b"overwrite", b"pair", b"renew", b"reuse"),
+             (b"MGET", b"lock", b"extend", b"clear", b"shorten"),
+             (b"SET", b"lock", b"next", b"NX", b"PX", b"60000"),
              (b"SET", b"retry", b"ok", b"NX"), (b"INCR", b"n"), (b"DEL", b"renew")]
     expected = list(check_stream(ref, after))
+    assert expected[4] == b"*4\r\n$-1\r\n" + bulk(b"keep") + bulk(b"forever") + b"$-1\r\n"
+    assert expected[5] == b"+OK\r\n"
     assert expected[:3] == [b":-2\r\n", b"$-1\r\n", b":0\r\n"]
     assert list(check_stream(port, after)) == expected
 
