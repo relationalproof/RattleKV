@@ -50,7 +50,7 @@ fn parse<'a>(args: &[&'a [u8]], set: bool) -> Option<Options<'a>> {
 // GETSET and SET GET must return the old bytes even when NX prevents
 // replacement. Emit the reply before reusing the resident allocation.
 // Only a successful write lets the caller change the deadline.
-pub fn swap(db: &mut Store, key: &[u8], data: &[u8], nx: bool, xx: bool, out: &mut Vec<u8>) -> bool {
+fn swap(db: &mut Store, key: &[u8], data: &[u8], nx: bool, xx: bool, out: &mut Vec<u8>) -> bool {
     let current = db.rows.get_mut(key);
     let allowed = !(nx || xx) || bounds::may_set(nx, current.is_some());
     match current {
@@ -69,6 +69,27 @@ pub fn swap(db: &mut Store, key: &[u8], data: &[u8], nx: bool, xx: bool, out: &m
             kv::put(&mut db.rows, key, data);
         }
     }
+    true
+}
+
+pub fn getset(db: &mut Store, args: &[&[u8]], nx: bool, xx: bool, out: &mut Vec<u8>) {
+    if swap(db, args[1], args[2], nx, xx, out) { db.persist(args[1]); }
+}
+
+// Handle exactly GET and one condition, in either order. A true result
+// means the reply was emitted, even when the condition blocked the write.
+// Leave duplicates, NUL suffixes and expiry options to the full parser.
+pub fn conditional_get(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) -> bool {
+    let condition = if crate::matches_three(args[4], b"get") { args[3] }
+        else if crate::matches_three(args[3], b"get") { args[4] }
+        else { return false; };
+    if condition.len() != 2 || condition[1].to_ascii_lowercase() != b'x' { return false; }
+    let nx = match condition[0].to_ascii_lowercase() {
+        b'n' => true,
+        b'x' => false,
+        _ => return false,
+    };
+    getset(db, args, nx, !nx, out);
     true
 }
 

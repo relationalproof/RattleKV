@@ -181,10 +181,14 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         if n < 3 { return wrong(out, "set"); }
         if n == 3 {
             db.put(args[1], args[2]);
+        } else if n == 4 && matches_three(args[3], b"get") {
+            return strings::getset(db, args, false, false, out);
         } else if n == 4 && args[3].eq_ignore_ascii_case(b"KEEPTTL") {
             // The only option preserves the existing deadline. The key
             // has already been refreshed, just as for a plain SET.
             kv::put(&mut db.rows, args[1], args[2]);
+        } else if n == 5 && strings::conditional_get(db, args, out) {
+            return;
         } else {
             return strings::extended(db, args, now, true, out);
         }
@@ -220,7 +224,7 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         strings::range(db, args, out);
     } else if cmd.eq_ignore_ascii_case(b"GETSET") {
         if n != 3 { return wrong(out, "getset"); }
-        if strings::swap(db, args[1], args[2], false, false, out) { db.persist(args[1]); }
+        strings::getset(db, args, false, false, out);
     } else if cmd.eq_ignore_ascii_case(b"GETDEL") {
         if n != 2 { return wrong(out, "getdel"); }
         if !get(db.value(args[1]), out) { return; }
