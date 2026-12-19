@@ -211,6 +211,14 @@ python3 tests/proofs.py
 
 ## Performance
 
+The [hybrid experiment](results/hybrid.md) compares four routing and
+server configurations over eight rounds. At pipeline depth 16, random
+SET reached 9.76M commands/s with Hybrid, 4.08M with shard owners and
+10.91M with shared workers. Hybrid beat shared workers by 55.2% for
+four independent groups of MSET keys but trailed by 14.3% when every
+connection wrote the same group. A separate comparison with Redis on
+equal CPU allocations includes SINTERCARD LIMIT 10 and tail latency.
+
 The [shard ownership experiment](results/owners.md) compares two routing
 thresholds with shared workers and Redis. At pipeline depth 16, owner
 routing used less CPU per four-key MSET when all four keys belonged to
