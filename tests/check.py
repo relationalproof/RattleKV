@@ -228,6 +228,40 @@ def string_options():
     yield (b"DEL", key)
 
 
+def option_lookups():
+    # Keep the deadline exact across both servers. Check state after
+    # failed conditions, malformed durations and old-value replies.
+    key = b"option:lookup\0\xff"
+    old, new = b"old\0\r\n" * 30, b"new\xff"
+    for create in [None, (b"SET", key, old), (b"SET", key, b""),
+                   (b"HSET", key, b"f", old), (b"SADD", key, old), (b"LPUSH", key, old)]:
+        for request in [
+            (b"GETEX", key), (b"GETEX", key, b"PX", b"bad"),
+            (b"GETEX", key, b"PXAT", b"1"), (b"GETEX", key, b"PERSIST"),
+            (b"GETSET", key, new), (b"SET", key, new, b"GET"),
+            (b"SET", key, new, b"GET", b"XX", b"KEEPTTL"),
+            (b"SET", key, new, b"GET", b"NX", b"PXAT", b"4102444800999"),
+            (b"SET", key, new, b"GET", b"XX", b"PX", b"bad"),
+            (b"SET", key, new, b"NX"), (b"SET", key, new, b"XX"),
+            (b"SET", key, new, b"KEEPTTL"), (b"SET", key, new, b"PXAT", b"4102444800999"),
+        ]:
+            yield (b"DEL", key)
+            if create:
+                yield create
+                yield (b"PEXPIREAT", key, b"4102444800123")
+            yield request
+            yield (b"TYPE", key)
+            yield (b"GET", key)
+            yield (b"PEXPIRETIME", key)
+            if create and create[0] == b"HSET":
+                yield (b"HGET", key, b"f")
+            if create and create[0] == b"SADD":
+                yield (b"SISMEMBER", key, old)
+            if create and create[0] == b"LPUSH":
+                yield (b"LINDEX", key, b"0")
+    yield (b"DEL", key)
+
+
 def deadline_commands():
     key = b"timer\0\xff"
     for cmd in (b"PTTL", b"EXPIRETIME", b"PEXPIRETIME", b"PERSIST"):
@@ -1067,7 +1101,7 @@ def main():
         parser.error("--buffers requires --dispatch")
     if (args.balance or args.locks) and args.hybrid is None:
         parser.error("--balance and --locks require --hybrid")
-    requests = (list(commands()) + list(deadline_commands()) + list(string_options())
+    requests = (list(commands()) + list(deadline_commands()) + list(string_options()) + list(option_lookups())
                 + list(byte_ranges()) + list(mixed_commands()) + list(mixed_strings())
                 + list(hash_commands()) + list(mixed_hashes()) + list(set_commands())
                 + list(algebra_commands()) + list(move_commands()) + list(cardinality_commands())
