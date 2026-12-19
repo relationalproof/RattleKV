@@ -71,9 +71,9 @@ also share the same `kv::put` instructions. The latter function
 loads the value tag with a byte load and zero extension in both
 prototype builds, versus a 64-bit load in retained. That
 difference and code placement remain possible factors. The
-experiment cannot assign the extra cycles to either one. A further
-control could add only the unused short variant and its match arms,
-keeping the original string write path and measuring the same sweep.
+experiment cannot assign the extra cycles to either one. A follow-up
+[unused variant test](unused-short.md) reproduced the cycle increase
+with both load widths while keeping the original string write path.
 
 ## Method
 

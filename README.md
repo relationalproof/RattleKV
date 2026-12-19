@@ -262,6 +262,12 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Adding an unused string variant](results/unused-short.md) increased
+median paired cycles by 3.0–5.7% on two CPUs for four-key MSET
+over 262,144 keys. Restoring the 64-bit tag load still cost
+6.3–6.6% against the original build. All three stored 64-byte
+values as vectors with the same 56-byte map entry stride.
+
 [Fixed-input MSET replay](results/short-replay.md) reproduced a
 3.3–5.9% increase in user cycles for the short-string prototype
 with 262,144 keys and 64-byte values. Bypassing the length check
