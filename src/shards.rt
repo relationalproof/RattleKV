@@ -17,7 +17,7 @@ fn shard(key: &[u8]) -> usize {
 }
 
 // Assign each of the 64 logical shards to one backing store.
-fn index(key: &[u8], count: usize) -> usize {
+pub fn index(key: &[u8], count: usize) -> usize {
     let id = shard(key);
     if count == SHARDS { id } else { id % count }
 }
@@ -68,6 +68,12 @@ impl WriteView for WriteBatch<'_> {
     fn store_mut(&mut self, key: &[u8]) -> &mut Store {
         &mut self.guards[rank(self.mask, 1u64 << index(key, self.count))]
     }
+}
+
+pub fn get(lock: &RwLock<Store>, key: &[u8], out: &mut Vec<u8>) {
+    let store = lock.read().unwrap();
+    let now = if store.has_timers() { expiry::now_ms() } else { 0 };
+    crate::get(store.live(key, now), out);
 }
 
 // Read snapshots and ordered multi-store writes are shared by both modes.
@@ -140,10 +146,7 @@ impl Database for Worker {
     fn command(&mut self, args: &[&[u8]], out: &mut Vec<u8>) {
         let cmd = args[0];
         if args.len() == 2 && crate::matches_three(cmd, b"get") {
-            let store = self.stores[shard(args[1])].read().unwrap();
-            let now = if store.has_timers() { expiry::now_ms() } else { 0 };
-            crate::get(store.live(args[1], now), out);
-            return;
+            return get(&self.stores[shard(args[1])], args[1], out);
         }
         let mask = route(args, SHARDS).max(1);
         if read(&self.stores, mask, args, out) { return; }

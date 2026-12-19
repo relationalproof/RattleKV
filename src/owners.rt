@@ -45,23 +45,26 @@ struct Owner<'a> {
 impl Database for Owner<'_> {
     fn command(&mut self, args: &[&[u8]], out: &mut Vec<u8>) {
         let cmd = args[0];
+        // Shared readers can follow a changing key without moving the
+        // connection. Drop the local guard before taking any read lock.
+        if args.len() == 2 && crate::matches_three(cmd, b"get") {
+            self.release();
+            let dest = shards::index(args[1], self.stores.len());
+            return shards::get(&self.stores[dest], args[1], out);
+        }
         let mask = if cmd.eq_ignore_ascii_case(b"PING") || cmd.eq_ignore_ascii_case(b"ECHO")
             || cmd.eq_ignore_ascii_case(b"CONFIG") { 0 }
             else { shards::route(args, self.stores.len()) };
-        if mask != 0 && !mask.is_power_of_two() {
+        if mask != 0 && mask != (1u64 << self.id) {
             // Never enter ordered locking while holding an out-of-order guard.
             self.release();
-            if !shards::read(self.stores, mask, args, out) {
+            if shards::read(self.stores, mask, args, out) { return; }
+            if mask.is_power_of_two() {
+                self.dest = Some(mask.trailing_zeros() as usize);
+            } else {
                 shards::write_many(self.stores, mask, args, out);
             }
             return;
-        }
-        if mask != 0 {
-            let dest = mask.trailing_zeros() as usize;
-            if dest != self.id {
-                self.dest = Some(dest);
-                return;
-            }
         }
         if self.local.is_none() {
             self.local = Some(self.stores[self.id].write().unwrap());
