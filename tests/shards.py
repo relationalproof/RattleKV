@@ -100,6 +100,18 @@ def snapshots(clients):
     assert request(clients[1], b"DEL", *keys, *keys) == b":6\r\n"
 
 
+def conditional_writes(clients):
+    a, b, c = binary_key(0), binary_key(63), binary_key(0, b"other")
+    # Neither writer may see a half-completed operation. Repeated keys
+    # count once for DEL and once per occurrence for EXISTS.
+    race(clients, [(frame(b"MSETNX", a, b"x", c, b"y", b, b"z", a, b"w"),
+                     [b":0\r\n", b":1\r\n"]),
+                   (frame(b"DEL", b, c, a, b), [b":0\r\n", b":3\r\n"]),
+                   (frame(b"EXISTS", a, c, b, b), [b":0\r\n", b":4\r\n"]),
+                   (frame(b"EXISTS", b, a, c), [b":0\r\n", b":3\r\n"])])
+    assert request(clients[0], b"DEL", a, b, c) in (b":0\r\n", b":3\r\n")
+
+
 def moves(clients):
     a, b = binary_key(0), binary_key(63)
     assert request(clients[0], b"SADD", a, b"x") == b":1\r\n"
@@ -108,6 +120,11 @@ def moves(clients):
                    (frame(b"SMOVE", b, a, b"x"), outcomes),
                    (frame(b"EXISTS", a, b), [b":1\r\n"]),
                    (frame(b"SINTERCARD", b"2", b, a, b"LIMIT", b"10"), [b":0\r\n"])])
+    # There is always one member across both sets, even while it moves.
+    race(clients, [(frame(b"SMOVE", a, b, b"x"), outcomes),
+                   (frame(b"SMOVE", b, a, b"x"), outcomes),
+                   (frame(b"SUNION", b, a), [b"*1\r\n" + bulk(b"x")]),
+                   (frame(b"SINTER", a, b), [b"*0\r\n"])])
     assert request(clients[1], b"DEL", a, b) == b":1\r\n"
 
 
@@ -117,11 +134,17 @@ def deadlines(clients):
     deadline = str(time.time_ns() // 1000000 + 60000).encode()
     assert request(s, b"SET", a, b"v", b"PXAT", deadline) == b"+OK\r\n"
     assert request(other, b"MSETNX", b, b"new", a, b"fail") == b":0\r\n"
-    assert request(s, b"SUNIONSTORE", b, a).startswith(b"-WRONGTYPE ")
+    assert request(s, b"SADD", b, b"x") == b":1\r\n"
+    assert request(other, b"PEXPIREAT", b, deadline) == b":1\r\n"
+    assert request(s, b"SUNIONSTORE", b, b, a).startswith(b"-WRONGTYPE ")
+    assert request(other, b"SMOVE", b, a, b"x").startswith(b"-WRONGTYPE ")
+    assert request(s, b"SDIFF", b, binary_key(32)) == b"*1\r\n" + bulk(b"x")
+    assert request(s, b"PEXPIRETIME", b) == b":" + deadline + b"\r\n"
     assert request(other, b"PEXPIRETIME", a) == b":" + deadline + b"\r\n"
     assert request(s, b"MGET", b, a) == b"*2\r\n$-1\r\n" + bulk(b"v")
     assert request(other, b"MSET", b, b"w", a, b"x") == b"+OK\r\n"
     assert request(s, b"PTTL", a) == b":-1\r\n"
+    assert request(s, b"PTTL", b) == b":-1\r\n"
     assert request(s, b"DEL", a, b) == b":2\r\n"
     for key in (a, b):
         assert request(s, b"SADD", key, b"m") == b":1\r\n"
@@ -140,7 +163,9 @@ if __name__ == "__main__":
         clients = distinct_loops(port, pid, stack)
         snapshots(clients)
         print("PASS opposing MSET orders and 8,192 cross-worker snapshots")
+        conditional_writes(clients)
+        print("PASS MSETNX and DEL races with 8,192 EXISTS snapshots")
         moves(clients)
-        print("PASS opposing SMOVE orders and 8,192 EXISTS/SINTERCARD observations")
+        print("PASS opposing SMOVE orders and 16,384 EXISTS and set algebra observations")
         deadlines(clients)
         print("PASS cross-worker TTLs, failed writes, aliases and expiry")
