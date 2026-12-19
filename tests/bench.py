@@ -17,8 +17,29 @@ HASH_KEY = b"bench:hash"
 KEYS = 10000
 SIZE = 64
 CLIENTS = 16
+SET_KEY = b"bench:set"
+MEMBER_PREFIX = b"member:".ljust(SIZE - 12, b"x")
 CASES = [(1, 400000), (16, 2000000)]
 DEEP = [(depth, 2560000) for depth in (32, 64, 128, 256, 512)]
+
+
+def set_values(port, *, reset):
+    with connect(port) as s:
+        if reset:
+            # Discard warmup writes. Each timed SADD pass starts empty.
+            s.sendall(frame(b"DEL", SET_KEY) + frame(b"SCARD", SET_KEY))
+            if receive(s, 8) != b":1\r\n:0\r\n":
+                raise ValueError("set reset failed")
+            return
+        s.sendall(frame(b"SCARD", SET_KEY))
+        expected = b":%d\r\n" % KEYS
+        if receive(s, len(expected)) != expected:
+            raise ValueError("unexpected set cardinality")
+        for i in range(0, KEYS, 100):
+            members = [MEMBER_PREFIX + b"%012d" % n for n in range(i, i + 100)]
+            s.sendall(b"".join(frame(b"SISMEMBER", SET_KEY, member) for member in members))
+            if receive(s, 400) != b":1\r\n" * 100:
+                raise ValueError(f"missing members in range {i}..{i+99}")
 
 
 def hash_values(port, *, reset):
@@ -91,7 +112,7 @@ def host_ticks():
 
 
 def run_client(port, pipeline, count, cpu, clients, commands, extra_cpu=None, *, prefix=()):
-    if commands == ["HSET", "HGET"]:
+    if commands in (["HSET", "HGET"], ["SADD", "SISMEMBER"]):
         # Custom redis-benchmark commands run in separate processes.
         return {cmd: run_client(port, pipeline, count, cpu, clients, [cmd], extra_cpu, prefix=prefix)[cmd]
                 for cmd in commands}
@@ -101,7 +122,9 @@ def run_client(port, pipeline, count, cpu, clients, commands, extra_cpu=None, *,
                "-r", str(KEYS), "-P", str(pipeline), "-n", str(count)]
     if extra_cpu is not None:
         command.extend(["--threads", "2"])
-    if commands[0] in ("HSET", "HGET"):
+    if commands[0] in ("SADD", "SISMEMBER"):
+        command.extend([commands[0], SET_KEY.decode(), MEMBER_PREFIX.decode() + "__rand_int__"])
+    elif commands[0] in ("HSET", "HGET"):
         command.extend([commands[0], HASH_KEY.decode(), "field:__rand_int__"])
         if commands[0] == "HSET":
             command.append("y" * SIZE)
@@ -148,11 +171,19 @@ def main():
     parser.add_argument("--baseline", type=Path, help="include an older RattleKV binary")
     parser.add_argument("--compare-auto", action="store_true",
                         help="also run this binary with adaptive polling enabled")
-    parser.add_argument("--hash", action="store_true",
-                        help="measure HSET and HGET over 10,000 fields of one hash")
+    workload = parser.add_mutually_exclusive_group()
+    workload.add_argument("--hash", action="store_true",
+                          help="measure HSET and HGET over 10,000 fields of one hash")
+    workload.add_argument("--set", action="store_true",
+                          help="measure SADD and SISMEMBER over 10,000 members of one set")
     parser.add_argument("--output", type=Path, default=Path("build/bench.json"))
     args = parser.parse_args()
-    args.commands = ["HSET", "HGET"] if args.hash else ["SET", "GET"]
+    if args.set:
+        args.commands = ["SADD", "SISMEMBER"]
+    elif args.hash:
+        args.commands = ["HSET", "HGET"]
+    else:
+        args.commands = ["SET", "GET"]
     if args.split_clients and args.extra_client_cpu is None:
         parser.error("--split-clients requires --extra-client-cpu")
     if len({args.server_cpu, args.client_cpu, args.extra_client_cpu}) < 3 or args.rounds < 1:
@@ -177,7 +208,11 @@ def main():
                   redis=subprocess.check_output([REDIS / "redis-server", "--version"], text=True).strip(),
                   samples=samples)
     report["rattlekv_sha256"] = hashlib.sha256((ROOT / "bazel-bin/rattlekv").read_bytes()).hexdigest()
-    if args.hash:
+    if args.set:
+        report.update(keys=1, members=KEYS, verified_members_after_each_case=KEYS,
+                      member_bytes=report.pop("value_bytes"), set_key=SET_KEY.decode(),
+                      empty_before_timed_sadd=True)
+    elif args.hash:
         report.update(keys=1, fields=KEYS, verified_fields_after_each_case=KEYS,
                       hash_key=HASH_KEY.decode())
     else:
@@ -198,11 +233,13 @@ def main():
             with running_server(name, args.server_cpu, args.baseline) as (port, pid):
                 if args.hash:
                     hash_values(port, reset=True)
-                else:
+                elif not args.set:
                     preload(port)
                 for depth, count in cases:
                     measure(port, depth, count // 5, args)
-                    if args.hash:
+                    if args.set:
+                        set_values(port, reset=True)
+                    elif args.hash:
                         hash_values(port, reset=True)
                     busy, total = host_ticks()
                     before = cpu_seconds(pid)
@@ -210,7 +247,9 @@ def main():
                     cpu_time = cpu_seconds(pid) - before
                     end_busy, end_total = host_ticks()
                     host_busy = (end_busy - busy) / (end_total - total)
-                    if args.hash:
+                    if args.set:
+                        set_values(port, reset=False)
+                    elif args.hash:
                         hash_values(port, reset=False)
                     else:
                         verify_writes(port)
