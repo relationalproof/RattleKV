@@ -919,6 +919,23 @@ def header_widths(port):
                 assert sock.recv(1) == b""
 
 
+def overwrite_frames(port):
+    # Exercise growth, equal widths, shrinking and zero in both maps.
+    key, h, field = b"replace:string", b"replace:hash", b"\0field"
+    commands = []
+    expected = []
+    for i, size in enumerate((0, 1, 7, 8, 16, 63, 64, 65, 128, 4096, 64, 1, 0)):
+        old = bytes([i]) * size
+        new = bytes([255 - i]) * size
+        commands.extend([(b"SET", key, old), (b"MSET", key, new), (b"GET", key),
+                         (b"HSET", h, field, old), (b"HSET", h, field, new), (b"HGET", h, field)])
+        expected.extend([b"+OK\r\n", b"+OK\r\n", bulk(new),
+                         b":1\r\n" if i == 0 else b":0\r\n", b":0\r\n", bulk(new)])
+    commands.append((b"DEL", key, h))
+    expected.append(b":2\r\n")
+    assert list(check_stream(port, commands)) == expected
+
+
 def pair_frames(port):
     # Same framing for commands with different effects. The prefix alone
     # must never select an operation or bypass argument and type checks.
@@ -1014,13 +1031,15 @@ def main():
         print("PASS split writes, large pipelines, concurrent clients and reconnects")
         for name, target in (("Redis", ref), (args.server, port)):
             try:
+                overwrite_frames(target)
                 counter_boundaries(target)
                 counter_digits(target)
                 command_names(target, strict_length=name != "Redis")
                 write_names(target, strict_length=name != "Redis")
                 pop_names(target, strict_length=name != "Redis")
             except AssertionError as error:
-                raise AssertionError(f"{name} command name check failed: {error}") from error
+                raise AssertionError(f"{name} targeted compatibility check failed: {error}") from error
+        print("PASS string and hash overwrites across equal and changing lengths")
         print("PASS decimal counter replies and stored values across signed 64-bit widths")
         print("PASS all INCR/DECR/MSET casings and single-byte lookalikes")
         print("PASS all LPOP/RPOP casings and single-byte lookalikes preserve list semantics")

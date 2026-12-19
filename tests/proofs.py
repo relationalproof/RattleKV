@@ -32,6 +32,7 @@ MUTATIONS = [
     ("kv", "put_hash", "rows.insert(key.to_vec(), Value::Hash(Box::new(fields)));",
      "rows.insert(key.to_vec(), Value::Bytes(Vec::new()));"),
     ("kv", "put_field", "overwrite(value, data);\n        return false;", "overwrite(value, data);\n        return true;"),
+    ("kv", "overwrite", "value.as_mut_slice().copy_from_slice(data);", "value.clear();"),
     ("kv", "overwrite", "data.clone_into(value);", "value.clear();"),
 ]
 

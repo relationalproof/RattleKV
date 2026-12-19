@@ -44,6 +44,8 @@ pub fn overwrite(value: &mut Vec<u8>, data: &[u8])
 {
     if value.capacity() / 4 > data.len() {
         *value = data.to_vec();
+    } else if value.len() == data.len() {
+        value.as_mut_slice().copy_from_slice(data);
     } else {
         data.clone_into(value);
     }
