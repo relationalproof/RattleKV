@@ -58,6 +58,18 @@ host configuration unchanged.
 ./run-base-pages.py 6380
 ```
 
+### Try the verified block list
+
+The [experimental segmented list](results/verified-blocks.md) reduces
+growth stalls on long lists. It uses more memory for small lists and
+can slow LRANGE. Build it separately and use a different port to keep
+the default server running.
+
+```sh
+./experiments/blocks/build.sh
+./run-base-pages.py --binary build/rattlekv-blocks 6381
+```
+
 ### Try multiple workers
 
 To try [sharded epoll](docs/internals.md#experimental-epoll-workers),
@@ -244,6 +256,11 @@ Redis data types, scripting, replication and clustering are outside the current 
   Set contracts cover installing a set, adding a member and reporting
   whether the member was previously absent. List contracts cover installing
   a deque and the element order and length after a single push or pop.
+- The experimental [block list](experiments/blocks/src/lib.rt) proves
+  both ends, length and valid indexing against one logical sequence.
+  [AnTT lemmas](experiments/blocks/proofs/Lib.antt) connect the physical
+  blocks to the sequence. Run `python3 tests/proofs.py --blocks` to check
+  nine deliberately broken implementations.
 - [Bounds and command contracts](src/bounds.rt) cover decimal length parsing,
   bulk payload endpoints, string growth, MSET pair counts, the NX/XX decision,
   the bounds and update rules for both adaptive polling modes, and the
@@ -272,6 +289,12 @@ python3 tests/proofs.py
 ```
 
 ## Performance
+
+[Verified list blocks](results/verified-blocks.md) reduced median
+CPU time at the largest tested growth step from 4.86–5.34 ms to
+23–26 µs for 16 pushes. At 1,280,000 elements the server used
+47.2 MiB less memory. With 65,536 one-item lists it used 9.0 MiB
+more. The release keeps its single deque.
 
 [LPUSH with base pages](results/lpush-latency.md) reached 2.70–2.87
 million commands/s on one CPU at pipeline depth 16, or 2.61–2.72× Redis

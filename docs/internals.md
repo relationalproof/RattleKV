@@ -704,6 +704,12 @@ MSET, LPOP and RPOP run against each RattleKV transport independently. They
 require an error and an unchanged value. These cases are separate from
 the 45,912 differential replies.
 
+The [experimental segmented queue](../results/verified-blocks.md)
+models its two ends and full interior blocks as one list. Its separate
+build applies the same storage contracts as the release. Run
+`python3 tests/proofs.py --blocks` to check the nine invalid mutations
+of its operations and index arithmetic.
+
 Run `python3 tests/proofs.py` to check the proofs against deliberate
 implementation mistakes. This builds a temporary Bazel package under
 `build/` and checks that each mutation fails the intended obligation.
