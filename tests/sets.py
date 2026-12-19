@@ -124,3 +124,22 @@ def move_commands():
             yield (b"SMEMBERS", key)
             yield (b"EXPIRETIME", key)
     yield (b"DEL", a, b, bad)
+
+
+def cardinality_commands():
+    a, b, bad = b"card:a", b"card:b", b"card:bad"
+    yield (b"SADD", a, b"x", b"", b"01", b"1", b"z")
+    yield (b"SADD", b, b"1", b"x", b"", b"y")
+    yield (b"SET", bad, b"x")
+    yield (b"SINTERCARD",)
+    yield (b"SINTERCARD", b"1")
+    for count in (b"0", b"-1", b"01", b"+1", b"x", b"2", b"9223372036854775807", b"9223372036854775808"):
+        yield (b"SINTERCARD", count, a)
+    for tail in [(), (b"LIMIT",), (b"other", b"2"), (b"limit", b"2", b"LIMIT", b"1"),
+                 (b"LIMIT\x00ignored", b"2"), (b"limit", b"1", b"x")]:
+        yield (b"sintercard", b"2", a, b, *tail)
+    for cap in (b"0", b"1", b"2", b"3", b"4", b"04", b"-1", b"x", b"9223372036854775807"):
+        for keys in [(a,), (a, b, a), (a, b"missing", bad), (a, b"missing")]:
+            yield (b"SINTERCARD", str(len(keys)).encode(), *keys, b"limit", cap)
+    yield (b"SINTERCARD", b"30", *([a] * 30))
+    yield (b"DEL", a, b, bad)

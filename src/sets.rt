@@ -71,33 +71,34 @@ enum Operation {
     Union,
     Intersection,
     Difference,
+    Count(usize),
 }
 
 // Resolve and type-check every source before computing a result, even
 // when the first key is missing. A destination may also be a source.
-fn combine(db: &Store, keys: &[&[u8]], op: Operation) -> Result<Members, ()> {
+fn combine(db: &Store, keys: &[&[u8]], op: Operation, result: &mut Members) -> Result<usize, ()> {
     let empty = Members::new();
     let mut inputs = Vec::with_capacity(keys.len());
     for key in keys {
         inputs.push(lookup(db, key)?.unwrap_or(&empty));
     }
-    let mut result = Members::new();
     if op == Operation::Union {
         for input in inputs {
-            for (member, _) in input.iter() { kv::add_member(&mut result, member); }
+            for (member, _) in input.iter() { kv::add_member(result, member); }
         }
-        return Ok(result);
+        return Ok(result.len());
     }
 
     // Difference must start with the first input. Intersection can use
     // the smallest input, including an empty set for a missing key.
-    let intersection = op == Operation::Intersection;
+    let intersection = op != Operation::Difference;
     let mut base = 0;
     if intersection {
         for i in 1..inputs.len() {
             if inputs[i].len() < inputs[base].len() { base = i; }
         }
     }
+    let mut count = 0;
     for (member, _) in inputs[base].iter() {
         let mut keep = true;
         for i in 0..inputs.len() {
@@ -106,13 +107,60 @@ fn combine(db: &Store, keys: &[&[u8]], op: Operation) -> Result<Members, ()> {
                 break;
             }
         }
-        if keep { kv::add_member(&mut result, member); }
+        if keep {
+            count += 1;
+            // Count-only queries never copy members. Zero means unlimited.
+            if let Operation::Count(limit) = op {
+                if limit == count { break; }
+            } else {
+                kv::add_member(result, member);
+            }
+        }
     }
-    Ok(result)
+    Ok(count)
+}
+
+// The expiry scan needs the same key range as the command parser.
+// Return the exclusive end only after checking the count against argc.
+pub fn card_end(args: &[&[u8]]) -> Result<usize, &'static [u8]> {
+    let count = match args.get(1).and_then(|n| crate::integer::parse(n)) {
+        Some(n) if n > 0 => n as usize,
+        _ => return Err(b"-ERR numkeys should be greater than 0\r\n"),
+    };
+    if count > args.len() - 2 {
+        return Err(b"-ERR Number of keys can't be greater than number of args\r\n");
+    }
+    Ok(count + 2)
+}
+
+fn cardinality(db: &Store, args: &[&[u8]], out: &mut Vec<u8>) {
+    if args.len() < 3 { return wrong(out, "sintercard"); }
+    let end = match card_end(args) {
+        Ok(end) => end,
+        Err(error) => return out.extend_from_slice(error),
+    };
+    let mut limit = 0;
+    let mut i = end;
+    while i < args.len() {
+        let option = args[i].split(|c| *c == 0).next().unwrap();
+        if !option.eq_ignore_ascii_case(b"LIMIT") || i + 1 == args.len() {
+            return out.extend_from_slice(b"-ERR syntax error\r\n");
+        }
+        limit = match crate::integer::parse(args[i + 1]) {
+            Some(n) if n >= 0 => n as usize,
+            _ => return out.extend_from_slice(b"-ERR LIMIT can't be negative\r\n"),
+        };
+        i += 2;
+    }
+    match combine(db, &args[2..end], Operation::Count(limit), &mut Members::new()) {
+        Ok(count) => write!(out, ":{}\r\n", count).unwrap(),
+        Err(()) => out.extend_from_slice(WRONG_TYPE),
+    }
 }
 
 fn algebra(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
     let cmd = args[0];
+    if cmd.eq_ignore_ascii_case(b"SINTERCARD") { return cardinality(db, args, out); }
     let (op, store, name) = if cmd.eq_ignore_ascii_case(b"SUNION") { (Operation::Union, false, "sunion") }
         else if cmd.eq_ignore_ascii_case(b"SINTER") { (Operation::Intersection, false, "sinter") }
         else if cmd.eq_ignore_ascii_case(b"SDIFF") { (Operation::Difference, false, "sdiff") }
@@ -122,13 +170,13 @@ fn algebra(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         else { return out.extend_from_slice(b"-ERR unknown command\r\n"); };
     let first = if store { 2 } else { 1 };
     if args.len() <= first { return wrong(out, name); }
-    let result = match combine(db, &args[first..], op) {
-        Ok(set) => set,
+    let mut result = Members::new();
+    let count = match combine(db, &args[first..], op, &mut result) {
+        Ok(n) => n,
         Err(()) => return out.extend_from_slice(WRONG_TYPE),
     };
     if !store { return emit(&result, out); }
 
-    let count = result.len();
     let dest = args[1];
     if count == 0 {
         db.remove(dest);
