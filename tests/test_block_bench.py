@@ -1,7 +1,7 @@
 """Verify the layout rotation and the distinct deque growth windows."""
 import unittest
 
-from block_bench import CLIENTS, COUNTS, CROSSINGS, DEPTH, MODES, SIZE, SMALL, rotation, validate
+from block_bench import CLIENTS, COUNTS, CROSSINGS, DEPTH, MODES, SIZE, SMALL, main_ns, rotation, validate
 
 
 def fixture():
@@ -16,6 +16,12 @@ def fixture():
 
 
 class BlockBench(unittest.TestCase):
+    def test_main_thread_cost_weights_requests_and_excludes_helpers(self):
+        rows = [dict(requests=1000, thread_ms=[0.5, 4], runnable_wait_ms=[1, 5]),
+                dict(requests=3000, thread_ms=[2.5], runnable_wait_ms=[4])]
+        self.assertEqual(main_ns(rows, "thread_ms"), 750)
+        self.assertEqual(main_ns(rows, "runnable_wait_ms"), 1250)
+
     def test_complete_comparison(self):
         report = fixture()
         validate(report)

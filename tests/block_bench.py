@@ -98,6 +98,11 @@ def validate(report):
             raise ValueError("unexpected windows")
 
 
+def main_ns(data, field):
+    # The main thread is first for both the single-loop server and Redis.
+    return sum(row[field][0] for row in data) * 1e6 / sum(row["requests"] for row in data)
+
+
 def summarize(report):
     validate(report)
     rows = report["samples"]
@@ -111,7 +116,9 @@ def summarize(report):
                                          if w["size"] == n and w["phase"] == "cross") for n in crossings])
         for j, op in enumerate(COUNTS):
             data = [r["commands"][j] for r in group]
-            print(op, round(aggregate(data)), "p99 ms", round(median(tail(r, "p99_latency_ms") for r in data), 3))
+            print(op, round(aggregate(data)), "p99 ms", round(median(tail(r, "p99_latency_ms") for r in data), 3),
+                  "main CPU ns/op", round(main_ns(data, "thread_ms"), 1),
+                  "runnable wait ns/op", round(main_ns(data, "runnable_wait_ms"), 1))
 
 
 def main():
