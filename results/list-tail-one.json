@@ -1,0 +1,1910 @@
+{
+  "depth": 1,
+  "rounds": 4,
+  "samples": 32000,
+  "warmup": 1024,
+  "sha256": {
+    "Flat": "68ff0b5ccf2ad3d9ce40b914b340c628542ea43dc18901f89d2007a359a64a72",
+    "Hybrid": "b58fa52d07b7b99107ea341de969b8c7df84c2456817010fdbfac42b8d0e3084",
+    "Joined": "6bf08a5aacaab68307dfd5449370ba2a71222576d9d17ce7426d306d3a31002d",
+    "Redis": "ac10e0f78be56c6eefdfb0b734915bc57a8b6b699e3d6e3e03b49aa8fb02b6b5"
+  },
+  "redis": "Redis server v=7.2.4 sha=00000000:0 malloc=jemalloc-5.3.0 bits=64 build=c43bf5360d36289c",
+  "trials": [
+    {
+      "round": 1,
+      "server": "Flat",
+      "rows": [
+        {
+          "case": "LINDEX",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 361478761,
+          "latency_ns": {
+            "p50": 8997,
+            "p99": 21200,
+            "p999": 737234,
+            "max": 2366111
+          },
+          "server_cpu_ns": 112504308,
+          "server_wait_ns": 33004391,
+          "client_cpu_ns": 134225839,
+          "client_wait_ns": 32025329,
+          "busy": {
+            "cpu": 0.8573883161512028,
+            "cpu29": 0.8611111111111112,
+            "cpu30": 0.8918918918918919
+          }
+        },
+        {
+          "case": "LRANGE",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 330511075,
+          "latency_ns": {
+            "p50": 8286,
+            "p99": 24095,
+            "p999": 552807,
+            "max": 1813283
+          },
+          "server_cpu_ns": 101582856,
+          "server_wait_ns": 24723818,
+          "client_cpu_ns": 127156273,
+          "client_wait_ns": 24357350,
+          "busy": {
+            "cpu": 0.7338331771321462,
+            "cpu29": 0.71875,
+            "cpu30": 0.7878787878787878
+          }
+        },
+        {
+          "case": "LRANGE mixed",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1142,
+          "elapsed_ns": 295282882,
+          "latency_ns": {
+            "p50": 7585,
+            "p99": 20829,
+            "p999": 310583,
+            "max": 1499144
+          },
+          "server_cpu_ns": 91277612,
+          "server_wait_ns": 22946471,
+          "client_cpu_ns": 115694851,
+          "client_wait_ns": 13158078,
+          "busy": {
+            "cpu": 0.6540880503144655,
+            "cpu29": 0.6206896551724138,
+            "cpu30": 0.6451612903225806
+          }
+        },
+        {
+          "case": "RPOP",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 301677074,
+          "latency_ns": {
+            "p50": 8025,
+            "p99": 20378,
+            "p999": 330981,
+            "max": 1827921
+          },
+          "server_cpu_ns": 92789547,
+          "server_wait_ns": 20151320,
+          "client_cpu_ns": 119151359,
+          "client_wait_ns": 14400631,
+          "busy": {
+            "cpu": 0.6690573770491803,
+            "cpu29": 0.7419354838709677,
+            "cpu30": 0.7333333333333334
+          }
+        },
+        {
+          "case": "RPOP 16",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 299635632,
+          "latency_ns": {
+            "p50": 7754,
+            "p99": 22633,
+            "p999": 287059,
+            "max": 2227691
+          },
+          "server_cpu_ns": 97454154,
+          "server_wait_ns": 16164718,
+          "client_cpu_ns": 110353660,
+          "client_wait_ns": 20667406,
+          "busy": {
+            "cpu": 0.627979274611399,
+            "cpu29": 0.5,
+            "cpu30": 0.6
+          }
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "server": "Hybrid",
+      "rows": [
+        {
+          "case": "LINDEX",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 280091498,
+          "latency_ns": {
+            "p50": 7343,
+            "p99": 19897,
+            "p999": 211127,
+            "max": 1733534
+          },
+          "server_cpu_ns": 84655998,
+          "server_wait_ns": 19202381,
+          "client_cpu_ns": 111593585,
+          "client_wait_ns": 11821054,
+          "busy": {
+            "cpu": 0.6430155210643016,
+            "cpu29": 0.5862068965517242,
+            "cpu30": 0.5714285714285714
+          }
+        },
+        {
+          "case": "LRANGE",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 313235929,
+          "latency_ns": {
+            "p50": 7975,
+            "p99": 41778,
+            "p999": 289273,
+            "max": 1304930
+          },
+          "server_cpu_ns": 94167486,
+          "server_wait_ns": 23719068,
+          "client_cpu_ns": 114871765,
+          "client_wait_ns": 23497451,
+          "busy": {
+            "cpu": 0.6611001964636543,
+            "cpu29": 0.59375,
+            "cpu30": 0.7096774193548387
+          }
+        },
+        {
+          "case": "LRANGE mixed",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1142,
+          "elapsed_ns": 290598600,
+          "latency_ns": {
+            "p50": 7654,
+            "p99": 19847,
+            "p999": 200707,
+            "max": 1425135
+          },
+          "server_cpu_ns": 92154885,
+          "server_wait_ns": 15976391,
+          "client_cpu_ns": 114040643,
+          "client_wait_ns": 14335874,
+          "busy": {
+            "cpu": 0.676595744680851,
+            "cpu29": 0.6206896551724138,
+            "cpu30": 0.6206896551724138
+          }
+        },
+        {
+          "case": "RPOP",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 283797304,
+          "latency_ns": {
+            "p50": 7454,
+            "p99": 18645,
+            "p999": 268494,
+            "max": 1569176
+          },
+          "server_cpu_ns": 89696796,
+          "server_wait_ns": 16101869,
+          "client_cpu_ns": 109710409,
+          "client_wait_ns": 14559992,
+          "busy": {
+            "cpu": 0.6060935799782372,
+            "cpu29": 0.5333333333333333,
+            "cpu30": 0.5862068965517242
+          }
+        },
+        {
+          "case": "RPOP 16",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 327379196,
+          "latency_ns": {
+            "p50": 8456,
+            "p99": 22933,
+            "p999": 338867,
+            "max": 2767044
+          },
+          "server_cpu_ns": 108475006,
+          "server_wait_ns": 19767038,
+          "client_cpu_ns": 123144751,
+          "client_wait_ns": 21511241,
+          "busy": {
+            "cpu": 0.730732635585157,
+            "cpu29": 0.696969696969697,
+            "cpu30": 0.78125
+          }
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "server": "Redis",
+      "rows": [
+        {
+          "case": "LINDEX",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 358100450,
+          "latency_ns": {
+            "p50": 8987,
+            "p99": 25598,
+            "p999": 648077,
+            "max": 2065586
+          },
+          "server_cpu_ns": 130791043,
+          "server_wait_ns": 26440373,
+          "client_cpu_ns": 119651104,
+          "client_wait_ns": 33358903,
+          "busy": {
+            "cpu": 0.7157712305025996,
+            "cpu29": 0.6756756756756757,
+            "cpu30": 0.6857142857142857
+          }
+        },
+        {
+          "case": "LRANGE",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 394277504,
+          "latency_ns": {
+            "p50": 9909,
+            "p99": 29115,
+            "p999": 779282,
+            "max": 1835746
+          },
+          "server_cpu_ns": 148875249,
+          "server_wait_ns": 25111632,
+          "client_cpu_ns": 129605718,
+          "client_wait_ns": 39430082,
+          "busy": {
+            "cpu": 0.718676122931442,
+            "cpu29": 0.8048780487804879,
+            "cpu30": 0.7105263157894737
+          }
+        },
+        {
+          "case": "LRANGE mixed",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1142,
+          "elapsed_ns": 322216747,
+          "latency_ns": {
+            "p50": 8546,
+            "p99": 17453,
+            "p999": 391625,
+            "max": 1379360
+          },
+          "server_cpu_ns": 130365214,
+          "server_wait_ns": 14490887,
+          "client_cpu_ns": 110163189,
+          "client_wait_ns": 19481727,
+          "busy": {
+            "cpu": 0.5293551491819057,
+            "cpu29": 0.46875,
+            "cpu30": 0.4117647058823529
+          }
+        },
+        {
+          "case": "RPOP",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 311167388,
+          "latency_ns": {
+            "p50": 7985,
+            "p99": 19637,
+            "p999": 605477,
+            "max": 1439402
+          },
+          "server_cpu_ns": 115319450,
+          "server_wait_ns": 14186597,
+          "client_cpu_ns": 110486373,
+          "client_wait_ns": 24043840,
+          "busy": {
+            "cpu": 0.6170634920634921,
+            "cpu29": 0.5151515151515151,
+            "cpu30": 0.4193548387096774
+          }
+        },
+        {
+          "case": "RPOP 16",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 314404915,
+          "latency_ns": {
+            "p50": 8476,
+            "p99": 19827,
+            "p999": 121778,
+            "max": 2005354
+          },
+          "server_cpu_ns": 129200729,
+          "server_wait_ns": 15211255,
+          "client_cpu_ns": 111038602,
+          "client_wait_ns": 10446492,
+          "busy": {
+            "cpu": 0.5368731563421829,
+            "cpu29": 0.46875,
+            "cpu30": 0.25
+          }
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "server": "Joined",
+      "rows": [
+        {
+          "case": "LINDEX",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 237539889,
+          "latency_ns": {
+            "p50": 6632,
+            "p99": 13706,
+            "p999": 67627,
+            "max": 1202747
+          },
+          "server_cpu_ns": 75033928,
+          "server_wait_ns": 7942399,
+          "client_cpu_ns": 97498520,
+          "client_wait_ns": 5045870,
+          "busy": {
+            "cpu": 0.5390625,
+            "cpu29": 0.29166666666666663,
+            "cpu30": 0.29166666666666663
+          }
+        },
+        {
+          "case": "LRANGE",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 247222062,
+          "latency_ns": {
+            "p50": 7163,
+            "p99": 15409,
+            "p999": 69991,
+            "max": 997302
+          },
+          "server_cpu_ns": 83282105,
+          "server_wait_ns": 4411442,
+          "client_cpu_ns": 100160354,
+          "client_wait_ns": 7771367,
+          "busy": {
+            "cpu": 0.5106117353308365,
+            "cpu29": 0.42307692307692313,
+            "cpu30": 0.6
+          }
+        },
+        {
+          "case": "LRANGE mixed",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1142,
+          "elapsed_ns": 249809650,
+          "latency_ns": {
+            "p50": 6843,
+            "p99": 14577,
+            "p999": 148750,
+            "max": 1257590
+          },
+          "server_cpu_ns": 77648982,
+          "server_wait_ns": 13459950,
+          "client_cpu_ns": 100704228,
+          "client_wait_ns": 9349783,
+          "busy": {
+            "cpu": 0.46724351050679847,
+            "cpu29": 0.31999999999999995,
+            "cpu30": 0.31999999999999995
+          }
+        },
+        {
+          "case": "RPOP",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 228058684,
+          "latency_ns": {
+            "p50": 6512,
+            "p99": 10870,
+            "p999": 50935,
+            "max": 1655657
+          },
+          "server_cpu_ns": 72290523,
+          "server_wait_ns": 4954737,
+          "client_cpu_ns": 96429795,
+          "client_wait_ns": 3461728,
+          "busy": {
+            "cpu": 0.4312925170068027,
+            "cpu29": 0.3913043478260869,
+            "cpu30": 0.21739130434782605
+          }
+        },
+        {
+          "case": "RPOP 16",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 232159792,
+          "latency_ns": {
+            "p50": 6562,
+            "p99": 12764,
+            "p999": 111119,
+            "max": 794591
+          },
+          "server_cpu_ns": 81246127,
+          "server_wait_ns": 4806281,
+          "client_cpu_ns": 92923786,
+          "client_wait_ns": 5443880,
+          "busy": {
+            "cpu": 0.4679144385026738,
+            "cpu29": 0.16666666666666663,
+            "cpu30": 0.20833333333333337
+          }
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "server": "Hybrid",
+      "rows": [
+        {
+          "case": "LINDEX",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 230438851,
+          "latency_ns": {
+            "p50": 6482,
+            "p99": 10700,
+            "p999": 59692,
+            "max": 1169865
+          },
+          "server_cpu_ns": 71582769,
+          "server_wait_ns": 4657116,
+          "client_cpu_ns": 96145143,
+          "client_wait_ns": 6606674,
+          "busy": {
+            "cpu": 0.4109772423025435,
+            "cpu29": 0.21739130434782605,
+            "cpu30": 0.24
+          }
+        },
+        {
+          "case": "LRANGE",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 202709754,
+          "latency_ns": {
+            "p50": 6122,
+            "p99": 9287,
+            "p999": 22022,
+            "max": 134382
+          },
+          "server_cpu_ns": 67972392,
+          "server_wait_ns": 842578,
+          "client_cpu_ns": 88494268,
+          "client_wait_ns": 832788,
+          "busy": {
+            "cpu": 0.364329268292683,
+            "cpu29": 0.19047619047619047,
+            "cpu30": 0.09523809523809523
+          }
+        },
+        {
+          "case": "LRANGE mixed",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1142,
+          "elapsed_ns": 237539339,
+          "latency_ns": {
+            "p50": 6672,
+            "p99": 12604,
+            "p999": 63429,
+            "max": 1216814
+          },
+          "server_cpu_ns": 79052170,
+          "server_wait_ns": 8586520,
+          "client_cpu_ns": 96003264,
+          "client_wait_ns": 6184874,
+          "busy": {
+            "cpu": 0.45703125,
+            "cpu29": 0.19999999999999996,
+            "cpu30": 0.34615384615384615
+          }
+        },
+        {
+          "case": "RPOP",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 222736053,
+          "latency_ns": {
+            "p50": 6442,
+            "p99": 10519,
+            "p999": 51256,
+            "max": 860926
+          },
+          "server_cpu_ns": 75136939,
+          "server_wait_ns": 4462798,
+          "client_cpu_ns": 89914498,
+          "client_wait_ns": 2998784,
+          "busy": {
+            "cpu": 0.4361111111111111,
+            "cpu29": 0.1428571428571429,
+            "cpu30": 0.31818181818181823
+          }
+        },
+        {
+          "case": "RPOP 16",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 236218620,
+          "latency_ns": {
+            "p50": 6763,
+            "p99": 11111,
+            "p999": 83286,
+            "max": 2344601
+          },
+          "server_cpu_ns": 80068843,
+          "server_wait_ns": 6853912,
+          "client_cpu_ns": 98144019,
+          "client_wait_ns": 3801522,
+          "busy": {
+            "cpu": 0.3911342894393742,
+            "cpu29": 0.34615384615384615,
+            "cpu30": 0.13043478260869568
+          }
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "server": "Joined",
+      "rows": [
+        {
+          "case": "LINDEX",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 212286639,
+          "latency_ns": {
+            "p50": 6222,
+            "p99": 9568,
+            "p999": 34695,
+            "max": 1052425
+          },
+          "server_cpu_ns": 68467078,
+          "server_wait_ns": 2202314,
+          "client_cpu_ns": 87706531,
+          "client_wait_ns": 4690296,
+          "busy": {
+            "cpu": 0.37845705967976706,
+            "cpu29": 0.08695652173913049,
+            "cpu30": 0.21739130434782605
+          }
+        },
+        {
+          "case": "LRANGE",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 234763920,
+          "latency_ns": {
+            "p50": 6602,
+            "p99": 12163,
+            "p999": 53380,
+            "max": 1111666
+          },
+          "server_cpu_ns": 74572691,
+          "server_wait_ns": 4953709,
+          "client_cpu_ns": 101418738,
+          "client_wait_ns": 3202114,
+          "busy": {
+            "cpu": 0.4321475625823452,
+            "cpu29": 0.3913043478260869,
+            "cpu30": 0.21739130434782605
+          }
+        },
+        {
+          "case": "LRANGE mixed",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1142,
+          "elapsed_ns": 243584496,
+          "latency_ns": {
+            "p50": 6743,
+            "p99": 11181,
+            "p999": 74480,
+            "max": 995629
+          },
+          "server_cpu_ns": 76494540,
+          "server_wait_ns": 10682093,
+          "client_cpu_ns": 101600963,
+          "client_wait_ns": 5965106,
+          "busy": {
+            "cpu": 0.45362134688691236,
+            "cpu29": 0.20833333333333337,
+            "cpu30": 0.125
+          }
+        },
+        {
+          "case": "RPOP",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 227530862,
+          "latency_ns": {
+            "p50": 6592,
+            "p99": 10850,
+            "p999": 36859,
+            "max": 988395
+          },
+          "server_cpu_ns": 75276831,
+          "server_wait_ns": 3396848,
+          "client_cpu_ns": 94652048,
+          "client_wait_ns": 3097856,
+          "busy": {
+            "cpu": 0.40544217687074835,
+            "cpu29": 0.24,
+            "cpu30": 0.21739130434782605
+          }
+        },
+        {
+          "case": "RPOP 16",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 215333248,
+          "latency_ns": {
+            "p50": 6432,
+            "p99": 9949,
+            "p999": 51316,
+            "max": 671611
+          },
+          "server_cpu_ns": 76411310,
+          "server_wait_ns": 2312401,
+          "client_cpu_ns": 89749478,
+          "client_wait_ns": 787620,
+          "busy": {
+            "cpu": 0.33764367816091956,
+            "cpu29": 0.18181818181818177,
+            "cpu30": 0.1428571428571429
+          }
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "server": "Flat",
+      "rows": [
+        {
+          "case": "LINDEX",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 218165063,
+          "latency_ns": {
+            "p50": 6342,
+            "p99": 10119,
+            "p999": 45535,
+            "max": 411122
+          },
+          "server_cpu_ns": 68872467,
+          "server_wait_ns": 2902940,
+          "client_cpu_ns": 92761142,
+          "client_wait_ns": 1369097,
+          "busy": {
+            "cpu": 0.4362606232294618,
+            "cpu29": 0.13636363636363635,
+            "cpu30": 0.13636363636363635
+          }
+        },
+        {
+          "case": "LRANGE",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 224884125,
+          "latency_ns": {
+            "p50": 6563,
+            "p99": 12343,
+            "p999": 67296,
+            "max": 694022
+          },
+          "server_cpu_ns": 74210024,
+          "server_wait_ns": 5291210,
+          "client_cpu_ns": 94924597,
+          "client_wait_ns": 3274972,
+          "busy": {
+            "cpu": 0.45741758241758246,
+            "cpu29": 0.34782608695652173,
+            "cpu30": 0.21739130434782605
+          }
+        },
+        {
+          "case": "LRANGE mixed",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1142,
+          "elapsed_ns": 225064093,
+          "latency_ns": {
+            "p50": 6512,
+            "p99": 10400,
+            "p999": 46938,
+            "max": 864863
+          },
+          "server_cpu_ns": 73176631,
+          "server_wait_ns": 4275736,
+          "client_cpu_ns": 94206349,
+          "client_wait_ns": 4509058,
+          "busy": {
+            "cpu": 0.39780521262002744,
+            "cpu29": 0.20833333333333337,
+            "cpu30": 0.17391304347826086
+          }
+        },
+        {
+          "case": "RPOP",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 228624005,
+          "latency_ns": {
+            "p50": 6583,
+            "p99": 11582,
+            "p999": 48371,
+            "max": 792788
+          },
+          "server_cpu_ns": 74859063,
+          "server_wait_ns": 4522866,
+          "client_cpu_ns": 96147830,
+          "client_wait_ns": 2523397,
+          "busy": {
+            "cpu": 0.4514824797843666,
+            "cpu29": 0.33333333333333337,
+            "cpu30": 0.20833333333333337
+          }
+        },
+        {
+          "case": "RPOP 16",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 240974797,
+          "latency_ns": {
+            "p50": 6762,
+            "p99": 13445,
+            "p999": 77435,
+            "max": 1164275
+          },
+          "server_cpu_ns": 82567958,
+          "server_wait_ns": 4580308,
+          "client_cpu_ns": 97533189,
+          "client_wait_ns": 4849986,
+          "busy": {
+            "cpu": 0.43943298969072164,
+            "cpu29": 0.24,
+            "cpu30": 0.1923076923076923
+          }
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "server": "Redis",
+      "rows": [
+        {
+          "case": "LINDEX",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 272137990,
+          "latency_ns": {
+            "p50": 7263,
+            "p99": 16021,
+            "p999": 88225,
+            "max": 1605133
+          },
+          "server_cpu_ns": 105977293,
+          "server_wait_ns": 8452632,
+          "client_cpu_ns": 98320288,
+          "client_wait_ns": 11760339,
+          "busy": {
+            "cpu": 0.4444444444444444,
+            "cpu29": 0.31034482758620685,
+            "cpu30": 0.2857142857142857
+          }
+        },
+        {
+          "case": "LRANGE",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 283051335,
+          "latency_ns": {
+            "p50": 7604,
+            "p99": 14567,
+            "p999": 117310,
+            "max": 1087441
+          },
+          "server_cpu_ns": 118424391,
+          "server_wait_ns": 5974108,
+          "client_cpu_ns": 100515745,
+          "client_wait_ns": 12229064,
+          "busy": {
+            "cpu": 0.42872687704026113,
+            "cpu29": 0.2142857142857143,
+            "cpu30": 0.19999999999999996
+          }
+        },
+        {
+          "case": "LRANGE mixed",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1142,
+          "elapsed_ns": 263108111,
+          "latency_ns": {
+            "p50": 7554,
+            "p99": 12844,
+            "p999": 45045,
+            "max": 809089
+          },
+          "server_cpu_ns": 113451615,
+          "server_wait_ns": 4040328,
+          "client_cpu_ns": 96222203,
+          "client_wait_ns": 4146581,
+          "busy": {
+            "cpu": 0.36705882352941177,
+            "cpu29": 0.14814814814814814,
+            "cpu30": 0.14814814814814814
+          }
+        },
+        {
+          "case": "RPOP",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 244885187,
+          "latency_ns": {
+            "p50": 6993,
+            "p99": 11462,
+            "p999": 37180,
+            "max": 1325999
+          },
+          "server_cpu_ns": 98176690,
+          "server_wait_ns": 4107540,
+          "client_cpu_ns": 92229002,
+          "client_wait_ns": 6638011,
+          "busy": {
+            "cpu": 0.3663739021329987,
+            "cpu29": 0.15384615384615385,
+            "cpu30": 0.16000000000000003
+          }
+        },
+        {
+          "case": "RPOP 16",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 282845989,
+          "latency_ns": {
+            "p50": 7715,
+            "p99": 14868,
+            "p999": 113673,
+            "max": 1028871
+          },
+          "server_cpu_ns": 122750632,
+          "server_wait_ns": 6062986,
+          "client_cpu_ns": 97616700,
+          "client_wait_ns": 12098600,
+          "busy": {
+            "cpu": 0.4126637554585153,
+            "cpu29": 0.1428571428571429,
+            "cpu30": 0.24137931034482762
+          }
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "server": "Joined",
+      "rows": [
+        {
+          "case": "LINDEX",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 233643706,
+          "latency_ns": {
+            "p50": 6371,
+            "p99": 11040,
+            "p999": 78928,
+            "max": 1158655
+          },
+          "server_cpu_ns": 72206630,
+          "server_wait_ns": 13571166,
+          "client_cpu_ns": 95805582,
+          "client_wait_ns": 3406010,
+          "busy": {
+            "cpu": 0.39365918097754293,
+            "cpu29": 0.25,
+            "cpu30": 0.16000000000000003
+          }
+        },
+        {
+          "case": "LRANGE",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 237974285,
+          "latency_ns": {
+            "p50": 6792,
+            "p99": 11882,
+            "p999": 44423,
+            "max": 1428782
+          },
+          "server_cpu_ns": 78371978,
+          "server_wait_ns": 4527902,
+          "client_cpu_ns": 102967249,
+          "client_wait_ns": 2293371,
+          "busy": {
+            "cpu": 0.4686684073107049,
+            "cpu29": 0.3913043478260869,
+            "cpu30": 0.45833333333333337
+          }
+        },
+        {
+          "case": "LRANGE mixed",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1142,
+          "elapsed_ns": 259296978,
+          "latency_ns": {
+            "p50": 7083,
+            "p99": 13225,
+            "p999": 197110,
+            "max": 1174365
+          },
+          "server_cpu_ns": 83300100,
+          "server_wait_ns": 10336777,
+          "client_cpu_ns": 109101079,
+          "client_wait_ns": 9378127,
+          "busy": {
+            "cpu": 0.5083732057416268,
+            "cpu29": 0.4,
+            "cpu30": 0.42307692307692313
+          }
+        },
+        {
+          "case": "RPOP",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 245349799,
+          "latency_ns": {
+            "p50": 6853,
+            "p99": 12564,
+            "p999": 73208,
+            "max": 1936875
+          },
+          "server_cpu_ns": 80569139,
+          "server_wait_ns": 7194071,
+          "client_cpu_ns": 100479326,
+          "client_wait_ns": 7822249,
+          "busy": {
+            "cpu": 0.49683944374209865,
+            "cpu29": 0.31999999999999995,
+            "cpu30": 0.3076923076923077
+          }
+        },
+        {
+          "case": "RPOP 16",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 265239151,
+          "latency_ns": {
+            "p50": 7464,
+            "p99": 14137,
+            "p999": 87374,
+            "max": 1889817
+          },
+          "server_cpu_ns": 89127093,
+          "server_wait_ns": 9133728,
+          "client_cpu_ns": 111915820,
+          "client_wait_ns": 3513193,
+          "busy": {
+            "cpu": 0.5070588235294118,
+            "cpu29": 0.6296296296296297,
+            "cpu30": 0.5
+          }
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "server": "Redis",
+      "rows": [
+        {
+          "case": "LINDEX",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 320101908,
+          "latency_ns": {
+            "p50": 8727,
+            "p99": 19747,
+            "p999": 214612,
+            "max": 1887793
+          },
+          "server_cpu_ns": 128371385,
+          "server_wait_ns": 11857145,
+          "client_cpu_ns": 114709282,
+          "client_wait_ns": 17230493,
+          "busy": {
+            "cpu": 0.6233009708737864,
+            "cpu29": 0.6060606060606061,
+            "cpu30": 0.59375
+          }
+        },
+        {
+          "case": "LRANGE",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 366169506,
+          "latency_ns": {
+            "p50": 9688,
+            "p99": 26941,
+            "p999": 376927,
+            "max": 1835164
+          },
+          "server_cpu_ns": 152567942,
+          "server_wait_ns": 19658114,
+          "client_cpu_ns": 122249574,
+          "client_wait_ns": 22865169,
+          "busy": {
+            "cpu": 0.6714770797962648,
+            "cpu29": 0.6666666666666667,
+            "cpu30": 0.7297297297297297
+          }
+        },
+        {
+          "case": "LRANGE mixed",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1142,
+          "elapsed_ns": 431325804,
+          "latency_ns": {
+            "p50": 11091,
+            "p99": 41067,
+            "p999": 718960,
+            "max": 1931796
+          },
+          "server_cpu_ns": 174301330,
+          "server_wait_ns": 24804356,
+          "client_cpu_ns": 149727936,
+          "client_wait_ns": 35078398,
+          "busy": {
+            "cpu": 0.8493845039826213,
+            "cpu29": 0.9534883720930233,
+            "cpu30": 0.9111111111111111
+          }
+        },
+        {
+          "case": "RPOP",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 396109654,
+          "latency_ns": {
+            "p50": 9428,
+            "p99": 37550,
+            "p999": 619593,
+            "max": 1800860
+          },
+          "server_cpu_ns": 144442620,
+          "server_wait_ns": 26988486,
+          "client_cpu_ns": 134498672,
+          "client_wait_ns": 40633834,
+          "busy": {
+            "cpu": 0.7794348508634223,
+            "cpu29": 0.8974358974358975,
+            "cpu30": 0.8205128205128205
+          }
+        },
+        {
+          "case": "RPOP 16",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 387857725,
+          "latency_ns": {
+            "p50": 9938,
+            "p99": 30137,
+            "p999": 434065,
+            "max": 1984535
+          },
+          "server_cpu_ns": 155941144,
+          "server_wait_ns": 24005601,
+          "client_cpu_ns": 128641103,
+          "client_wait_ns": 27660996,
+          "busy": {
+            "cpu": 0.7155448717948718,
+            "cpu29": 0.8,
+            "cpu30": 0.6923076923076923
+          }
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "server": "Hybrid",
+      "rows": [
+        {
+          "case": "LINDEX",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 354288796,
+          "latency_ns": {
+            "p50": 8055,
+            "p99": 33703,
+            "p999": 789582,
+            "max": 3007345
+          },
+          "server_cpu_ns": 93523152,
+          "server_wait_ns": 48260984,
+          "client_cpu_ns": 126690334,
+          "client_wait_ns": 30403735,
+          "busy": {
+            "cpu": 0.7199297629499561,
+            "cpu29": 0.8285714285714285,
+            "cpu30": 0.8
+          }
+        },
+        {
+          "case": "LRANGE",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 312397417,
+          "latency_ns": {
+            "p50": 8135,
+            "p99": 25989,
+            "p999": 297969,
+            "max": 1729727
+          },
+          "server_cpu_ns": 91647227,
+          "server_wait_ns": 22147144,
+          "client_cpu_ns": 125213080,
+          "client_wait_ns": 18084414,
+          "busy": {
+            "cpu": 0.7051282051282051,
+            "cpu29": 0.8,
+            "cpu30": 0.6875
+          }
+        },
+        {
+          "case": "LRANGE mixed",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1142,
+          "elapsed_ns": 322708791,
+          "latency_ns": {
+            "p50": 8325,
+            "p99": 24125,
+            "p999": 241013,
+            "max": 2022707
+          },
+          "server_cpu_ns": 99663571,
+          "server_wait_ns": 23125896,
+          "client_cpu_ns": 132537485,
+          "client_wait_ns": 14506246,
+          "busy": {
+            "cpu": 0.7259615384615384,
+            "cpu29": 0.875,
+            "cpu30": 0.78125
+          }
+        },
+        {
+          "case": "RPOP",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 328983679,
+          "latency_ns": {
+            "p50": 8246,
+            "p99": 22943,
+            "p999": 458521,
+            "max": 1984135
+          },
+          "server_cpu_ns": 102899298,
+          "server_wait_ns": 27790980,
+          "client_cpu_ns": 125724731,
+          "client_wait_ns": 19476714,
+          "busy": {
+            "cpu": 0.758718190386428,
+            "cpu29": 0.8484848484848485,
+            "cpu30": 0.8181818181818181
+          }
+        },
+        {
+          "case": "RPOP 16",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 330714749,
+          "latency_ns": {
+            "p50": 8305,
+            "p99": 27141,
+            "p999": 376657,
+            "max": 2374637
+          },
+          "server_cpu_ns": 103367379,
+          "server_wait_ns": 21897722,
+          "client_cpu_ns": 127298544,
+          "client_wait_ns": 23468163,
+          "busy": {
+            "cpu": 0.7222222222222222,
+            "cpu29": 0.8235294117647058,
+            "cpu30": 0.78125
+          }
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "server": "Flat",
+      "rows": [
+        {
+          "case": "LINDEX",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 324591755,
+          "latency_ns": {
+            "p50": 7905,
+            "p99": 26731,
+            "p999": 559911,
+            "max": 1659525
+          },
+          "server_cpu_ns": 94871821,
+          "server_wait_ns": 31288757,
+          "client_cpu_ns": 122570183,
+          "client_wait_ns": 20054120,
+          "busy": {
+            "cpu": 0.7366412213740459,
+            "cpu29": 0.8181818181818181,
+            "cpu30": 0.84375
+          }
+        },
+        {
+          "case": "LRANGE",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 301612373,
+          "latency_ns": {
+            "p50": 7955,
+            "p99": 21089,
+            "p999": 194295,
+            "max": 1858608
+          },
+          "server_cpu_ns": 94695767,
+          "server_wait_ns": 17537711,
+          "client_cpu_ns": 117096177,
+          "client_wait_ns": 17210013,
+          "busy": {
+            "cpu": 0.6690573770491803,
+            "cpu29": 0.6875,
+            "cpu30": 0.7419354838709677
+          }
+        },
+        {
+          "case": "LRANGE mixed",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1142,
+          "elapsed_ns": 341125920,
+          "latency_ns": {
+            "p50": 8286,
+            "p99": 25077,
+            "p999": 565442,
+            "max": 2039157
+          },
+          "server_cpu_ns": 103971142,
+          "server_wait_ns": 34250124,
+          "client_cpu_ns": 126923783,
+          "client_wait_ns": 21479794,
+          "busy": {
+            "cpu": 0.7274384685505926,
+            "cpu29": 0.7878787878787878,
+            "cpu30": 0.8529411764705882
+          }
+        },
+        {
+          "case": "RPOP",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 305586253,
+          "latency_ns": {
+            "p50": 8046,
+            "p99": 21360,
+            "p999": 202961,
+            "max": 1969677
+          },
+          "server_cpu_ns": 102106402,
+          "server_wait_ns": 14119432,
+          "client_cpu_ns": 117272332,
+          "client_wait_ns": 17564185,
+          "busy": {
+            "cpu": 0.7168857431749242,
+            "cpu29": 0.7096774193548387,
+            "cpu30": 0.8333333333333334
+          }
+        },
+        {
+          "case": "RPOP 16",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 329541015,
+          "latency_ns": {
+            "p50": 8396,
+            "p99": 22482,
+            "p999": 351329,
+            "max": 2014060
+          },
+          "server_cpu_ns": 106185658,
+          "server_wait_ns": 21771435,
+          "client_cpu_ns": 129211679,
+          "client_wait_ns": 17786239,
+          "busy": {
+            "cpu": 0.7215428033866416,
+            "cpu29": 0.8125,
+            "cpu30": 0.7647058823529411
+          }
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "server": "Redis",
+      "rows": [
+        {
+          "case": "LINDEX",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 355933003,
+          "latency_ns": {
+            "p50": 8997,
+            "p99": 29666,
+            "p999": 520347,
+            "max": 1984525
+          },
+          "server_cpu_ns": 129915092,
+          "server_wait_ns": 25510926,
+          "client_cpu_ns": 121313808,
+          "client_wait_ns": 28265864,
+          "busy": {
+            "cpu": 0.6993067590987868,
+            "cpu29": 0.7222222222222222,
+            "cpu30": 0.7105263157894737
+          }
+        },
+        {
+          "case": "LRANGE",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 396487754,
+          "latency_ns": {
+            "p50": 9818,
+            "p99": 30508,
+            "p999": 570672,
+            "max": 1958887
+          },
+          "server_cpu_ns": 157757417,
+          "server_wait_ns": 26264845,
+          "client_cpu_ns": 131151108,
+          "client_wait_ns": 32350811,
+          "busy": {
+            "cpu": 0.70703125,
+            "cpu29": 0.8292682926829268,
+            "cpu30": 0.8717948717948718
+          }
+        },
+        {
+          "case": "LRANGE mixed",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1142,
+          "elapsed_ns": 377191425,
+          "latency_ns": {
+            "p50": 9769,
+            "p99": 29465,
+            "p999": 470343,
+            "max": 1906338
+          },
+          "server_cpu_ns": 154366832,
+          "server_wait_ns": 28205245,
+          "client_cpu_ns": 124434278,
+          "client_wait_ns": 19331218,
+          "busy": {
+            "cpu": 0.7092257001647446,
+            "cpu29": 0.7692307692307692,
+            "cpu30": 0.7692307692307692
+          }
+        },
+        {
+          "case": "RPOP",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 346309379,
+          "latency_ns": {
+            "p50": 8787,
+            "p99": 24336,
+            "p999": 675108,
+            "max": 2288295
+          },
+          "server_cpu_ns": 128649178,
+          "server_wait_ns": 17701871,
+          "client_cpu_ns": 115741517,
+          "client_wait_ns": 33952764,
+          "busy": {
+            "cpu": 0.6878354203935599,
+            "cpu29": 0.6764705882352942,
+            "cpu30": 0.8
+          }
+        },
+        {
+          "case": "RPOP 16",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 378844217,
+          "latency_ns": {
+            "p50": 9909,
+            "p99": 33252,
+            "p999": 318107,
+            "max": 1545261
+          },
+          "server_cpu_ns": 159204367,
+          "server_wait_ns": 23273947,
+          "client_cpu_ns": 125914828,
+          "client_wait_ns": 20382222,
+          "busy": {
+            "cpu": 0.701468189233279,
+            "cpu29": 0.7105263157894737,
+            "cpu30": 0.7692307692307692
+          }
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "server": "Flat",
+      "rows": [
+        {
+          "case": "LINDEX",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 308087067,
+          "latency_ns": {
+            "p50": 7875,
+            "p99": 23714,
+            "p999": 231916,
+            "max": 1660527
+          },
+          "server_cpu_ns": 91105148,
+          "server_wait_ns": 26651557,
+          "client_cpu_ns": 121033208,
+          "client_wait_ns": 14141008,
+          "busy": {
+            "cpu": 0.7112676056338028,
+            "cpu29": 0.78125,
+            "cpu30": 0.8387096774193549
+          }
+        },
+        {
+          "case": "LRANGE",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 329779623,
+          "latency_ns": {
+            "p50": 8386,
+            "p99": 28484,
+            "p999": 237696,
+            "max": 1672359
+          },
+          "server_cpu_ns": 99396665,
+          "server_wait_ns": 28266113,
+          "client_cpu_ns": 133779312,
+          "client_wait_ns": 17034596,
+          "busy": {
+            "cpu": 0.7680074836295603,
+            "cpu29": 0.8787878787878788,
+            "cpu30": 0.8181818181818181
+          }
+        },
+        {
+          "case": "LRANGE mixed",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1142,
+          "elapsed_ns": 311646357,
+          "latency_ns": {
+            "p50": 8275,
+            "p99": 20198,
+            "p999": 138711,
+            "max": 1836437
+          },
+          "server_cpu_ns": 97027531,
+          "server_wait_ns": 13817864,
+          "client_cpu_ns": 129687877,
+          "client_wait_ns": 15165101,
+          "busy": {
+            "cpu": 0.7681592039800995,
+            "cpu29": 0.935483870967742,
+            "cpu30": 0.8666666666666667
+          }
+        },
+        {
+          "case": "RPOP",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 292934676,
+          "latency_ns": {
+            "p50": 7965,
+            "p99": 19436,
+            "p999": 135544,
+            "max": 1243494
+          },
+          "server_cpu_ns": 97357444,
+          "server_wait_ns": 14906227,
+          "client_cpu_ns": 115406150,
+          "client_wait_ns": 9496770,
+          "busy": {
+            "cpu": 0.6712619300106044,
+            "cpu29": 0.7931034482758621,
+            "cpu30": 0.8275862068965517
+          }
+        },
+        {
+          "case": "RPOP 16",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 307257680,
+          "latency_ns": {
+            "p50": 8195,
+            "p99": 20899,
+            "p999": 181350,
+            "max": 2165855
+          },
+          "server_cpu_ns": 100936029,
+          "server_wait_ns": 14014045,
+          "client_cpu_ns": 124465303,
+          "client_wait_ns": 14207977,
+          "busy": {
+            "cpu": 0.6498993963782695,
+            "cpu29": 0.8666666666666667,
+            "cpu30": 0.7096774193548387
+          }
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "server": "Joined",
+      "rows": [
+        {
+          "case": "LINDEX",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 311538816,
+          "latency_ns": {
+            "p50": 8055,
+            "p99": 21310,
+            "p999": 190608,
+            "max": 1625621
+          },
+          "server_cpu_ns": 93669851,
+          "server_wait_ns": 15232155,
+          "client_cpu_ns": 128182559,
+          "client_wait_ns": 18951360,
+          "busy": {
+            "cpu": 0.7631840796019901,
+            "cpu29": 0.9,
+            "cpu30": 0.9032258064516129
+          }
+        },
+        {
+          "case": "LRANGE",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 349458220,
+          "latency_ns": {
+            "p50": 8286,
+            "p99": 27271,
+            "p999": 569299,
+            "max": 2917977
+          },
+          "server_cpu_ns": 104755037,
+          "server_wait_ns": 27629901,
+          "client_cpu_ns": 127279897,
+          "client_wait_ns": 33344952,
+          "busy": {
+            "cpu": 0.7557726465364121,
+            "cpu29": 0.7777777777777778,
+            "cpu30": 0.9428571428571428
+          }
+        },
+        {
+          "case": "LRANGE mixed",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1142,
+          "elapsed_ns": 334546701,
+          "latency_ns": {
+            "p50": 8285,
+            "p99": 27111,
+            "p999": 423415,
+            "max": 1597098
+          },
+          "server_cpu_ns": 100684083,
+          "server_wait_ns": 29535266,
+          "client_cpu_ns": 130403061,
+          "client_wait_ns": 17778727,
+          "busy": {
+            "cpu": 0.7504638218923934,
+            "cpu29": 0.8787878787878788,
+            "cpu30": 0.8235294117647058
+          }
+        },
+        {
+          "case": "RPOP",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 300059078,
+          "latency_ns": {
+            "p50": 7974,
+            "p99": 22152,
+            "p999": 113403,
+            "max": 2014582
+          },
+          "server_cpu_ns": 97448658,
+          "server_wait_ns": 17612925,
+          "client_cpu_ns": 118337737,
+          "client_wait_ns": 11183316,
+          "busy": {
+            "cpu": 0.694616977225673,
+            "cpu29": 0.7333333333333334,
+            "cpu30": 0.9032258064516129
+          }
+        },
+        {
+          "case": "RPOP 16",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 348322118,
+          "latency_ns": {
+            "p50": 9067,
+            "p99": 25347,
+            "p999": 359815,
+            "max": 1587018
+          },
+          "server_cpu_ns": 119462777,
+          "server_wait_ns": 17873034,
+          "client_cpu_ns": 136688279,
+          "client_wait_ns": 22085375,
+          "busy": {
+            "cpu": 0.7729296527159395,
+            "cpu29": 0.8055555555555556,
+            "cpu30": 0.9714285714285714
+          }
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "server": "Hybrid",
+      "rows": [
+        {
+          "case": "LINDEX",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 278599879,
+          "latency_ns": {
+            "p50": 7825,
+            "p99": 18555,
+            "p999": 103825,
+            "max": 1693238
+          },
+          "server_cpu_ns": 86529183,
+          "server_wait_ns": 11020551,
+          "client_cpu_ns": 115175408,
+          "client_wait_ns": 7666072,
+          "busy": {
+            "cpu": 0.681465038845727,
+            "cpu29": 0.8214285714285714,
+            "cpu30": 0.7586206896551724
+          }
+        },
+        {
+          "case": "LRANGE",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 297128328,
+          "latency_ns": {
+            "p50": 7985,
+            "p99": 20829,
+            "p999": 124484,
+            "max": 1596417
+          },
+          "server_cpu_ns": 95729499,
+          "server_wait_ns": 12569089,
+          "client_cpu_ns": 121173634,
+          "client_wait_ns": 13193809,
+          "busy": {
+            "cpu": 0.7248953974895398,
+            "cpu29": 0.7,
+            "cpu30": 0.8125
+          }
+        },
+        {
+          "case": "LRANGE mixed",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1142,
+          "elapsed_ns": 331167970,
+          "latency_ns": {
+            "p50": 8476,
+            "p99": 27852,
+            "p999": 239459,
+            "max": 1945782
+          },
+          "server_cpu_ns": 107877283,
+          "server_wait_ns": 21200473,
+          "client_cpu_ns": 130148389,
+          "client_wait_ns": 17321804,
+          "busy": {
+            "cpu": 0.7750702905342081,
+            "cpu29": 0.8787878787878788,
+            "cpu30": 0.9090909090909091
+          }
+        },
+        {
+          "case": "RPOP",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 71,
+          "elapsed_ns": 341869887,
+          "latency_ns": {
+            "p50": 8195,
+            "p99": 32612,
+            "p999": 697819,
+            "max": 1782957
+          },
+          "server_cpu_ns": 101232795,
+          "server_wait_ns": 32081703,
+          "client_cpu_ns": 128058190,
+          "client_wait_ns": 24923222,
+          "busy": {
+            "cpu": 0.7579617834394905,
+            "cpu29": 0.9117647058823529,
+            "cpu30": 0.9090909090909091
+          }
+        },
+        {
+          "case": "RPOP 16",
+          "samples": 32000,
+          "depth": 1,
+          "bytes_per_batch": 1141,
+          "elapsed_ns": 326580880,
+          "latency_ns": {
+            "p50": 8266,
+            "p99": 28203,
+            "p999": 372289,
+            "max": 1730668
+          },
+          "server_cpu_ns": 104961557,
+          "server_wait_ns": 22184896,
+          "client_cpu_ns": 122727397,
+          "client_wait_ns": 22402495,
+          "busy": {
+            "cpu": 0.6717123935666982,
+            "cpu29": 0.696969696969697,
+            "cpu30": 0.7575757575757576
+          }
+        }
+      ]
+    }
+  ],
+  "placements": [
+    {
+      "server_cpu": 14,
+      "client_cpu": 13,
+      "siblings": [
+        "cpu29",
+        "cpu30"
+      ],
+      "preflight": null
+    },
+    {
+      "server_cpu": 14,
+      "client_cpu": 13,
+      "siblings": [
+        "cpu29",
+        "cpu30"
+      ],
+      "preflight": null
+    },
+    {
+      "server_cpu": 14,
+      "client_cpu": 13,
+      "siblings": [
+        "cpu29",
+        "cpu30"
+      ],
+      "preflight": null
+    },
+    {
+      "server_cpu": 14,
+      "client_cpu": 13,
+      "siblings": [
+        "cpu29",
+        "cpu30"
+      ],
+      "preflight": null
+    }
+  ],
+  "idle_us": 0
+}
