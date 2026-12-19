@@ -231,7 +231,7 @@ Redis data types, scripting, replication and clustering are outside the current 
   the bounds and update rules for both adaptive polling modes, and the
   admission threshold and loop ranking for hybrid handoffs.
 - [Differential and integration tests](tests/check.py) exercise the full server.
-  The suite compares 44,099 RESP2 replies with Redis. For unordered replies,
+  The suite compares 44,174 RESP2 replies with Redis. For unordered replies,
   it validates framing and compares hash pairs or set members. Tests cover
   concurrent writes, backpressure, expiration and pipelines up to depth 512.
 

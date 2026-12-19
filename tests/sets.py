@@ -143,6 +143,19 @@ def cardinality_commands():
                      (a, b"missing"), (b"missing", bad), (bad, a)]:
             yield (b"SINTERCARD", str(len(keys)).encode(), *keys, b"limit", cap)
     yield (b"SINTERCARD", b"30", *([a] * 30))
+    # The smallest source changes several times. Repeating the first key after
+    # a swap must still preserve its membership test and all type checks.
+    c, d, missing = b"card:\0c", b"card:\0d", b"card:none"
+    yield (b"SADD", c, b"1", b"x", b"y")
+    yield (b"SADD", d, b"1", b"y")
+    for keys in [(d,), (c, c), (d, d, d), (c, d), (d, c), (a, b, c, d, a),
+                 (a, b, a, b, d), (a, a, missing), (missing, missing, bad),
+                 (bad, bad), (missing, bad), (d, missing, a, d, bad)]:
+        cmd = (b"SINTERCARD", str(len(keys)).encode(), *keys)
+        yield cmd
+        for cap in (b"0", b"1", b"2", b"3", b"9223372036854775807"):
+            yield (*cmd, b"LIMIT", cap)
+    yield (b"DEL", c, d)
     yield (b"DEL", a, b, bad)
 
 

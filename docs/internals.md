@@ -466,8 +466,17 @@ a different source. Each surviving key retains its deadline.
 Set algebra resolves every input before computing the result. A missing
 source acts as an empty set, but a later type error still aborts the
 command. SINTER starts with the smallest input. SDIFF starts with the
-first. SUNION visits every input. SINTERCARD uses the intersection scan
-without collecting matching members and stops at a positive LIMIT.
+first. SUNION visits every input.
+
+SINTERCARD counts matches in a separate scan. A single key or any number
+of repetitions of the same key can use the set length, capped at a positive
+LIMIT. Two distinct inputs need only a reference to the smaller base and a
+reference to the other set. For more inputs, each new smallest set takes
+the place of the base and the old base joins the other sources. Repetitions
+of the first key can be skipped because it stays represented in one of
+those two places. Every member of the base is checked against the remaining
+sources until the first miss. A positive LIMIT stops the scan when that
+many members match. LIMIT 0 counts all matches.
 
 The three STORE variants compute a temporary set before changing the
 destination, so sources may overlap the destination. Empty results delete
@@ -599,7 +608,7 @@ Redis 7.2.4 accepted GET with a trailing NUL in one run and rejected it
 in others. The extra length checks for NUL-suffixed GET, SET, INCR, DECR,
 MSET, LPOP and RPOP run against each RattleKV transport independently. They
 require an error and an unchanged value. These cases are separate from
-the 44,099 differential replies.
+the 44,174 differential replies.
 
 Run `python3 tests/proofs.py` to check the proofs against deliberate
 implementation mistakes. This builds a temporary Bazel package under
