@@ -51,6 +51,7 @@ def main():
     comparison = parser.add_mutually_exclusive_group(required=True)
     comparison.add_argument("--baseline", type=Path)
     comparison.add_argument("--uring", action="store_true", help="compare both experimental transports")
+    comparison.add_argument("--multishot", action="store_true", help="compare single and multishot receive")
     parser.add_argument("--server-cpu", type=int, required=True)
     parser.add_argument("--client-cpu", type=int, required=True)
     parser.add_argument("--rounds", type=int, default=9)
@@ -60,11 +61,16 @@ def main():
         parser.error("choose distinct CPUs and at least one round")
     if "RATTLEKV_POLL_BUDGET" in os.environ:
         parser.error("unset RATTLEKV_POLL_BUDGET for the default comparison")
-    servers = {"Redis": REDIS / "redis-server", "Baseline": args.baseline,
-               "RattleKV": ROOT / "bazel-bin/rattlekv"}
+    if args.multishot and "RATTLEKV_URING_TRACE" in os.environ:
+        parser.error("unset RATTLEKV_URING_TRACE while measuring multishot")
+    servers = {"Redis": REDIS / "redis-server"}
+    if args.baseline:
+        servers["Baseline"] = args.baseline
+    servers["RattleKV"] = ROOT / "bazel-bin/rattlekv"
     if args.uring:
-        servers = {"Redis": servers["Redis"], "RattleKV": servers["RattleKV"],
-                   "JoinedEpoll": URING, "Uring": URING}
+        servers.update(JoinedEpoll=URING, Uring=URING)
+    elif args.multishot:
+        servers.update(Uring=URING, Multishot=URING)
     names = list(servers)
     samples = []
     info = Path("/proc/cpuinfo").read_text().splitlines()
