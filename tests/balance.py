@@ -66,6 +66,22 @@ def recovery(port, pid):
         assert request(probe, b"DEL", a, b) == b":2\r\n"
 
 
+def concurrent_increments(clients, key):
+    gate = Barrier(len(clients), timeout=10)
+
+    def increment(s):
+        gate.wait()
+        s.sendall(frame(b"INCR", key) * 64)
+        with s.makefile("rb") as stream:
+            lines = [stream.readline() for _ in range(64)]
+            assert all(line.startswith(b":") and line.endswith(b"\r\n") for line in lines)
+            return [int(line[1:]) for line in lines]
+
+    with ThreadPoolExecutor(max_workers=len(clients)) as pool:
+        replies = list(pool.map(increment, clients))
+    assert sorted(v for group in replies for v in group) == list(range(1, len(clients) * 64 + 1))
+
+
 def simultaneous(port, pid):
     wait_empty(pid)
     with ExitStack() as stack:
@@ -79,19 +95,7 @@ def simultaneous(port, pid):
         # Twelve sockets compete for two places. Every command must run
         # exactly once, including the frame whose reservation lost a race.
         key = binary_key(0, b"claims")
-        gate = Barrier(16, timeout=10)
-
-        def increment(s):
-            gate.wait()
-            s.sendall(frame(b"INCR", key) * 64)
-            with s.makefile("rb") as stream:
-                lines = [stream.readline() for _ in range(64)]
-                assert all(line.startswith(b":") and line.endswith(b"\r\n") for line in lines)
-                return [int(line[1:]) for line in lines]
-
-        with ThreadPoolExecutor(max_workers=16) as pool:
-            replies = list(pool.map(increment, clients))
-        assert sorted(v for group in replies for v in group) == list(range(1, 1025))
+        concurrent_increments(clients, key)
         seen = counts(pid, 16)
         assert seen[target] == max(seen.values()) == 6, seen
         assert request(clients[0], b"DEL", key) == b":1\r\n"
