@@ -716,6 +716,30 @@ def move_race(port):
 # Redis 7.2.4 can accept a valid command followed by a NUL byte. Keep
 # strict length and state preservation checks for these frames on every
 # RattleKV transport. Compare the other spellings against both servers.
+def counter_boundaries(port):
+    # Check both consumers of the decimal digits, including sign changes,
+    # every decimal width and the one asymmetric signed magnitude.
+    key = b"decimal\x00\xff"
+    limits = [-(1 << 63), (1 << 63) - 1]
+    values = [0, *limits]
+    for width in range(19):
+        for sign in (1, -1):
+            values.extend(sign * (10 ** width + offset) for offset in (-1, 0, 1))
+    requests = []
+    replies = []
+    for value in values:
+        digits = str(value).encode()
+        for op, delta in ((b"INCR", 1), (b"DECR", -1)):
+            start = value - delta
+            if limits[0] <= start <= limits[1]:
+                requests.extend([(b"SET", key, str(start).encode()), (op, key), (b"GET", key)])
+                replies.extend([b"+OK\r\n", b":" + digits + b"\r\n", bulk(digits)])
+        requests.extend([(b"DEL", key), (b"INCRBY", key, digits), (b"GET", key)])
+        replies.extend([b":1\r\n", b":" + digits + b"\r\n", bulk(digits)])
+    for req, expected, actual in zip(requests, replies, check_stream(port, requests), strict=True):
+        assert expected == actual, (req, expected, actual)
+
+
 def command_names(port, *, strict_length=True):
     # Only ASCII case can vary. Probe every possible byte at each position
     # and lengths on both sides of three without matching error text.
@@ -874,10 +898,12 @@ def main():
         print("PASS split writes, large pipelines, concurrent clients and reconnects")
         for name, target in (("Redis", ref), (args.server, port)):
             try:
+                counter_boundaries(target)
                 command_names(target, strict_length=name != "Redis")
                 pop_names(target, strict_length=name != "Redis")
             except AssertionError as error:
                 raise AssertionError(f"{name} command name check failed: {error}") from error
+        print("PASS decimal counter replies and stored values across signed 64-bit widths")
         print("PASS all LPOP/RPOP casings and single-byte lookalikes preserve list semantics")
         print("PASS binary GET/SET lookalikes are rejected and preserve the stored value")
         if args.server in ("Uring", "Multishot"):
