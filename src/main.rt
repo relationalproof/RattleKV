@@ -12,7 +12,7 @@ use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
 
-use expiry::Store;
+use expiry::{Store, Time};
 
 fn bulk(out: &mut Vec<u8>, value: &[u8]) {
     // Allow 20 digits for a 64-bit length. Encode backwards
@@ -90,10 +90,31 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         out.extend_from_slice(b"+OK\r\n");
     } else if cmd.eq_ignore_ascii_case(b"TTL") {
         if n != 2 { return wrong(out, "ttl"); }
-        write!(out, ":{}\r\n", db.ttl(args[1], now)).unwrap();
+        write!(out, ":{}\r\n", db.ttl(args[1], now, Time::Seconds)).unwrap();
+    } else if cmd.eq_ignore_ascii_case(b"PTTL") {
+        if n != 2 { return wrong(out, "pttl"); }
+        write!(out, ":{}\r\n", db.ttl(args[1], now, Time::Millis)).unwrap();
+    } else if cmd.eq_ignore_ascii_case(b"EXPIRETIME") {
+        if n != 2 { return wrong(out, "expiretime"); }
+        write!(out, ":{}\r\n", db.ttl(args[1], now, Time::UnixSeconds)).unwrap();
+    } else if cmd.eq_ignore_ascii_case(b"PEXPIRETIME") {
+        if n != 2 { return wrong(out, "pexpiretime"); }
+        write!(out, ":{}\r\n", db.ttl(args[1], now, Time::UnixMillis)).unwrap();
     } else if cmd.eq_ignore_ascii_case(b"EXPIRE") {
         if n < 3 { return wrong(out, "expire"); }
-        db.expire(args, now, out);
+        db.expire(args, now, Time::Seconds, "expire", out);
+    } else if cmd.eq_ignore_ascii_case(b"PEXPIRE") {
+        if n < 3 { return wrong(out, "pexpire"); }
+        db.expire(args, now, Time::Millis, "pexpire", out);
+    } else if cmd.eq_ignore_ascii_case(b"EXPIREAT") {
+        if n < 3 { return wrong(out, "expireat"); }
+        db.expire(args, now, Time::UnixSeconds, "expireat", out);
+    } else if cmd.eq_ignore_ascii_case(b"PEXPIREAT") {
+        if n < 3 { return wrong(out, "pexpireat"); }
+        db.expire(args, now, Time::UnixMillis, "pexpireat", out);
+    } else if cmd.eq_ignore_ascii_case(b"PERSIST") {
+        if n != 2 { return wrong(out, "persist"); }
+        out.extend_from_slice(if db.persist(args[1]) { b":1\r\n" } else { b":0\r\n" });
     } else if cmd.eq_ignore_ascii_case(b"INCR") {
         if n != 2 { return wrong(out, "incr"); }
         integer::change(&mut db.rows, args[1], 1, out);

@@ -1,9 +1,39 @@
 use crate::{integer, kv};
 use std::collections::{BTreeSet, HashMap};
+use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64
+}
+
+// Relative durations and Unix timestamps share the same ordered ms index.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Time {
+    Seconds,
+    Millis,
+    UnixSeconds,
+    UnixMillis,
+}
+
+impl Time {
+    pub fn deadline(self, value: i64, now: i64) -> Option<i64> {
+        match self {
+            Time::Seconds => value.checked_mul(1000)?.checked_add(now),
+            Time::Millis => value.checked_add(now),
+            Time::UnixSeconds => value.checked_mul(1000),
+            Time::UnixMillis => Some(value),
+        }
+    }
+
+    fn display(self, when: i64, now: i64) -> i64 {
+        match self {
+            Time::Seconds => (((when - now) as u64 + 500) / 1000) as i64,
+            Time::Millis => when - now,
+            Time::UnixSeconds => ((when as u64 + 500) / 1000) as i64,
+            Time::UnixMillis => when,
+        }
+    }
 }
 
 pub struct Store {
@@ -17,20 +47,22 @@ impl Store {
         Store { rows: kv::Rows::new(), deadlines: HashMap::new(), timers: BTreeSet::new() }
     }
 
-    fn cancel(&mut self, key: &[u8]) {
-        if self.deadlines.is_empty() { return; }
+    pub fn persist(&mut self, key: &[u8]) -> bool {
+        if self.deadlines.is_empty() { return false; }
         if let Some((owned, when)) = self.deadlines.remove_entry(key) {
             self.timers.remove(&(when, owned));
+            return true;
         }
+        false
     }
 
     pub fn put(&mut self, key: &[u8], data: &[u8]) {
-        self.cancel(key);
+        self.persist(key);
         kv::put(&mut self.rows, key, data);
     }
 
     pub fn remove(&mut self, key: &[u8]) -> bool {
-        self.cancel(key);
+        self.persist(key);
         kv::remove(&mut self.rows, key).is_some()
     }
 
@@ -56,14 +88,20 @@ impl Store {
         }
     }
 
-    pub fn ttl(&self, key: &[u8], now: i64) -> i64 {
+    pub fn ttl(&self, key: &[u8], now: i64, time: Time) -> i64 {
         match self.deadlines.get(key) {
-            Some(when) => (((*when - now) as u64 + 500) / 1000) as i64,
+            Some(when) => time.display(*when, now),
             None => if kv::exists(&self.rows, key) { -1 } else { -2 },
         }
     }
 
-    pub fn expire(&mut self, args: &[&[u8]], now: i64, out: &mut Vec<u8>) {
+    pub fn schedule(&mut self, key: &[u8], when: i64) {
+        self.persist(key);
+        self.deadlines.insert(key.to_vec(), when);
+        self.timers.insert((when, key.to_vec()));
+    }
+
+    pub fn expire(&mut self, args: &[&[u8]], now: i64, time: Time, name: &str, out: &mut Vec<u8>) {
         let key = args[1];
         let (mut nx, mut xx, mut gt, mut lt) = (false, false, false, false);
         for i in 3..args.len() {
@@ -87,14 +125,14 @@ impl Store {
         if gt && lt {
             return out.extend_from_slice(b"-ERR GT and LT options at the same time are not compatible\r\n");
         }
-        let seconds = match integer::parse(args[2]) {
+        let value = match integer::parse(args[2]) {
             Some(n) => n,
             None => return out.extend_from_slice(integer::INVALID),
         };
         let base = if now == 0 { now_ms() } else { now };
-        let when = match seconds.checked_mul(1000).and_then(|ms| ms.checked_add(base)) {
+        let when = match time.deadline(value, base) {
             Some(t) => t,
-            None => return out.extend_from_slice(b"-ERR invalid expire time in 'expire' command\r\n"),
+            None => return write!(out, "-ERR invalid expire time in '{}' command\r\n", name).unwrap(),
         };
         if !kv::exists(&self.rows, key) {
             return out.extend_from_slice(b":0\r\n");
@@ -107,9 +145,7 @@ impl Store {
         if when <= base {
             self.remove(key);
         } else {
-            self.cancel(key);
-            self.deadlines.insert(key.to_vec(), when);
-            self.timers.insert((when, key.to_vec()));
+            self.schedule(key, when);
         }
         out.extend_from_slice(b":1\r\n");
     }

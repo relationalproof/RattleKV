@@ -96,6 +96,36 @@ def commands():
         yield (b"GET", key)
 
 
+def deadline_commands():
+    key = b"timer\0\xff"
+    for cmd in (b"PTTL", b"EXPIRETIME", b"PEXPIRETIME", b"PERSIST"):
+        yield (cmd,)
+        yield (cmd, key, b"x")
+        yield (cmd, key)
+        yield (b"SET", key, b"data")
+        yield (cmd, key)
+        yield (b"DEL", key)
+    for cmd in (b"PEXPIRE", b"expireat", b"PEXPIREAT"):
+        yield (cmd, key)
+        for value in (b"+1", b"-1", b"0", b"9223372036854775807", b"9223372036854775808"):
+            yield (b"SET", key, b"data")
+            yield (cmd, key, value)
+            yield (b"GET", key)
+            yield (b"PERSIST", key)
+    yield (b"SET", key, b"data")
+    yield (b"EXPIREAT", key, b"4102444800", b"NX")
+    for value in (b"4102444800499", b"4102444800500", b"4102444800500"):
+        yield (b"pexpireat", key, value, b"XX", b"GT")
+        yield (b"pexpiretime", key)
+        yield (b"expiretime", key)
+    yield (b"PEXPIRE", key, b"120000", b"XX", b"LT")
+    yield (b"TTL", key)
+    yield (b"persist", key)
+    yield (b"PERSIST", key)
+    yield (b"PTTL", key)
+    yield (b"GET", key)
+
+
 def mixed_commands():
     # A small shared key space makes successive operations interact. Compare
     # state via GET and conditional expiry without comparing ticking clocks.
@@ -302,6 +332,17 @@ def idle_after_burst(port, pid):
         assert read_reply(s) == b"+PONG\r\n"
 
 
+def millisecond_deadline(port):
+    key = b"ms"
+    before = time.time_ns() // 1_000_000
+    replies = list(check_stream(port, [(b"SET", key, b"x"), (b"PEXPIRE", key, b"60000"),
+                                       (b"PTTL", key), (b"PEXPIRETIME", key), (b"PERSIST", key)]))
+    after = time.time_ns() // 1_000_000
+    assert replies[:2] == [b"+OK\r\n", b":1\r\n"] and replies[-1] == b":1\r\n"
+    assert 60000 - (after - before) <= int(replies[2][1:]) <= 60000
+    assert before + 60000 <= int(replies[3][1:]) <= after + 60000
+
+
 def expiration(ref, port, pid):
     setup = []
     for key in (b"vanish", b"retry", b"n", b"overwrite", b"pair", b"renew", b"reuse"):
@@ -375,7 +416,7 @@ def conditional_race(port):
 
 
 def main():
-    requests = list(commands()) + list(mixed_commands())
+    requests = list(commands()) + list(deadline_commands()) + list(mixed_commands())
     with server("Redis") as ref, running_server("RattleKV") as (port, pid):
         for i, (expected, actual) in enumerate(zip(check_stream(ref, requests),
                                                   check_stream(port, requests), strict=True)):
@@ -397,6 +438,8 @@ def main():
         print("PASS 4,096 distinct INCR results across eight clients")
         conditional_race(port)
         print("PASS exactly one winner across 12 SET NX clients")
+        for target in (ref, port):
+            millisecond_deadline(target)
         expiration(ref, port, pid)
         print("PASS idle expiry, renewal, cancellation and TTL preservation")
         boundaries(port)

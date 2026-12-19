@@ -46,7 +46,11 @@ RATTLEKV_POLL_BUDGET=0 ./bazel-bin/rattlekv 6380
 
 - RESP2 arrays of bulk strings, binary keys and values, pipelining and partial reads.
 - `PING [message]`, `ECHO message`, `SET key value [NX | XX]`, `GET key`, `DEL key [key ...]`.
-- `EXPIRE key seconds [NX | XX | GT | LT]` and `TTL key` use wall-clock deadlines. Successful
+- EXPIRE and PEXPIRE set relative deadlines in seconds and milliseconds.
+  EXPIREAT and PEXPIREAT take Unix timestamps in the same units. All four
+  accept NX, XX, GT and LT conditions. TTL and PTTL report remaining time,
+  EXPIRETIME and PEXPIRETIME report absolute deadlines, and PERSIST removes
+  a deadline without deleting the value. Successful
   SET and MSET discard the deadline. Failed conditional writes and INCR/DECR
   preserve it. The event loop wakes for the next deadline and removes due
   entries before dispatch. Large simultaneous expiry batches can delay clients.
