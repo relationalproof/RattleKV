@@ -1,8 +1,11 @@
 """Verify bounded gather accounting, order and handoff denominators."""
+import io
 import unittest
+from contextlib import redirect_stdout
 from itertools import permutations
 
-from batch_bench import CONTROLS, POLICIES, WINDOW, summarize, trials, validate_counts
+from batch_bench import (CONTROLS, POLICIES, WINDOW, report_pooled, summarize, trials,
+                         validate_counts, validate_hardware)
 
 
 class BatchBenchmark(unittest.TestCase):
@@ -44,6 +47,29 @@ class BatchBenchmark(unittest.TestCase):
                        b"128 128 1 1 1", b"512 512 1 1 0"):
             with self.subTest(record=record), self.assertRaises(ValueError):
                 summarize((b"work " + record + b"\n") * 12, "gather")
+
+    def test_pool_only_matched_focus_trials(self):
+        rows = [dict(round=i, mode=m, layout=c, pipeline=d, requests=n, seconds=1, rps=n,
+                     generators=[dict(p99_latency_ms=1)] * 4, host_busy_fraction=0.4,
+                     thread_ms=[1] * 4, runnable_wait_ms=[0] * 4) for i, m, c, d, n in trials(True, 6)]
+        run = dict(experiment="batch", sha256="a", server_cpus=[0, 1, 2, 3], client_cpus=[4, 5, 6, 7],
+                   focus=True, rounds=6, samples=rows)
+        with redirect_stdout(io.StringIO()) as out:
+            report_pooled([run, run])
+        self.assertIn("16 gather/rolling rate 1.000x wins 0/12", out.getvalue())
+        for bad in (dict(sha256="b"), dict(interval=128), dict(focus=False),
+                    dict(hardware=True), dict(samples=rows[1:])):
+            with self.assertRaises(ValueError):
+                report_pooled([run, {**run, **bad}])
+
+    def test_hardware_threads_and_counts(self):
+        rows = [dict(round=i, mode=m, layout=c, pipeline=d, requests=n,
+                     instructions=[1, 2, 3, 4], cycles=[10]*4) for i, m, c, d, n in trials(True, 6)]
+        data = dict(focus=True, rounds=6, samples=rows)
+        validate_hardware(data)
+        for invalid in (dict(instructions=[1]*3), dict(cycles=[1, 1, 0, 1]), dict(cycles=[1.1]*4)):
+            with self.assertRaisesRegex(ValueError, "hardware"):
+                validate_hardware(dict(data, samples=[dict(rows[0], **invalid), *rows[1:]]))
 
     def test_reject_mismatched_probe_data(self):
         rows = [dict(round=i, mode=m, layout=c, pipeline=d, requests=n, batches=1280,

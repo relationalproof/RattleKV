@@ -59,7 +59,7 @@ def summarize(data, mode):
 
 
 @contextmanager
-def measure(log, row):
+def measure(log, row, pid=None):
     begin = log.tell()
     yield
     row.update(summarize(os.pread(log.fileno(), log.tell() - begin, begin), row["mode"]))
@@ -116,7 +116,7 @@ def sample(binary, args, *, schedule=trials, instrument=measure, interval=31):
             pin_threads(pid, args.server_cpus, kind)
             if args.probe:
                 info = dict(round=i, mode=mode, layout=case, pipeline=depth, requests=count)
-                row = run(port, pid, args.client_cpus, case, depth, count, measurement=instrument(log, info))
+                row = run(port, pid, args.client_cpus, case, depth, count, measurement=instrument(log, info, pid))
                 rows.append(dict(host_busy_fraction=row["host_busy_fraction"], **info))
             else:
                 row = run(port, pid, args.client_cpus, case, depth, count)
@@ -128,7 +128,7 @@ def sample(binary, args, *, schedule=trials, instrument=measure, interval=31):
                 clients_per_generator=CLIENTS, random_keys=KEYS, value_bytes=SIZE,
                 redis=subprocess.check_output([REDIS / "redis-server", "--version"], text=True).strip(),
                 sha256=hashlib.sha256(binary.read_bytes()).hexdigest(), focus=args.focus,
-                rounds=args.rounds, samples=rows, **({"interval": interval} if args.probe else {}),
+                rounds=args.rounds, samples=rows, **({"interval": interval} if args.probe and interval is not None else {}),
                 **({"accept": "balanced"} if args.balanced else {}))
 
 

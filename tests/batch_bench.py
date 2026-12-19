@@ -8,7 +8,7 @@ from pathlib import Path
 from statistics import median
 
 from owner_bench import HANDOFF_CASES
-from reply_bench import check, cpu_ns, paired, sample, tail, trials as rotate, validate
+from reply_bench import check, compare_owner_wait, cpu_ns, paired, sample, tail, trials as rotate, validate
 from rpop_probe import build
 from support import ROOT
 
@@ -50,18 +50,54 @@ def summarize(data, mode):
 
 
 @contextmanager
-def count_handoffs(log, row):
+def count_handoffs(log, row, pid):
     begin = log.tell()
     yield
     row.update(summarize(os.pread(log.fileno(), log.tell() - begin, begin), row["mode"]))
 
 
-def validate_counts(data):
-    if data["interval"] != WINDOW or not data["focus"]:
+EVENTS = ("instructions", "cycles")
+
+
+def hardware_counters(log, row, pid):
+    from parse_instructions import counting
+    return counting(pid, row, EVENTS)
+
+
+def probe_rows(data):
+    if not data["focus"]:
         raise ValueError("unexpected counting workload")
     for expected, row in zip(trials(True, data["rounds"]), data["samples"], strict=True):
         if tuple(row[k] for k in ("round", "mode", "layout", "pipeline", "requests")) != expected:
             raise ValueError("unexpected policy order")
+        yield row
+
+
+def validate_hardware(data):
+    for row in probe_rows(data):
+        for event in EVENTS:
+            values = row[event]
+            if len(values) != 4 or any(type(n) is not int or n <= 0 for n in values):
+                raise ValueError("invalid hardware counts")
+
+
+def report_hardware(data):
+    validate_hardware(data)
+    print("depth policy user instructions/command (owner, frontends, total), user cycles/command")
+    for _, depth, count in FOCUS:
+        for mode in POLICIES:
+            series = [r for r in data["samples"] if (r["pipeline"], r["mode"]) == (depth, mode)]
+            owner = median(r["instructions"][0] for r in series)
+            frontends = median(sum(r["instructions"][1:]) for r in series)
+            total = median(sum(r["instructions"]) for r in series)
+            cycles = median(sum(r["cycles"]) for r in series)
+            print(depth, mode, *(round(n / count, 1) for n in (owner, frontends, total, cycles)))
+
+
+def validate_counts(data):
+    if data["interval"] != WINDOW:
+        raise ValueError("unexpected counting interval")
+    for row in probe_rows(data):
         if row["batches"] < 10 * WINDOW or row["batches"] % WINDOW:
             raise ValueError("incomplete counting window")
         check_counts(row, row["batches"], row["mode"])
@@ -80,9 +116,18 @@ def report_counts(data):
                   f'{c["useful"]/c["extra"]:.1%}' if c["extra"] else "-", f'{c["added"]/c["entries"]:.1%}')
 
 
+def comparison(trial, base):
+    rate, wins = paired(trial, base, lambda r: r["rps"])
+    cost, _ = paired(trial, base, cpu_ns)
+    p99, _ = paired(trial, base, tail)
+    return f"rate {rate:.3f}x wins {wins}/{len(base)} CPU {cost:.3f}x p99 {p99:.3f}x"
+
+
 def report(data):
     if data["experiment"] != "batch":
         raise ValueError("expected batch experiment")
+    if data.get("hardware"):
+        return report_hardware(data)
     if "interval" in data:
         return report_counts(data)
     validate(data, schedule=trials)
@@ -101,10 +146,26 @@ def report(data):
         if not data["focus"]:
             pairs.extend((mode, "RedisIO4") for mode in POLICIES)
         for a, b in pairs:
-            rate, wins = paired(series[a], series[b], lambda r: r["rps"])
-            cost, _ = paired(series[a], series[b], cpu_ns)
-            p99, _ = paired(series[a], series[b], tail)
-            print(f"{a}/{b} rate {rate:.3f}x wins {wins}/{data['rounds']} CPU {cost:.3f}x p99 {p99:.3f}x")
+            print(f"{a}/{b}", comparison(series[a], series[b]))
+
+
+def report_pooled(runs):
+    rows = []
+    for data in runs:
+        if (data["experiment"] != "batch" or not data["focus"] or data.get("hardware")
+                or "interval" in data or data["sha256"] != runs[0]["sha256"]):
+            raise ValueError("pool only long timing trials from the same binary")
+        validate(data, schedule=trials)
+        rows.extend(data["samples"])
+    for _, depth, _ in FOCUS:
+        series = {mode: [r for r in rows if r["mode"] == mode and r["pipeline"] == depth] for mode in POLICIES}
+        base = series["rolling"]
+        for mode in ("whole", "gather"):
+            group = series[mode]
+            print(f"{depth} {mode}/rolling", comparison(group, base))
+            for label, ratios in compare_owner_wait(group, base).items():
+                if ratios:
+                    print(f"  {label} owner wait, wins {sum(x > 1 for x in ratios)}/{len(ratios)}")
 
 
 def check_build(binary):
@@ -118,7 +179,11 @@ def check_build(binary):
 
 
 def run_build(binary, args):
-    data = sample(binary, args, schedule=trials, instrument=count_handoffs, interval=WINDOW)
+    if args.hardware:
+        data = sample(binary, args, schedule=trials, instrument=hardware_counters, interval=None)
+        data["hardware"] = True
+    else:
+        data = sample(binary, args, schedule=trials, instrument=count_handoffs, interval=WINDOW)
     data["experiment"] = "batch"
     report(data)
     args.output.write_text(json.dumps(data, indent=2) + "\n")
@@ -130,15 +195,22 @@ def main():
     parser.add_argument("--client-cpus", nargs=4, type=int)
     parser.add_argument("--rounds", type=int)
     parser.add_argument("--focus", action="store_true", help="measure long MSET trials at depths 1 and 16")
-    parser.add_argument("--probe", action="store_true", help="count handoffs on a separate MSET build")
+    diagnostic = parser.add_mutually_exclusive_group()
+    diagnostic.add_argument("--hardware", action="store_true", help="measure user instructions and cycles with perf")
+    diagnostic.add_argument("--probe", action="store_true", help="count handoffs on a separate MSET build")
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--check", action="store_true")
-    action.add_argument("--report", type=Path)
+    action.add_argument("--report", type=Path, nargs="+", help="validate saved data or pool matched focus trials")
     action.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.report:
-        report(json.loads(args.report.read_text()))
+        runs = [json.loads(path.read_text()) for path in args.report]
+        if len(runs) == 1:
+            report(runs[0])
+        else:
+            report_pooled(runs)
         return
+    args.probe |= args.hardware
     args.focus |= args.probe
     args.balanced = False
     if args.rounds is None:
@@ -151,7 +223,7 @@ def main():
             parser.error("use a positive multiple of six rounds and unset RATTLEKV_POLL_BUDGET")
     (ROOT / "build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / "build", prefix="batch_") as tmp:
-        extra = ["probes/after-batch-policy.patch"] if args.probe else []
+        extra = ["probes/after-batch-policy.patch"] if args.probe and not args.hardware else []
         binary = build(Path(tmp), "batch-policy.patch", *extra)
         if args.check:
             check_build(binary)
