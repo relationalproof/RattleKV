@@ -13,7 +13,7 @@ from owner_bench import (DISPATCH_CASES, DISPATCH_HOT_CASES, DOUBLE_MODES, DOUBL
                          LOCK_CASES, LOCK_MODES, PARSE_MODES, PARSE_PAIR, PLACEMENT_CASES, PLACEMENT_MODES,
                          observe_loops, resume, run, schedule)
 from parse_instructions import counters
-from recheck import PARSER, REGRESSIONS, requests
+from recheck import INTERSECTION, PARSER, REGRESSIONS, requests
 from recheck_report import validate as validate_recheck
 from shard_bench import pin_threads, thread_ns
 from shard_writes import counter
@@ -211,6 +211,14 @@ class Recheck(unittest.TestCase):
             report["samples"].pop()
             with self.assertRaisesRegex(ValueError, "rotation"):
                 validate_recheck(report)
+
+    def test_fixed_intersection(self):
+        report = self.report(INTERSECTION)
+        report.update(set_sizes=[10000, 1000], overlap=500, limit=10, tenth_match=21)
+        self.assertEqual(validate_recheck(report)[1], INTERSECTION)
+        for field in ("overlap", "limit", "tenth_match", "set_sizes"):
+            with self.assertRaisesRegex(ValueError, "intersection"):
+                validate_recheck(dict(report, **{field: 0}))
 
     def test_mislabeled_mode_and_missing_counter(self):
         for field, value in (("server", "new"), ("cores", 4), ("pipeline", 1), ("instructions", [])):

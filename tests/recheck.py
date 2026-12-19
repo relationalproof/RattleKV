@@ -14,6 +14,7 @@ from shard_bench import pin_threads
 from support import REDIS, running_server
 
 # Workload, number of server CPUs, pipeline depth.
+INTERSECTION = [("SINTERCARD", cores, depth) for depth in (1, 16) for cores in (1, 4)]
 REGRESSIONS = [("GET", 1, 16), ("split", 4, 16), ("SINTERCARD", 4, 16)]
 PARSER = [(case, 1, depth) for depth in (1, 16) for case in ("GET", "SET", "hot")] + [
     ("hot", 4, 16), ("split", 4, 16)]
@@ -35,7 +36,9 @@ def main():
     metrics = parser.add_mutually_exclusive_group()
     metrics.add_argument("--instructions", action="store_true")
     metrics.add_argument("--cycles", action="store_true", help="group cycles, instructions and branch counters")
-    parser.add_argument("--parser", action="store_true", help="test parser workloads instead of prior regressions")
+    workloads = parser.add_mutually_exclusive_group()
+    workloads.add_argument("--intersection", action="store_true", help="control tenth hit on one and four CPUs")
+    workloads.add_argument("--parser", action="store_true", help="test parser workloads instead of prior regressions")
     parser.add_argument("--rounds", type=int, default=6)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -51,7 +54,7 @@ def main():
         parser.error("use distinct build names other than Redis")
     if "RATTLEKV_POLL_BUDGET" in os.environ:
         parser.error("unset RATTLEKV_POLL_BUDGET")
-    cases = PARSER if args.parser else REGRESSIONS
+    cases = INTERSECTION if args.intersection else PARSER if args.parser else REGRESSIONS
     hashes = {name: hashlib.sha256(p.read_bytes()).hexdigest() for name, p in modes if p}
     if len(set(hashes.values())) != len(hashes):
         parser.error("expected distinct builds")
@@ -59,6 +62,8 @@ def main():
     report = dict(server_cpus=args.server_cpus, client_cpus=args.client_cpus,
                   kernel=platform.release(), sha256=hashes, clients_per_generator=CLIENTS,
                   random_keys=KEYS, value_bytes=SIZE, samples=rows)
+    if args.intersection:
+        report.update(set_sizes=[10000, 1000], overlap=500, limit=10, tenth_match=21)
     if args.redis:
         report["redis"] = subprocess.check_output([REDIS / "redis-server", "--version"], text=True).strip()
     collect = sample if args.instructions or args.cycles else run

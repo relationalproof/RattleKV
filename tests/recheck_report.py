@@ -6,7 +6,7 @@ from statistics import median
 
 from owner_bench import schedule
 from parse_instructions import CYCLE_EVENTS
-from recheck import PARSER, REGRESSIONS, requests
+from recheck import INTERSECTION, PARSER, REGRESSIONS, requests
 
 
 def validate(report):
@@ -16,7 +16,13 @@ def validate(report):
         names.append("Redis")
     if not rows or len(names) < 2 or len(names) != len(set(names)):
         raise ValueError("need samples from distinct modes")
-    cases = PARSER if any(r["pipeline"] == 1 for r in rows) else REGRESSIONS
+    if "tenth_match" in report:
+        if (report["set_sizes"], report["overlap"], report["limit"], report["tenth_match"]) != (
+                [10000, 1000], 500, 10, 21):
+            raise ValueError("unexpected intersection setup")
+        cases = INTERSECTION
+    else:
+        cases = PARSER if any(r["pipeline"] == 1 for r in rows) else REGRESSIONS
     rounds, partial = divmod(len(rows), len(names) * len(cases))
     if partial or rounds % len(names):
         raise ValueError("incomplete rotation")
