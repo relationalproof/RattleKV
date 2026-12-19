@@ -85,7 +85,9 @@ def simultaneous(port, pid):
             gate.wait()
             s.sendall(frame(b"INCR", key) * 64)
             with s.makefile("rb") as stream:
-                return [int(stream.readline().removeprefix(b":")) for _ in range(64)]
+                lines = [stream.readline() for _ in range(64)]
+                assert all(line.startswith(b":") and line.endswith(b"\r\n") for line in lines)
+                return [int(line[1:]) for line in lines]
 
         with ThreadPoolExecutor(max_workers=16) as pool:
             replies = list(pool.map(increment, clients))
@@ -93,6 +95,11 @@ def simultaneous(port, pid):
         seen = counts(pid, 16)
         assert seen[target] == max(seen.values()) == 6, seen
         assert request(clients[0], b"DEL", key) == b":1\r\n"
+        # Change key placement without reconnecting. The two arrivals
+        # should be able to return to their now lightly loaded loops.
+        for i, client in enumerate(clients):
+            burst(client, frame(b"SET", binary_key(i % 4, b"return"), b"x"), 8)
+        assert set(counts(pid, 16).values()) == {4}
 
 
 if __name__ == "__main__":
