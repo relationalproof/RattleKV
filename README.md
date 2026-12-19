@@ -177,6 +177,13 @@ python3 tests/proofs.py
 
 ## Performance
 
+The [RPOP profile](results/rpop.md) separates TCP reply time from command
+processing. Earlier list dispatch and a direct scalar pop reduced user
+instructions per RPOP by about 30% at depth 1 and 36% at depth 16.
+Against Redis 7.2.4 the updated build won 8 of 18 unpipelined rounds
+and all 18 pipelined rounds. Median server CPU cost fell in both
+comparisons with the previous build.
+
 The [wakeup comparison](results/wakeup.md) measures unpipelined
 SINTERCARD LIMIT 10 with a fixed scan length. Adaptive polling (`auto`)
 led Redis by 3.0% and 1.4% in two runs, winning five of eight rounds in

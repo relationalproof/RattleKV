@@ -56,7 +56,10 @@ process arguments left to right, so LPUSH reverses the argument order at
 the head. A counted RPOP returns elements from the tail inward. Duplicate
 and empty binary elements are preserved.
 
-Both pop commands validate a nonnegative signed 64-bit count before
+The dispatcher routes L and R commands after GET and SET. The four-byte
+pop commands share an ASCII case-insensitive suffix check. A scalar pop
+returns one bulk reply directly. When given a count, both commands
+validate it as a nonnegative signed 64-bit integer before
 looking up the key. On a missing key the scalar form returns a null bulk
 string and the counted form returns a null array. For a present list,
 zero returns an empty array and large counts are capped at its length.
@@ -249,6 +252,11 @@ The harness clears the set after warmup and verifies its cardinality and
 all members after timing. The [intersection benchmark](../tests/intersection_bench.py)
 checks the exact overlap and both counts before and after measurement.
 See the [set report](../results/sets.md) for commands and raw samples.
+
+The [RPOP benchmark](../tests/rpop_bench.py) uses Linux perf to compare
+retired user instructions and records per-thread user, system and run
+queue time. A [separate probe](../tests/rpop_probe.py) samples the event
+loop in a temporary build. See the [RPOP report](../results/rpop.md).
 
 The [List benchmark](../tests/list_bench.py) checks every pushed value
 outside the timed interval and the absence of the key after the last pop.

@@ -1,5 +1,8 @@
 # FIFO lists vs Redis 7.2.4
 
+The [follow-up RPOP profile](rpop.md) measures the cost of socket I/O
+and compares the updated list dispatcher with this implementation.
+
 The [six-round benchmark](lists.json) pushes to the head with LPUSH
 and drains from the tail with RPOP. These are separate passes over one
 list. Each row reports median throughput and latency. Wins count rounds

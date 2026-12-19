@@ -1,6 +1,6 @@
 # Hash and string performance vs Redis 7.2.4
 
-See the [wakeup comparison](wakeup.md), [List benchmarks](lists.md),
+See the [RPOP profile](rpop.md), [wakeup comparison](wakeup.md), [List benchmarks](lists.md),
 [set benchmarks](sets.md) and
 [SINTERCARD LIMIT investigation](limit.md) for later measurements.
 
