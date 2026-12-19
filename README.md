@@ -97,6 +97,9 @@ To read another ready list while one batch is still with the owner,
 set [`RATTLEKV_DISPATCH_BUFFERS=rolling`](docs/internals.md#rolling-dispatch).
 This experiment keeps the same two-buffer limit.
 
+To try the same overlap only for larger batches when the owner has
+no reply ready, set [`RATTLEKV_DISPATCH_BUFFERS=adaptive`](docs/internals.md#adaptive-dispatch).
+
 To assign new clients to the loop with the fewest open connections,
 add [`RATTLEKV_DISPATCH_ACCEPT=balanced`](docs/internals.md#dispatch-connection-placement).
 Existing connections stay on their assigned loops.
@@ -258,6 +261,14 @@ python3 tests/proofs.py
 ```
 
 ## Performance
+
+[Adaptive dispatch](results/adaptive-dispatch.md) checks batch size
+and reply availability before polling again. In an eight-round control,
+median matched throughput on SINTERCARD LIMIT 10 was 1.71× Redis IO4
+at depth 1 and 3.58× at depth 16. The default single-threaded server
+reached 1.26× and 2.51× single-threaded Redis in the same experiment.
+Adaptive did not consistently beat both fixed buffering policies.
+It remains opt-in.
 
 [Rolling dispatch](results/rolling.md) raised median SINTERCARD LIMIT 10
 throughput by 23.3% and 15.0% over double buffering on the same build

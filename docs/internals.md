@@ -194,6 +194,36 @@ python3 tests/check.py --dispatch 4 --buffers rolling --parse io --accept balanc
 python3 tests/dispatch.py
 ```
 
+### Adaptive dispatch
+
+With `RATTLEKV_DISPATCH_BUFFERS=adaptive`, each I/O loop decides whether
+to overlap ready lists when submitting the last nonempty batch of a turn.
+A split list can also send an earlier batch without making this decision.
+The loop drains all replies when the final batch has fewer than four
+clients and each client has fewer than 512 bytes buffered. Otherwise,
+after collecting the oldest reply if both buffers are out, it checks
+the one remaining reply with a single `try_recv`.
+
+- If the reply is ready, the loop delivers it immediately. Both buffers
+  are now available for the next blocking poll.
+- If the channel is empty, the loop uses the other buffer for one
+  zero-timeout poll as in Rolling. A turn without new work drains the
+  outstanding reply.
+
+The thresholds are experimental. Checking at most three input lengths
+keeps the decision independent of command parsing. A partial frame or
+one large value can cross the byte threshold. Client count can reflect
+concurrency even when each client sends just one command at a time.
+The [dispatch tests](../tests/dispatch.py) exercise three to five clients,
+511 to 513 bytes with an incomplete frame, and repeated changes in size.
+
+```sh
+RATTLEKV_DISPATCH=4 RATTLEKV_DISPATCH_BUFFERS=adaptive ./bazel-bin/rattlekv 6380
+python3 tests/check.py --dispatch 4 --buffers adaptive
+python3 tests/check.py --dispatch 4 --buffers adaptive --parse io --accept balanced
+python3 tests/dispatch.py
+```
+
 ### Parsing on I/O threads
 
 Set `RATTLEKV_DISPATCH_PARSE=io` with `RATTLEKV_DISPATCH=N` to parse
