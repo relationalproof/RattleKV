@@ -40,6 +40,12 @@ LOCK_MODES = [
     ("Locks", "RattleKV", 4, {"hybrid": 4, "locks": True}),
 ]
 
+DISPATCH_MODES = [*LOCK_MODES[:2], ("Single", "RattleKV", 1, {}), *LOCK_MODES[-2:],
+                  ("Dispatch", "RattleKV", 4, {"dispatch": 4})]
+DISPATCH_CASES = [("INCR", 1, 160000), ("hot", 1, 160000)] + [
+    (case, 16, 640000) for case in ("INCR", "hot", "split", "GET", "SET")
+]
+
 LOCK_GET_CASES = [("GET", 16, 1280000)]
 LOCK_GET_MODES = [m for m in LOCK_MODES if m[0] in ("Hybrid", "Locks")]
 
@@ -68,6 +74,9 @@ def check_layouts():
 
 
 def run(port, pid, cpus, case, depth, count):
+    if case == "INCR":
+        shard_writes.counter(port, pid, cpus, depth, count // 10)
+        return shard_writes.counter(port, pid, cpus, depth, count)
     if case == "SINTERCARD":
         populate(port)
         items, hits, _ = limit_bench.configure(port, 2, stop_at_21=True)
@@ -131,6 +140,7 @@ def main():
     parser.add_argument("--server-cpus", type=int, nargs=4, required=True)
     parser.add_argument("--client-cpus", type=int, nargs=4, required=True)
     comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument("--dispatch", action="store_true", help="compare one store owner and three I/O loops")
     comparison.add_argument("--locks-get", action="store_true", help="alternate Hybrid and Locks on random GET")
     comparison.add_argument("--locks", action="store_true", help="compare lock-aware routing with both Redis modes")
     comparison.add_argument("--balance-control", action="store_true", help="repeat balance cases with one-CPU controls")
@@ -160,16 +170,18 @@ def main():
         modes.extend([("Hybrid", "RattleKV", 4, {"hybrid": 4}),
                       ("Balanced", "RattleKV", 4, {"hybrid": 4, "balance": True})])
         workloads = BALANCE_CASES
+    if args.dispatch:
+        modes, workloads = DISPATCH_MODES, DISPATCH_CASES
     if args.locks:
         modes, workloads = LOCK_MODES, LOCK_CASES
     if args.locks_get:
         modes, workloads = LOCK_GET_MODES, LOCK_GET_CASES
     adjacent = any((args.paired, args.hybrid, args.equal_cpus, args.balance, args.balance_control,
-                    args.locks, args.locks_get))
+                    args.locks, args.locks_get, args.dispatch))
     if args.connection_baseline:
         modes.append(("Connection", "Baseline", 4, {"owners": 4, "owner_streak": 4}))
     if args.rounds is None:
-        args.rounds = 8 if adjacent and not args.locks else len(modes)
+        args.rounds = 8 if adjacent and not (args.locks or args.dispatch) else len(modes)
     cpus = {*args.server_cpus, *args.client_cpus}
     if len(cpus) != 8 or not cpus <= os.sched_getaffinity(0) or args.rounds < 1:
         parser.error("choose eight distinct available CPUs and at least one round")

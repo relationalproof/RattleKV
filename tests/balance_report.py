@@ -1,10 +1,10 @@
-"""Validate a --balance or --locks run and print reproducible Markdown tables."""
+"""Validate a routing or dispatch run and print reproducible Markdown tables."""
 import argparse
 import json
 from pathlib import Path
 from statistics import median
 
-from owner_bench import (BALANCE_CASES, LOCK_CASES, LOCK_GET_CASES, LOCK_GET_MODES,
+from owner_bench import (BALANCE_CASES, DISPATCH_CASES, DISPATCH_MODES, LOCK_CASES, LOCK_GET_CASES, LOCK_GET_MODES,
                          LOCK_MODES, schedule)
 
 
@@ -13,7 +13,9 @@ def validate(report):
     names = [row[0] for row in modes]
     if not report["adjacent"]:
         raise ValueError("expected adjacent samples")
-    if modes == [list(m) for m in LOCK_MODES]:
+    if modes == [list(m) for m in DISPATCH_MODES]:
+        workloads = DISPATCH_CASES
+    elif modes == [list(m) for m in LOCK_MODES]:
         workloads = LOCK_CASES
     elif modes == [list(m) for m in LOCK_GET_MODES]:
         workloads = LOCK_GET_CASES
@@ -58,6 +60,8 @@ def main():
     for title, measure, fmt, higher in metrics:
         print(f"\n### {title}\n")
         baselines = ["Hybrid", "Balanced"] if "Locks" in names and "Balanced" in names else ["Hybrid"]
+        if "Dispatch" in names:
+            baselines = ["Single", "Locks"]
         headings = ["Workload", "Depth", *names]
         for base in baselines:
             headings.extend([f"vs {base}", "Wins"])
