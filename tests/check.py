@@ -25,6 +25,9 @@ def commands():
                 (b"exIsts", b"\xff\x00", b"dup", b"absent", b"dup"),
                 (b"EXISTS", *([b"dup"] * 31)), (b"DEL", b"\xff\x00"),
                 (b"EXISTS", b"\xff\x00")]
+    for power in range(7):
+        for delta in (-1, 0, 1):
+            yield (b"ECHO", b"x" * (10 ** power + delta))
     # Exercise both buffer reuse and release on overwrite, plus unrelated keys.
     yield (b"SET", b"neighbor", b"\0\xff")
     for data in (b"x" * 8192, b"\0" * 4096, b"\xff", b"", b"\0\r\n"):
@@ -95,11 +98,23 @@ def commands():
 
 def check_stream(port, requests):
     with connect(port) as s:
-        for start in range(0, len(requests), 100):
-            batch = requests[start:start + 100]
-            wire = b"".join(frame(*args) for args in batch)
+        # Drain large ECHO replies before sending another large request.
+        # Otherwise both sides can block on their respective send buffers.
+        wire = bytearray()
+        pending = 0
+        for args in requests:
+            request = frame(*args)
+            if pending and (pending == 100 or len(wire) + len(request) > 65536):
+                s.sendall(wire)
+                for _ in range(pending):
+                    yield read_reply(s)
+                wire.clear()
+                pending = 0
+            wire.extend(request)
+            pending += 1
+        if pending:
             s.sendall(wire)
-            for _ in batch:
+            for _ in range(pending):
                 yield read_reply(s)
 
 

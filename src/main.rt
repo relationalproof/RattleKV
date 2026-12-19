@@ -15,8 +15,23 @@ use std::os::fd::AsRawFd;
 use expiry::Store;
 
 fn bulk(out: &mut Vec<u8>, value: &[u8]) {
-    out.push(b'$');
-    write!(out, "{}\r\n", value.len()).unwrap();
+    // Allow 20 digits for a 64-bit length. Encode backwards
+    // so the marker, decimal and terminator form one contiguous header.
+    let mut header = [0u8; 23];
+    header[21] = b'\r';
+    header[22] = b'\n';
+    let mut pos = 21;
+    let mut n = value.len();
+    loop {
+        pos -= 1;
+        header[pos] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 { break; }
+    }
+    header[pos - 1] = b'$';
+    let prefix = &header[pos - 1..];
+    out.reserve(prefix.len() + value.len() + 2);
+    out.extend_from_slice(prefix);
     out.extend_from_slice(value);
     out.extend_from_slice(b"\r\n");
 }
