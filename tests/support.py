@@ -36,7 +36,7 @@ def receive(sock, n):
 
 
 @contextlib.contextmanager
-def running_server(name, cpu=None, baseline=None, *, poll_budget=None, stdout=subprocess.DEVNULL):
+def running_server(name, cpu=None, baseline=None, *, poll_budget=None, workers=None, stdout=subprocess.DEVNULL):
     with socket.socket() as s:
         s.bind((HOST, 0))
         port = s.getsockname()[1]
@@ -61,7 +61,14 @@ def running_server(name, cpu=None, baseline=None, *, poll_budget=None, stdout=su
         # A comparison must never change the environment of the next server.
         if name == "Auto":
             poll_budget = "auto"
-        env = None if poll_budget is None else dict(os.environ, RATTLEKV_POLL_BUDGET=poll_budget)
+        env = os.environ.copy()
+        env.pop("RATTLEKV_WORKERS", None)
+        if poll_budget is not None:
+            env["RATTLEKV_POLL_BUDGET"] = poll_budget
+        if workers is not None:
+            if name != "RattleKV" or not 1 <= workers <= 64:
+                raise ValueError((name, workers))
+            env["RATTLEKV_WORKERS"] = str(workers)
         proc = subprocess.Popen(cmd, cwd=cwd, stdout=stdout, env=env)
         try:
             for _ in range(200):

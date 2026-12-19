@@ -67,6 +67,22 @@ impl Store {
         Store { rows: kv::Rows::new(), deadlines: HashMap::new(), timers: BTreeSet::new() }
     }
 
+    pub fn has_timers(&self) -> bool {
+        !self.timers.is_empty()
+    }
+
+    // Used only with disjoint stores while holding every relevant shard lock.
+    // Moving a repeated key is a no-op after its first occurrence.
+    pub fn transfer(&mut self, dest: &mut Store, key: &[u8]) {
+        if let Some((owned, value)) = self.rows.remove_entry(key) {
+            if let Some((timed, when)) = self.deadlines.remove_entry(key) {
+                self.timers.remove(&(when, timed));
+                dest.schedule(key, when);
+            }
+            dest.rows.insert(owned, value);
+        }
+    }
+
     pub fn persist(&mut self, key: &[u8]) -> bool {
         if self.deadlines.is_empty() { return false; }
         if let Some((owned, when)) = self.deadlines.remove_entry(key) {

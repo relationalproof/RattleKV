@@ -1,0 +1,103 @@
+// Opt-in shared storage. A client stays on one epoll loop for its lifetime.
+use crate::{Database, Store, epoll, execute, expiry, worker_loop};
+use std::io;
+use std::net::TcpListener;
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+const SHARDS: usize = 64;
+
+// FNV-1a over the full binary key. One bit per touched shard.
+fn shard(key: &[u8]) -> usize {
+    let mut h = 2166136261u32;
+    for &byte in key {
+        h = (h ^ byte as u32).wrapping_mul(16777619);
+    }
+    h as usize & (SHARDS - 1)
+}
+
+struct Worker {
+    stores: Arc<Vec<Mutex<Store>>>,
+    armed: u64,
+}
+
+impl Database for Worker {
+    fn command(&mut self, args: &[&[u8]], out: &mut Vec<u8>) {
+        let (start, end, step) = expiry::key_range(args);
+        let mut mask = 0u64;
+        let mut i = start;
+        while i < end {
+            mask |= 1u64 << shard(args[i]);
+            i += step;
+        }
+        // Includes keyless commands and malformed requests.
+        if mask == 0 { mask = 1; }
+        if mask.is_power_of_two() {
+            let mut store = self.stores[mask.trailing_zeros() as usize].lock().unwrap();
+            execute(&mut store, args, out);
+            if store.has_timers() { self.armed |= mask; }
+            return;
+        }
+
+        // Acquire once per shard in ascending order. Keep all guards through
+        // writeback, including on error replies and failed conditional writes.
+        let mut guards = Vec::new();
+        let mut pending = mask;
+        while pending != 0 {
+            let index = pending.trailing_zeros() as usize;
+            guards.push(self.stores[index].lock().unwrap());
+            pending &= pending - 1;
+        }
+
+        // A temporary view lets the regular command engine handle aliases,
+        // wrong types and expiry at a single timestamp. Values move by ownership.
+        let mut view = Store::new();
+        for restore in [false, true] {
+            let mut i = start;
+            while i < end {
+                let key = args[i];
+                let bit = 1u64 << shard(key);
+                let rank = (mask & (bit - 1)).count_ones() as usize;
+                let store = &mut guards[rank];
+                if restore {
+                    view.transfer(store, key);
+                    if store.has_timers() { self.armed |= bit; }
+                } else {
+                    store.transfer(&mut view, key);
+                }
+                i += step;
+            }
+            if !restore { execute(&mut view, args, out); }
+        }
+    }
+
+    // The loop that scheduled a deadline must wake for it even if the client
+    // leaves. Other loops may collect it first. Never hold two locks here.
+    fn timeout(&mut self) -> u32 {
+        let mut wait = u32::MAX;
+        let mut pending = self.armed;
+        while pending != 0 {
+            let index = pending.trailing_zeros() as usize;
+            let delay = self.stores[index].lock().unwrap().timeout();
+            if delay == u32::MAX { self.armed &= !(1u64 << index); }
+            wait = wait.min(delay);
+            pending &= pending - 1;
+        }
+        wait
+    }
+}
+
+pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize) -> io::Result<()> {
+    let mut stores = Vec::new();
+    for _ in 0..SHARDS { stores.push(Mutex::new(Store::new())); }
+    let stores = Arc::new(stores);
+    listener.set_nonblocking(true)?;
+    for _ in 1..count {
+        let socket = listener.try_clone()?;
+        let worker = Worker { stores: stores.clone(), armed: 0 };
+        thread::spawn(move || {
+            worker_loop(socket, budget, worker).expect("epoll worker failed");
+        });
+    }
+    worker_loop(listener, budget, Worker { stores, armed: 0 })
+}

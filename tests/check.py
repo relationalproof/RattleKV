@@ -590,8 +590,9 @@ def expiration(ref, port, pid):
     assert expected[-5:] == [b":1\r\n"] * 2 + [b":-1\r\n"] * 2 + [b":3600\r\n"]
 
     def sleeps():
-        lines = Path(f"/proc/{pid}/status").read_text().splitlines()
-        return int(next(line for line in lines if line.startswith("voluntary_ctxt_switches:")).split()[1])
+        # The accepting worker owns the wakeup, which may be off the main thread.
+        return sum(int(line.split()[1]) for path in Path(f"/proc/{pid}/task").glob("*/status")
+                   for line in path.read_text().splitlines() if line.startswith("voluntary_ctxt_switches:"))
 
     # An idle epoll wait must wake for the deadline and sleep again before
     # any new connection can trigger lazy expiration.
@@ -825,13 +826,14 @@ def mixed_frames(port):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", choices=["RattleKV", "Uring", "JoinedEpoll", "Multishot"], default="RattleKV")
+    parser.add_argument("--workers", type=int, help="exercise the sharded epoll server")
     args = parser.parse_args()
     requests = (list(commands()) + list(deadline_commands()) + list(string_options())
                 + list(byte_ranges()) + list(mixed_commands()) + list(mixed_strings())
                 + list(hash_commands()) + list(mixed_hashes()) + list(set_commands())
                 + list(algebra_commands()) + list(move_commands()) + list(cardinality_commands())
                 + list(mixed_sets()) + list(list_commands()) + list(pop_commands()) + list(mixed_lists()))
-    with server("Redis") as ref, running_server(args.server) as (port, pid):
+    with server("Redis") as ref, running_server(args.server, workers=args.workers) as (port, pid):
         for i, (expected, actual) in enumerate(zip(check_stream(ref, requests),
                                                   check_stream(port, requests), strict=True)):
             if requests[i][0].upper() in UNORDERED and expected.startswith(b"*"):

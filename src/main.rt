@@ -8,6 +8,7 @@ mod integer;
 mod kv;
 mod lists;
 mod resp;
+mod shards;
 mod sets;
 mod strings;
 
@@ -396,6 +397,11 @@ fn main() -> io::Result<()> {
         Ok(value) => epoll::Budget::Fixed(value.parse::<u16>().expect("invalid poll budget") as usize),
         Err(_) => epoll::Budget::Fixed(4),
     };
+    if let Ok(value) = std::env::var("RATTLEKV_WORKERS") {
+        let count = value.parse::<usize>().expect("invalid worker count");
+        assert!(count > 0 && count <= 64, "expected 1..64 workers");
+        return shards::serve(listener, poll_budget, count);
+    }
     serve_epoll(listener, poll_budget)
 }
 

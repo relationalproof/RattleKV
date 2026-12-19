@@ -9,6 +9,7 @@ const WRITE: u8 = 4;
 const EVENT_SIZE: usize = 12;
 const BATCH: usize = 128;
 
+#[derive(Clone, Copy)]
 pub enum Budget {
     Fixed(usize),
     Auto,
