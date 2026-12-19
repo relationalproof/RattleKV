@@ -1,0 +1,208 @@
+--- a/src/kv.rt
++++ b/src/kv.rt
+@@ -12,6 +12,7 @@
+ #[derive(Drop)]
+ pub enum Value {
+     Bytes(Vec<u8>),
++    Short([u8; 24]),
+     Hash(Box<Fields>),
+     Set(Box<Members>),
+     List(Box<Queue>),
+@@ -51,6 +52,17 @@
+     }
+ }
+
++pub fn put_short(rows: &mut Rows, key: &[u8], packed: [u8; 24])
++    ensures stored { lookup rows.new (list_eq eqb key.now) ≡ Some (types.kv-Value.Short packed) }
++    ensures others { (q : List ℕ) → list_eq eqb key.now q ≡ false → lookup rows.new (list_eq eqb q) ≡ lookup rows.old (list_eq eqb q) }
++{
++    if let Some(value) = rows.get_mut(key) {
++        *value = Value::Short(packed);
++        return;
++    }
++    rows.insert(key.to_vec(), Value::Short(packed));
++}
++
+ pub fn put(rows: &mut Rows, key: &[u8], data: &[u8])
+     ensures stored { lookup rows.new (list_eq eqb key.now) ≡ Some (types.kv-Value.Bytes data.now) }
+     ensures others { (q : List ℕ) → list_eq eqb key.now q ≡ false → lookup rows.new (list_eq eqb q) ≡ lookup rows.old (list_eq eqb q) }
+@@ -58,6 +70,7 @@
+     if let Some(value) = rows.get_mut(key) {
+         match value {
+             Value::Bytes(bytes) => overwrite(bytes, data),
++            Value::Short(_) => *value = Value::Bytes(data.to_vec()),
+             Value::Hash(_) => *value = Value::Bytes(data.to_vec()),
+             Value::Set(_) => *value = Value::Bytes(data.to_vec()),
+             Value::List(_) => *value = Value::Bytes(data.to_vec()),
+--- a/src/expiry.rt
++++ b/src/expiry.rt
+@@ -97,7 +97,7 @@
+
+     pub fn put(&mut self, key: &[u8], data: &[u8]) {
+         self.persist(key);
+-        kv::put(&mut self.rows, key, data);
++        crate::strings::store(&mut self.rows, key, data);
+     }
+
+     pub fn remove(&mut self, key: &[u8]) -> bool {
+--- a/src/strings.rt
++++ b/src/strings.rt
+@@ -1,5 +1,29 @@
+ use crate::{bounds, expiry, integer, kv, Store, Time};
+ use std::io::Write;
++
++// Use the space of a three-word vector for a binary payload and its length.
++pub fn store(rows: &mut kv::Rows, key: &[u8], data: &[u8]) {
++    if data.len() <= 23 {
++        let mut packed = [0u8; 24];
++        packed[..data.len()].copy_from_slice(data);
++        packed[23] = data.len() as u8;
++        kv::put_short(rows, key, packed);
++    } else {
++        kv::put(rows, key, data);
++    }
++}
++
++pub fn short(packed: &[u8; 24]) -> &[u8] {
++    &packed[..packed[23] as usize]
++}
++
++// Variable-length updates keep the existing vector implementation.
++pub fn expand(value: &mut kv::Value) -> &mut kv::Value {
++    if let kv::Value::Short(packed) = value {
++        *value = kv::Value::Bytes(short(packed).to_vec());
++    }
++    value
++}
+
+ struct Options<'a> {
+     nx: bool,
+@@ -51,7 +75,7 @@
+ // replacement. Emit the reply before reusing the resident allocation.
+ // Only a successful write lets the caller change the deadline.
+ fn swap(db: &mut Store, key: &[u8], data: &[u8], nx: bool, xx: bool, out: &mut Vec<u8>) -> bool {
+-    let current = db.rows.get_mut(key);
++    let current = db.rows.get_mut(key).map(expand);
+     let allowed = !(nx || xx) || bounds::may_set(nx, current.is_some());
+     match current {
+         Some(kv::Value::Bytes(bytes)) => {
+@@ -66,7 +90,7 @@
+         None => {
+             out.extend_from_slice(b"$-1\r\n");
+             if !allowed { return false; }
+-            kv::put(&mut db.rows, key, data);
++            store(&mut db.rows, key, data);
+         }
+     }
+     true
+@@ -104,7 +128,8 @@
+     // validation so missing keys and type errors need no further lookup.
+     let current = if set { None } else {
+         match kv::get(&db.rows, key) {
+-            Some(kv::Value::Bytes(bytes)) => Some(bytes),
++            Some(kv::Value::Bytes(bytes)) => Some(bytes.as_slice()),
++            Some(kv::Value::Short(packed)) => Some(short(packed)),
+             Some(_) => return out.extend_from_slice(crate::WRONG_TYPE),
+             None => return out.extend_from_slice(b"$-1\r\n"),
+         }
+@@ -125,7 +150,7 @@
+         if (opts.nx || opts.xx) && !bounds::may_set(opts.nx, kv::exists(&db.rows, key)) {
+             return out.extend_from_slice(b"$-1\r\n");
+         }
+-        kv::put(&mut db.rows, key, args[2]);
++        store(&mut db.rows, key, args[2]);
+         out.extend_from_slice(b"+OK\r\n");
+     }
+     if let Some(when) = deadline {
+@@ -173,11 +198,15 @@
+         (Some(a), Some(b)) => (a, b),
+         _ => return out.extend_from_slice(integer::INVALID),
+     };
+-    let value = kv::get(&db.rows, args[1]);
+-    if !matches!(value, None | Some(kv::Value::Bytes(_))) { return out.extend_from_slice(crate::WRONG_TYPE); }
++    let value = match kv::get(&db.rows, args[1]) {
++        Some(kv::Value::Bytes(bytes)) => Some(bytes.as_slice()),
++        Some(kv::Value::Short(packed)) => Some(short(packed)),
++        Some(_) => return out.extend_from_slice(crate::WRONG_TYPE),
++        None => None,
++    };
+     // Redis rejects a reversed negative range before clamping both ends.
+     if start < 0 && start > end { return crate::bulk(out, b""); }
+-    if let Some(kv::Value::Bytes(data)) = value {
++    if let Some(data) = value {
+         let first = index(start, data.len());
+         let last = index(end, data.len());
+         if first < data.len() && first <= last {
+@@ -199,7 +228,7 @@
+             None => return out.extend_from_slice(integer::INVALID),
+         }
+     };
+-    let current = match db.rows.get_mut(key) {
++    let current = match db.rows.get_mut(key).map(expand) {
+         Some(kv::Value::Bytes(bytes)) => Some(bytes),
+         Some(_) => return out.extend_from_slice(crate::WRONG_TYPE),
+         None => None,
+@@ -221,7 +250,7 @@
+             value[offset..end].copy_from_slice(data);
+         }
+     } else if offset == 0 {
+-        kv::put(&mut db.rows, key, data);
++        store(&mut db.rows, key, data);
+     } else {
+         let mut value = vec![0u8; offset];
+         value.extend_from_slice(data);
+--- a/src/integer.rt
++++ b/src/integer.rt
+@@ -46,7 +46,7 @@
+ pub fn change(db: &mut Rows, key: &[u8], delta: i64, out: &mut Vec<u8>) {
+     // Keep the borrowed row through validation. A failed parse or
+     // overflow must leave both the old bytes and their TTL untouched.
+-    let slot = match db.get_mut(key) {
++    let slot = match db.get_mut(key).map(crate::strings::expand) {
+         Some(Value::Bytes(bytes)) => Some(bytes),
+         Some(_) => return out.extend_from_slice(crate::WRONG_TYPE),
+         None => None,
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -88,6 +88,7 @@
+ fn get(value: Option<&Value>, out: &mut Vec<u8>) -> bool {
+     match value {
+         Some(Value::Bytes(value)) => bulk(out, value),
++        Some(Value::Short(packed)) => bulk(out, strings::short(packed)),
+         Some(_) => {
+             out.extend_from_slice(WRONG_TYPE);
+             return false;
+@@ -104,6 +105,7 @@
+     for i in 1..n {
+         match db.value(args[i]) {
+             Some(Value::Bytes(bytes)) => bulk(out, bytes),
++            Some(Value::Short(packed)) => bulk(out, strings::short(packed)),
+             _ => out.extend_from_slice(b"$-1\r\n"),
+         }
+     }
+@@ -186,7 +188,7 @@
+         } else if n == 4 && args[3].eq_ignore_ascii_case(b"KEEPTTL") {
+             // The only option preserves the existing deadline. The key
+             // has already been refreshed, just as for a plain SET.
+-            kv::put(&mut db.rows, args[1], args[2]);
++            strings::store(&mut db.rows, args[1], args[2]);
+         } else if n == 5 && strings::conditional_get(db, args, out) {
+             return;
+         } else {
+@@ -213,6 +215,7 @@
+         if n != 2 { return wrong(out, "strlen"); }
+         let len = match kv::get(&db.rows, args[1]) {
+             Some(Value::Bytes(bytes)) => bytes.len(),
++            Some(Value::Short(packed)) => strings::short(packed).len(),
+             Some(_) => return out.extend_from_slice(WRONG_TYPE),
+             None => 0,
+         };
+@@ -245,7 +248,7 @@
+     } else if cmd.eq_ignore_ascii_case(b"TYPE") {
+         if n != 2 { return wrong(out, "type"); }
+         match kv::get(&db.rows, args[1]) {
+-            Some(Value::Bytes(_)) => out.extend_from_slice(b"+string\r\n"),
++            Some(Value::Bytes(_)) | Some(Value::Short(_)) => out.extend_from_slice(b"+string\r\n"),
+             Some(Value::List(_)) => out.extend_from_slice(b"+list\r\n"),
+             Some(Value::Set(_)) => out.extend_from_slice(b"+set\r\n"),
+             Some(Value::Hash(_)) => out.extend_from_slice(b"+hash\r\n"),
