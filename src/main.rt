@@ -69,14 +69,21 @@ fn get(db: &Store, key: &[u8], out: &mut Vec<u8>) -> bool {
     true
 }
 
+// Fixed-size matching lets the compiler inline the three ASCII comparisons.
+// Check the length before indexing, including for an empty command name.
+fn matches_three(cmd: &[u8], lower: &[u8; 3]) -> bool {
+    cmd.len() == 3 && cmd[0].to_ascii_lowercase() == lower[0]
+        && cmd[1].to_ascii_lowercase() == lower[1] && cmd[2].to_ascii_lowercase() == lower[2]
+}
+
 fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
     let now = db.refresh(args);
     let cmd = args[0];
     let n = args.len();
-    if cmd.eq_ignore_ascii_case(b"GET") {
+    if matches_three(cmd, b"get") {
         if n != 2 { return wrong(out, "get"); }
         get(db, args[1], out);
-    } else if cmd.eq_ignore_ascii_case(b"SET") {
+    } else if matches_three(cmd, b"set") {
         if n < 3 { return wrong(out, "set"); }
         if n > 3 { return strings::extended(db, args, now, true, out); }
         db.put(args[1], args[2]);
