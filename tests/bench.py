@@ -55,6 +55,15 @@ def cpu_seconds(pid):
     return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
 
 
+def host_ticks():
+    # Linux aggregate CPU counters. Include the benchmark itself so this
+    # remains a utilization reading, without attributing load to processes.
+    fields = Path("/proc/stat").read_text().splitlines()[0].split()
+    user, nice, system, idle, iowait, irq, softirq, steal = map(int, fields[1:9])
+    busy = user + nice + system + irq + softirq + steal
+    return busy, busy + idle + iowait
+
+
 def run_client(port, pipeline, count, cpu, clients, commands, extra_cpu=None):
     command = ["taskset", "-c", str(cpu) if extra_cpu is None else f"{cpu},{extra_cpu}",
                REDIS / "redis-benchmark", "--csv",
@@ -136,11 +145,15 @@ def main():
                 preload(port)
                 for depth, count in cases:
                     measure(port, depth, count // 5, args)
+                    busy, total = host_ticks()
                     before = cpu_seconds(pid)
                     rows = measure(port, depth, count, args)
                     cpu_time = cpu_seconds(pid) - before
+                    end_busy, end_total = host_ticks()
+                    host_busy = (end_busy - busy) / (end_total - total)
                     verify_writes(port)
                     samples.append(dict(round=i + 1, server=name, pipeline=depth, requests=count,
+                                        host_busy_fraction=round(host_busy, 4),
                                         server_cpu_seconds=round(cpu_time, 3), **rows))
                     print(i + 1, name, depth, *(round(r["rps"]) for r in rows.values()), flush=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
