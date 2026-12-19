@@ -1,4 +1,5 @@
 """Check that selected bad implementations fail their own AnTT contracts."""
+import argparse
 import os
 from pathlib import Path
 import shutil
@@ -38,7 +39,17 @@ MUTATIONS = [
 ]
 
 
+SHORT_MUTATIONS = [
+    ("kv", "put_short", "*value = Value::Short(packed);", "*value = Value::Short([0u8; 24]);"),
+    ("kv", "put_short", "rows.insert(key.to_vec(), Value::Short(packed));", ""),
+    ("kv", "put", "Value::Short(_) => *value = Value::Bytes(data.to_vec())", "Value::Short(_) => {}"),
+]
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--short-values", action="store_true", help="apply the packed-value prototype and test its three write cases")
+    args = parser.parse_args()
     rattle = (ROOT / os.environ.get("RATTLE_DIR", "../../rattle/rattle")).resolve()
     bazel = Path(os.environ.get("BAZEL", rattle / "build/bazel"))
     executable = bazel.resolve() if bazel.is_file() else "bazel"
@@ -50,10 +61,14 @@ def main():
         shutil.copy2(ROOT / "BUILD.bazel", work)
         for name in ["proofs", "src"]:
             shutil.copytree(ROOT / name, work / name)
+        if args.short_values:
+            subprocess.run(["git", "apply", "--directory", work.relative_to(ROOT),
+                            ROOT / "tests/short-values.patch"], cwd=ROOT, check=True)
         target = f"//build/{work.name}:rattlekv"
         build = [executable, "build", f"--override_module=rattle={rattle}", target]
         subprocess.run(build, cwd=ROOT, check=True)
-        for module, function, before, after in MUTATIONS:
+        mutations = SHORT_MUTATIONS if args.short_values else MUTATIONS
+        for module, function, before, after in mutations:
             path = work / "src" / f"{module}.rt"
             original = path.read_text()
             if original.count(before) != 1:
