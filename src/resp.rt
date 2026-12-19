@@ -7,6 +7,30 @@ pub enum Failure {
 
 // Consume the header only when the whole decimal and CRLF are present.
 fn header(input: &[u8], pos: &mut usize, marker: u8) -> Result<usize, Failure> {
+    // One length check covers both common header widths. A valid bulk
+    // or array always has bytes after the header, even for empty data.
+    let rest = &input[*pos..];
+    if rest.len() >= 5 {
+        if rest[0] != marker { return Err(Failure::Invalid); }
+        let first = bounds::decimal(0, rest[1]).ok_or(Failure::Invalid)?;
+        if rest[2] == b'\r' {
+            if rest[3] != b'\n' { return Err(Failure::Invalid); }
+            *pos += 4;
+            return Ok(first);
+        }
+        if rest[3] == b'\r' {
+            if first == 0 || rest[4] != b'\n' { return Err(Failure::Invalid); }
+            let size = bounds::decimal(first, rest[2]).ok_or(Failure::Invalid)?;
+            *pos += 5;
+            return Ok(size);
+        }
+    }
+    extended_header(input, pos, marker)
+}
+
+// Preserve early errors on short fragments and the full 1 MiB bound.
+#[inline(never)]
+fn extended_header(input: &[u8], pos: &mut usize, marker: u8) -> Result<usize, Failure> {
     if *pos == input.len() { return Err(Failure::Incomplete); }
     if input[*pos] != marker { return Err(Failure::Invalid); }
     *pos += 1;

@@ -896,6 +896,29 @@ def connection_churn(port):
                 assert read_reply(s) == bulk(token)
 
 
+def header_widths(port):
+    # Cross both short decimal widths and the fallback with opaque data.
+    payloads = [bytes(range(n)) for n in range(102)]
+    requests = [(b"ECHO", value) for value in payloads]
+    expected = [bulk(value) for value in payloads]
+    # Alternate large and small arrays to expose stale argument slots.
+    for width in range(32, 1, -1):
+        keys = [b"header:absent"] * (width - 1)
+        requests.extend([(b"MGET", *keys), (b"PING",)])
+        expected.extend([b"*%d\r\n" % len(keys) + b"$-1\r\n" * len(keys), b"+PONG\r\n"])
+    assert list(check_stream(port, requests)) == expected
+
+    # Include enough trailing bytes to take the short header path.
+    for prefix in (b"*", b"*1\r\n$"):
+        for token in (b"01\r\n", b"0x\r\n", b"1\xff\r\n", b"\x001\r\n",
+                      b"1\rX", b"10\rX", b"10X\n", b"+1\r\n", b"-1\r\n"):
+            with connect(port) as sock:
+                sock.sendall(frame(b"PING") + prefix + token + frame(b"PING"))
+                assert read_reply(sock) == b"+PONG\r\n"
+                assert read_reply(sock) == b"-ERR Protocol error\r\n", (prefix, token)
+                assert sock.recv(1) == b""
+
+
 def mixed_frames(port):
     # A reply to the leading PING ensures the server saw the prefix
     # before the rest of the next command arrives.
@@ -1004,6 +1027,8 @@ def main():
         print("PASS reads and conditional writes while 4,096 keys expire")
         boundaries(port)
         print("PASS 1 MiB frame limit and failed SET NX leaves data intact")
+        header_widths(port)
+        print("PASS all argument counts and short RESP header boundaries")
         mixed_frames(port)
         print("PASS mixed command widths fragmented at every byte boundary")
         for bad in [b"*01\r\n", b"*1\r\n$04\r\nPING\r\n", b"*4\r\n$\r\n",
