@@ -12,7 +12,7 @@ from pathlib import Path
 
 from bench import CLIENTS, SIZE, host_ticks
 from list_bench import run, verify
-from support import REDIS, ROOT, running_server
+from support import REDIS, ROOT, URING, running_server
 from wakeup_bench import counters
 
 CASES = [(1, 200000), (16, 640000)]
@@ -48,7 +48,9 @@ def measure(port, pid, cpu, depth, count, log):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--baseline", type=Path, required=True)
+    comparison = parser.add_mutually_exclusive_group(required=True)
+    comparison.add_argument("--baseline", type=Path)
+    comparison.add_argument("--uring", action="store_true", help="compare both experimental transports")
     parser.add_argument("--server-cpu", type=int, required=True)
     parser.add_argument("--client-cpu", type=int, required=True)
     parser.add_argument("--rounds", type=int, default=9)
@@ -60,6 +62,9 @@ def main():
         parser.error("unset RATTLEKV_POLL_BUDGET for the default comparison")
     servers = {"Redis": REDIS / "redis-server", "Baseline": args.baseline,
                "RattleKV": ROOT / "bazel-bin/rattlekv"}
+    if args.uring:
+        servers = {"Redis": servers["Redis"], "RattleKV": servers["RattleKV"],
+                   "JoinedEpoll": URING, "Uring": URING}
     names = list(servers)
     samples = []
     info = Path("/proc/cpuinfo").read_text().splitlines()
