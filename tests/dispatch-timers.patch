@@ -1,0 +1,110 @@
+--- a/src/dispatch.rt
++++ b/src/dispatch.rt
+@@ -6,15 +6,25 @@
+ use std::os::fd::AsRawFd;
+ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
+ use std::thread;
+-use std::time::Duration;
++use std::time::{Duration, Instant};
+
+ struct Batch {
++    measure: bool,
++    start: Instant,
++    end: Instant,
++    received: Instant,
++    wait: u128,
+     worker: usize,
+     clients: Vec<(Client, bool)>,
+ }
+
+-fn complete(replies: &Receiver<Batch>, poll: &epoll::Poll, clients: &mut [Option<Client>]) -> Batch {
++fn complete(sample: bool, replies: &Receiver<Batch>, poll: &epoll::Poll, clients: &mut [Option<Client>]) -> Batch {
++    let start = if sample { Some(Instant::now()) } else { None };
+     let mut batch = replies.recv().expect("store owner exited");
++    if let Some(t) = start {
++        batch.received = Instant::now();
++        batch.wait = (batch.received - t).as_nanos();
++    }
+     while let Some((mut client, more)) = batch.clients.pop() {
+         if let Ok(Action::Keep) = client.deliver(poll, more) {
+             let fd = client.stream.as_raw_fd() as usize;
+@@ -31,16 +41,24 @@
+     poll.add(listen_fd)?;
+     let mut clients: Vec<Option<Client>> = Vec::new();
+     let mut chunk = [0u8; 65536];
+-    let mut batch = Batch { worker, clients: Vec::new() };
+-    let mut spare = Some(Batch { worker, clients: Vec::new() });
++    let now = Instant::now();
++    let mut batch = Batch { measure: false, start: now, end: now, received: now, wait: 0, worker, clients: Vec::new() };
++    let mut spare = Some(Batch { measure: false, start: now, end: now, received: now, wait: 0, worker, clients: Vec::new() });
++    let mut turns = 0usize;
+     loop {
+         let count = poll.wait(u32::MAX)?;
++        let sample = turns % 17 == 0;
++        let mut first = 0;
++        let mut reading = now;
+         // Split a single ready list. Never wait for another socket to fill
+         // the second buffer. Small turns keep the single handoff.
+         let split = if double && count >= 8 { count / 2 } else { count };
+         for i in 0..count {
+             if i == split && !batch.clients.is_empty() {
++                first = batch.clients.len();
++                batch.measure = sample;
+                 assert!(submit.send(batch).is_ok());
++                if sample { reading = Instant::now(); }
+                 batch = spare.take().unwrap();
+             }
+             let fd = poll.socket(i);
+@@ -63,12 +81,38 @@
+         // Drain exactly the batches submitted, in FIFO order. The second
+         // half can be empty after accepts, disconnects or partial writes.
+         // All clients are back on this loop before we poll again.
++        let second = batch.clients.len();
++        if first + second == 0 { continue; }
++        turns += 1;
++        let done = if sample { Instant::now() } else { now };
++        let mut wait = 0;
++        let mut flushed = now;
+         if !batch.clients.is_empty() {
++            batch.measure = sample && first > 0;
+             assert!(submit.send(batch).is_ok());
+-            batch = complete(&replies, &poll, &mut clients);
++            batch = complete(sample, &replies, &poll, &mut clients);
++            if sample {
++                flushed = Instant::now();
++                wait += batch.wait;
++            }
+         }
+         if spare.is_none() {
+-            spare = Some(complete(&replies, &poll, &mut clients));
++            let last = complete(sample, &replies, &poll, &mut clients);
++            if sample { wait += last.wait; }
++            spare = Some(last);
++        }
++        if sample {
++            // With two submissions the first FIFO reply is in batch.
++            let mut read_ns = 0;
++            let mut flush_ns = 0;
++            let mut late = false;
++            if first > 0 && second > 0 {
++                let last = spare.as_ref().unwrap();
++                late = batch.start >= done;
++                read_ns = done.min(batch.end).duration_since(reading.max(batch.start)).as_nanos();
++                flush_ns = flushed.min(last.end).duration_since(batch.received.max(last.start)).as_nanos();
++            }
++            println!("turn {} {} {} {} {} {}", first, second, read_ns, flush_ns, late as u8, wait);
+         }
+     }
+ }
+@@ -103,9 +147,11 @@
+                 Err(RecvTimeoutError::Disconnected) => panic!("dispatch frontends exited"),
+             }
+         };
++        if batch.measure { batch.start = Instant::now(); }
+         for (client, more) in &mut batch.clients {
+             *more = client.consume(&mut store, &[]);
+         }
++        if batch.measure { batch.end = Instant::now(); }
+         assert!(replies[batch.worker].send(batch).is_ok());
+     }
+ }

@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import call, patch
 
 from balance_report import validate
+from dispatch_probe import summarize
 from owner_bench import (DISPATCH_CASES, DISPATCH_HOT_CASES, DOUBLE_MODES, DOUBLE_PAIR,
                          LOCK_CASES, LOCK_MODES, resume, schedule)
 from shard_bench import pin_threads, thread_ns
@@ -52,6 +53,27 @@ class HotCounter(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "final INCR count"):
                 counter(0, 0, [4, 5, 6, 7], 16, 128)
             self.assertEqual(counter(0, 0, [4, 5, 6, 7], 16, 128), {"layout": "INCR"})
+
+
+class DispatchProbe(unittest.TestCase):
+    def test_count_overlaps_and_discard_boundaries(self):
+        edge = b"turn 1 1 50 50 0 4000\n"
+        pair = b"turn 4 4 0 70 1 200\nturn 4 4 10 50 0 120\n"
+        data = edge + pair * 15 + edge
+        self.assertEqual(summarize(data, True), dict(
+            turns=30, reads=240, splits=30, read_overlap=15, flush_overlap=30,
+            late_start=15, median_overlap_ns=65, median_wait_ns=160, wait_ns_per_read=20))
+        with self.assertRaisesRegex(ValueError, "single-buffer"):
+            summarize(data, False)
+
+    def test_single_batch_and_empty_halves(self):
+        data = b"turn 0 7 0 0 0 70\nturn 4 0 0 0 0 40\n" * 16
+        row = summarize(data, True)
+        self.assertEqual(row["splits"], 0)
+        self.assertIsNone(row["median_overlap_ns"])
+        self.assertEqual(row["wait_ns_per_read"], 10)
+        with self.assertRaisesRegex(ValueError, "too few"):
+            summarize(b"", True)
 
 
 class BufferComparison(unittest.TestCase):
