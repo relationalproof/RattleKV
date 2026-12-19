@@ -51,6 +51,9 @@ SHORT_MUTATIONS = [
 
 # Each mutation must reach the proof obligation on the named method.
 BLOCK_MUTATIONS = [
+    ("lib", "from_full", "middle.push_back(items);", "middle.push_back(Block::new());"),
+    ("lib", "promote", "Blocks::from_full(items)", "Blocks::new()"),
+    ("lib", "push", "if left { q.push_front(data);", "if left { q.push_back(data);"),
     ("lib", "push_front", "self.middle.push_front(", "self.middle.push_back("),
     ("lib", "push_back", "self.middle.push_back(", "self.middle.push_front("),
     ("lib", "remove_front", "self.middle.pop_front().unwrap()", "self.middle.pop_back().unwrap()"),
@@ -106,7 +109,9 @@ def main():
             result = subprocess.run(build, cwd=ROOT, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, text=True)
             path.write_text(original)
-            prefix = "impl-Blocks" if args.blocks else module
+            prefix = module
+            if args.blocks:
+                prefix = "impl-Hybrid" if function in ("promote", "push") else "impl-Blocks"
             diagnostic = f"error: `{prefix}-{function}` has goals that its tactic doesn't prove"
             if result.returncode == 0 or diagnostic not in result.stdout:
                 raise AssertionError(f"Expected {diagnostic}\n{result.stdout}")

@@ -44,6 +44,15 @@ impl Blocks {
         Blocks { first: Block::new(), middle: Middle::new(), last: Block::new(), count: 0 }
     }
 
+    fn from_full(items: Block) -> Blocks
+        requires { length items ≡ 512 }
+        ensures { result ≡ items }
+    {
+        let mut middle = Middle::new();
+        middle.push_back(items);
+        Blocks { first: Block::new(), middle, last: Block::new(), count: WIDTH }
+    }
+
     pub fn len(&self) -> usize
         ensures { result ≡ length self.now }
     {
@@ -136,5 +145,88 @@ impl Blocks {
             return self.middle[block][rest % WIDTH].as_slice();
         }
         self.last[rest - self.middle.len() * WIDTH].as_slice()
+    }
+}
+
+// Box the active layout only. Both representations denote the same sequence.
+#[derive(Drop)]
+pub enum Hybrid {
+    Small(Box<Block>),
+    Large(Box<Blocks>),
+}
+
+impl Model for Hybrid {
+    ghost Value = { List (List ℕ) };
+    ghost Small = { λ q. q };
+    ghost Large = { λ q. q };
+    ghost any = { [] };
+}
+
+impl Hybrid {
+    pub fn with_capacity(n: usize) -> Hybrid
+        ensures { result ≡ [] }
+    {
+        Hybrid::Small(Box::new(Block::with_capacity(n.min(WIDTH))))
+    }
+
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now }
+    {
+        match self {
+            Hybrid::Small(q) => q.len(),
+            Hybrid::Large(q) => q.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool
+        ensures { result ≡ eqb (length self.now) 0 }
+    {
+        self.len() == 0
+    }
+
+    fn promote(&mut self)
+        ensures { self.new ≡ self.old }
+    {
+        if let Hybrid::Small(q) = self {
+            if q.len() == WIDTH {
+                let items = mem::replace(q.as_mut(), Block::new());
+                *self = Hybrid::Large(Box::new(Blocks::from_full(items)));
+            }
+        }
+    }
+
+    pub fn push(&mut self, data: &[u8], left: bool)
+        ensures front { left ≡ true → self.new ≡ data.now ∷ self.old }
+        ensures back { left ≡ false → self.new ≡ self.old ++ [ data.now ] }
+    {
+        self.promote();
+        match self {
+            Hybrid::Small(q) => {
+                if left { q.push_front(data.to_vec()); } else { q.push_back(data.to_vec()); }
+            }
+            Hybrid::Large(q) => {
+                if left { q.push_front(data); } else { q.push_back(data); }
+            }
+        }
+    }
+
+    pub fn pop_front(&mut self) -> Option<Vec<u8>>
+        ensures first { result ≡ get_elem? self.old 0 }
+        ensures rest { self.new ≡ drop 1 self.old }
+    {
+        match self {
+            Hybrid::Small(q) => q.pop_front(),
+            Hybrid::Large(q) => q.pop_front(),
+        }
+    }
+
+    pub fn pop_back(&mut self) -> Option<Vec<u8>>
+        ensures last { result ≡ get_elem? self.old (length self.old - 1) }
+        ensures rest { self.new ≡ take (length self.old - 1) self.old }
+    {
+        match self {
+            Hybrid::Small(q) => q.pop_back(),
+            Hybrid::Large(q) => q.pop_back(),
+        }
     }
 }
