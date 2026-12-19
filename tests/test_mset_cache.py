@@ -45,3 +45,27 @@ class CacheProbe(unittest.TestCase):
         for change in ({HITS: 200000}, dict(cycles=0), dict(instructions=-1), dict(stage="lookup")):
             with self.assertRaises(ValueError):
                 report(dict(data, samples=[dict(rows[0], **change), *rows[1:]]))
+
+
+class RandomMset(unittest.TestCase):
+    def test_disjoint_keys_and_replies(self):
+        from shard_writes import spread_batches, spread_prefix, spread_value
+        from support import bulk, frame
+        from unittest.mock import patch
+
+        self.addCleanup(spread_batches.cache_clear)
+        with patch("shard_writes.SUFFIXES", 128):
+            seeds, checks = spread_batches(True), spread_batches(False)
+        self.assertEqual(len(seeds), 16)
+        self.assertEqual(len(checks), 16)
+        seen = set()
+        for i, ((seed, ok), (check, reply)) in enumerate(zip(seeds, checks, strict=True)):
+            prefix = spread_prefix(*divmod(i, 4))
+            keys = [prefix + b"%012d" % k for k in range(128)]
+            self.assertTrue(all(len(k) == 16 for k in keys))
+            self.assertFalse(seen.intersection(keys))
+            seen.update(keys)
+            self.assertTrue(seed.startswith(frame(b"MSET", *[a for k in keys[:8] for a in (k, b"-" * 64)])))
+            self.assertTrue(check.endswith(frame(b"MGET", *keys[-8:])))
+            self.assertEqual(ok, b"+OK\r\n" * 16)
+            self.assertEqual(reply, (b"*8\r\n" + bulk(spread_value(*divmod(i, 4))) * 8) * 16)

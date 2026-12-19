@@ -12,10 +12,12 @@ from bench import CLIENTS, KEYS, OPTION_COMMANDS, SIZE
 from owner_bench import run, schedule
 from parse_instructions import CYCLE_EVENTS, sample
 from shard_bench import pin_threads
+from shard_writes import SPREAD_KEYS
 from support import REDIS, connect, frame, running_server
 
 # Workload, number of server CPUs, pipeline depth.
 GET = [("GET", 1, depth) for depth in (1, 16)]
+SPREAD = [("spread", 4, 16)]
 LONG_SPLIT = [("split", 4, 16)]
 MSET = [(layout, cores, 16) for cores in (1, 4) for layout in ("hot", "split")]
 OPTIONS = [(cmd, 1, 16) for cmd in ("GET", *OPTION_COMMANDS)]
@@ -27,6 +29,8 @@ PARSER = [(case, 1, depth) for depth in (1, 16) for case in ("GET", "SET", "hot"
 
 
 def requests(case, depth, *, long_get=False, long_split=False):
+    if case == "spread":
+        return 30 * SPREAD_KEYS // 4
     if long_split:
         return 3200000
     if long_get:
@@ -62,6 +66,7 @@ def main():
     metrics.add_argument("--instructions", action="store_true")
     metrics.add_argument("--cycles", action="store_true", help="group cycles, instructions and branch counters")
     workloads = parser.add_mutually_exclusive_group()
+    workloads.add_argument("--spread", action="store_true", help="random MSET over 262144 disjoint keys")
     workloads.add_argument("--long-split", action="store_true", help="run 3.2 million disjoint MSETs on four CPUs")
     workloads.add_argument("--mset", action="store_true", help="compare shared and disjoint MSET on one and four CPUs")
     workloads.add_argument("--options", action="store_true", help="compare GETEX, GETSET and SET options with GET")
@@ -112,6 +117,8 @@ def main():
         cases = MSET
     if args.long_split:
         cases = LONG_SPLIT
+    if args.spread:
+        cases = SPREAD
     hashes = {name: hashlib.sha256(p.read_bytes()).hexdigest() for name, p in modes if p}
     if len(set(hashes.values())) != len(hashes):
         parser.error("expected distinct builds")
@@ -119,6 +126,8 @@ def main():
     report = dict(server_cpus=args.server_cpus, client_cpus=args.client_cpus,
                   kernel=platform.release(), sha256=hashes, clients_per_generator=CLIENTS,
                   random_keys=KEYS, value_bytes=SIZE, samples=rows)
+    if args.spread:
+        report.update(workload="spread", random_keys=SPREAD_KEYS)
     if args.auto_cpus:
         report["placement"] = placement
     if args.options:

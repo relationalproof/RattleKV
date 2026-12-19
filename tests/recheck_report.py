@@ -7,7 +7,8 @@ from statistics import mean, median
 import quiet
 from owner_bench import schedule
 from parse_instructions import CYCLE_EVENTS
-from recheck import GET, INTERSECTION, LONG_SPLIT, MSET, OPTIONS, PARSER, REGRESSIONS, ROLLING, requests
+from recheck import GET, INTERSECTION, LONG_SPLIT, MSET, OPTIONS, PARSER, REGRESSIONS, ROLLING, SPREAD, requests
+from shard_writes import SPREAD_KEYS
 
 
 def validate(report):
@@ -21,10 +22,12 @@ def validate(report):
         raise ValueError("unexpected buffer configuration")
     if "workload" in report:
         workloads = {"long-get": GET, "long-split": LONG_SPLIT, "options": OPTIONS,
-                     "mset": MSET, "mset-ttl": MSET}
+                     "mset": MSET, "mset-ttl": MSET, "spread": SPREAD}
         if report["workload"] not in workloads or "tenth_match" in report:
             raise ValueError("unexpected workload")
         cases = workloads[report["workload"]]
+        if cases == SPREAD and report["random_keys"] != SPREAD_KEYS:
+            raise ValueError("unexpected random MSET key count")
     elif "tenth_match" in report:
         if (report["set_sizes"], report["overlap"], report["limit"], report["tenth_match"]) != (
                 [10000, 1000], 500, 10, 21):
@@ -49,7 +52,7 @@ def validate(report):
             if threads < cores or (name != "Redis" and threads != cores) or sum(row["thread_ms"]) <= 0:
                 raise ValueError(f"unexpected CPU accounting {key}")
             if counted:
-                if cases in (MSET, LONG_SPLIT) and (row["seconds"] <= 0 or len(row["runnable_wait_ms"]) != threads
+                if cases in (MSET, LONG_SPLIT, SPREAD) and (row["seconds"] <= 0 or len(row["runnable_wait_ms"]) != threads
                                       or any(t < 0 for t in row["runnable_wait_ms"])):
                     raise ValueError(f"inconsistent scheduler data {key}")
                 for event in events:
@@ -122,7 +125,7 @@ def main():
                 ("Main thread branches per command", lambda r: r["branches"][0] / r["requests"], ",.1f"),
                 ("Main thread branch misses per command", lambda r: r["branch-misses"][0] / r["requests"], ".2f"),
             ])
-        if cases in (MSET, LONG_SPLIT):
+        if cases in (MSET, LONG_SPLIT, SPREAD):
             metrics.append(("Main thread runnable wait in ns per command",
                             lambda r: r["runnable_wait_ms"][0] * 1e6 / r["requests"], ",.1f"))
     else:
