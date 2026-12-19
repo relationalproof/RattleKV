@@ -41,11 +41,13 @@ fn pop(db: &mut Store, args: &[&[u8]], left: bool, out: &mut Vec<u8>) {
         Some(_) => return out.extend_from_slice(WRONG_TYPE),
         None => return out.extend_from_slice(if counted { b"*-1\r\n" } else { b"$-1\r\n" }),
     };
-    let count = requested.min(items.len());
-    if counted { write!(out, "*{}\r\n", count).unwrap(); }
-    for _ in 0..count {
-        let bytes = kv::pop(items, left).unwrap();
-        bulk(out, &bytes);
+    if counted {
+        let count = requested.min(items.len());
+        write!(out, "*{}\r\n", count).unwrap();
+        for _ in 0..count { bulk(out, &kv::pop(items, left).unwrap()); }
+    } else {
+        // Empty lists are removed after the final pop.
+        bulk(out, &kv::pop(items, left).unwrap());
     }
     if items.is_empty() { db.remove(key); }
 }
@@ -63,10 +65,15 @@ fn range(items: &Queue, start: i64, stop: i64, out: &mut Vec<u8>) {
 
 pub fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
     let cmd = args[0];
+    if cmd.len() == 4 && crate::matches_three(&cmd[1..], b"pop") {
+        match cmd[0].to_ascii_lowercase() {
+            b'l' => return pop(db, args, true, out),
+            b'r' => return pop(db, args, false, out),
+            _ => {}
+        }
+    }
     if cmd.eq_ignore_ascii_case(b"LPUSH") { return push(db, args, true, out); }
     if cmd.eq_ignore_ascii_case(b"RPUSH") { return push(db, args, false, out); }
-    if cmd.eq_ignore_ascii_case(b"LPOP") { return pop(db, args, true, out); }
-    if cmd.eq_ignore_ascii_case(b"RPOP") { return pop(db, args, false, out); }
     let bounds = if cmd.eq_ignore_ascii_case(b"LRANGE") {
         if args.len() != 4 { return wrong(out, "lrange"); }
         match (integer::parse(args[2]), integer::parse(args[3])) {
