@@ -117,18 +117,25 @@ impl Owner<'_> {
     }
 }
 
-fn run(socket: TcpListener, poll: epoll::Poll, link: Transport, stores: &[RwLock<Store>], threshold: u8) -> io::Result<()> {
+fn run(socket: TcpListener, poll: epoll::Poll, link: Transport, stores: &[RwLock<Store>], threshold: Option<u8>) -> io::Result<()> {
+    let Some(threshold) = threshold else {
+        let db = crate::hybrid::Hybrid::new(stores, link.id, link.inboxes.len());
+        return event_loop(socket, poll, db, Some(link));
+    };
     let owner = Owner { id: link.id, stores, local: None, dest: None, armed: 0,
                         candidate: 0, streak: 0, threshold };
     event_loop(socket, poll, owner, Some(link))
 }
 
-pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize) -> io::Result<()> {
-    let threshold = match std::env::var("RATTLEKV_OWNER_STREAK") {
-        Ok(value) => value.parse::<u8>().expect("invalid owner streak"),
-        Err(_) => 4,
+pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize, hybrid: bool) -> io::Result<()> {
+    let threshold = if hybrid { None } else {
+        let threshold = match std::env::var("RATTLEKV_OWNER_STREAK") {
+            Ok(value) => value.parse::<u8>().expect("invalid owner streak"),
+            Err(_) => 4,
+        };
+        assert!(threshold > 0, "expected owner streak of 1..255");
+        Some(threshold)
     };
-    assert!(threshold > 0, "expected owner streak of 1..255");
     listener.set_nonblocking(true)?;
     let mut stores = Vec::new();
     let mut polls = Vec::new();
@@ -137,6 +144,9 @@ pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize) -> io::
         let poll = epoll::Poll::new(budget)?;
         inboxes.push(Inbox { poll: poll.registration(), pending: Mutex::new(HashMap::new()) });
         polls.push(poll);
+    }
+    let partitions = if hybrid { shards::SHARDS } else { count };
+    for _ in 0..partitions {
         stores.push(RwLock::new(Store::new()));
     }
     let stores = Arc::new(stores);

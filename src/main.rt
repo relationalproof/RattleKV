@@ -4,6 +4,7 @@ mod bounds;
 mod epoll;
 mod expiry;
 mod hashes;
+mod hybrid;
 mod integer;
 mod kv;
 mod lists;
@@ -465,11 +466,18 @@ fn main() -> io::Result<()> {
         Ok(value) => epoll::Budget::Fixed(value.parse::<u16>().expect("invalid poll budget") as usize),
         Err(_) => epoll::Budget::Fixed(4),
     };
+    if let Ok(value) = std::env::var("RATTLEKV_HYBRID") {
+        assert!(std::env::var("RATTLEKV_WORKERS").is_err() && std::env::var("RATTLEKV_OWNERS").is_err(),
+                "choose only one of hybrid, owners or workers");
+        let count = value.parse::<usize>().expect("invalid hybrid count");
+        assert!(count > 0 && count <= 64, "expected 1..64 hybrid loops");
+        return owners::serve(listener, poll_budget, count, true);
+    }
     if let Ok(value) = std::env::var("RATTLEKV_OWNERS") {
         assert!(std::env::var("RATTLEKV_WORKERS").is_err(), "choose either owners or workers");
         let count = value.parse::<usize>().expect("invalid owner count");
         assert!(count > 0 && count <= 64, "expected 1..64 owners");
-        return owners::serve(listener, poll_budget, count);
+        return owners::serve(listener, poll_budget, count, false);
     }
     if let Ok(value) = std::env::var("RATTLEKV_WORKERS") {
         let count = value.parse::<usize>().expect("invalid worker count");

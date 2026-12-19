@@ -1,0 +1,108 @@
+// Keep one shared store per logical shard. Only the connection changes
+// loops, and only after repeated writes to the same set of shards.
+use crate::{Database, Store, execute, shards};
+use std::sync::{RwLock, RwLockWriteGuard};
+
+enum Held<'a> {
+    One(RwLockWriteGuard<'a, Store>),
+    Many(shards::WriteBatch<'a>),
+}
+
+pub struct Hybrid<'a> {
+    stores: &'a [RwLock<Store>],
+    id: usize,
+    masks: Vec<u64>,
+    armed: u64,
+    dest: Option<usize>,
+    candidate: u64,
+    streak: u8,
+    pressure: bool,
+    held: Option<Held<'a>>,
+}
+
+impl<'a> Hybrid<'a> {
+    pub fn new(stores: &'a [RwLock<Store>], id: usize, count: usize) -> Self {
+        let mut masks = vec![0u64; count];
+        for i in 0..stores.len() { masks[i % count] |= 1u64 << i; }
+        Hybrid { stores, id, masks, armed: 0, dest: None, candidate: 0,
+                 streak: 0, pressure: false, held: None }
+    }
+
+    fn reset(&mut self) {
+        if let Some(Held::One(store)) = self.held.take() {
+            if store.has_timers() { self.armed |= self.candidate; }
+        }
+        self.candidate = 0;
+        self.streak = 0;
+        self.pressure = false;
+    }
+}
+
+impl Database for Hybrid<'_> {
+    fn command(&mut self, args: &[&[u8]], out: &mut Vec<u8>) {
+        let cmd = args[0];
+        if args.len() == 2 && crate::matches_three(cmd, b"get") {
+            self.reset();
+            let index = shards::index(args[1], shards::SHARDS);
+            return shards::get(&self.stores[index], args[1], out);
+        }
+        let mask = shards::route(args, shards::SHARDS);
+        // Admit only known write shapes. A snapshot must never try to
+        // acquire a read lock while this loop still holds its write guard.
+        let eligible = (crate::matches_three(cmd, b"set") && args.len() >= 3)
+            || (cmd.eq_ignore_ascii_case(b"INCR") && args.len() == 2)
+            || (crate::matches_three(cmd, b"del") && args.len() >= 2)
+            || ((cmd.eq_ignore_ascii_case(b"MSET") || cmd.eq_ignore_ascii_case(b"MSETNX"))
+                && args.len() >= 3 && args.len() % 2 == 1);
+        if mask != self.candidate || !eligible { self.reset(); }
+        let first = mask.trailing_zeros() as usize;
+        let owner = first % self.masks.len();
+        if !eligible || mask & !self.masks[owner] != 0 {
+            return shards::shared(self.stores, &mut self.armed, mask.max(1), args, out);
+        }
+
+        self.candidate = mask;
+        self.streak += 1;
+        if owner != self.id {
+            // A failed try_write on an earlier visit cuts the wait in half.
+            // The destination must execute the triggering frame exactly once.
+            if self.streak >= (if self.pressure { 4 } else { 8 }) {
+                self.dest = Some(owner);
+                return;
+            }
+            if mask.is_power_of_two() {
+                let mut store = shards::lock(&self.stores[first], Some(&mut self.pressure));
+                execute(&mut store, args, out);
+                if store.has_timers() { self.armed |= mask; }
+            } else {
+                shards::WriteBatch::acquire(self.stores, mask, Some(&mut self.pressure)).command(args, out);
+            }
+            return;
+        }
+
+        if self.held.is_none() {
+            self.held = Some(if mask.is_power_of_two() {
+                Held::One(self.stores[first].write().unwrap())
+            } else {
+                Held::Many(shards::WriteBatch::acquire(self.stores, mask, None))
+            });
+        }
+        match self.held.as_mut().unwrap() {
+            Held::One(store) => execute(store, args, out),
+            Held::Many(batch) => batch.command(args, out),
+        }
+        // Bound each critical section even for a very long pipeline.
+        if self.streak == 16 { self.reset(); }
+    }
+
+    fn moving(&self) -> bool { self.dest.is_some() }
+
+    fn finish(&mut self) -> Option<usize> {
+        self.reset();
+        self.dest.take()
+    }
+
+    fn timeout(&mut self) -> u32 {
+        shards::timeout(self.stores, &mut self.armed)
+    }
+}

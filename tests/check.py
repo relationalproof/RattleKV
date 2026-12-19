@@ -827,6 +827,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", choices=["RattleKV", "Uring", "JoinedEpoll", "Multishot"], default="RattleKV")
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--hybrid", type=int, help="exercise adaptive socket handoff across shared shards")
     modes.add_argument("--owners", type=int, help="exercise owner routing and socket handoff")
     parser.add_argument("--owner-streak", type=int, help="remote visits required for socket handoff")
     modes.add_argument("--workers", type=int, help="exercise the sharded epoll server")
@@ -837,7 +838,8 @@ def main():
                 + list(algebra_commands()) + list(move_commands()) + list(cardinality_commands())
                 + list(mixed_sets()) + list(list_commands()) + list(pop_commands()) + list(mixed_lists()))
     with server("Redis") as ref, running_server(
-            args.server, workers=args.workers, owners=args.owners, owner_streak=args.owner_streak) as (port, pid):
+            args.server, workers=args.workers, owners=args.owners, hybrid=args.hybrid,
+            owner_streak=args.owner_streak) as (port, pid):
         for i, (expected, actual) in enumerate(zip(check_stream(ref, requests),
                                                   check_stream(port, requests), strict=True)):
             if requests[i][0].upper() in UNORDERED and expected.startswith(b"*"):
