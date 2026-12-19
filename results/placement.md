@@ -76,6 +76,41 @@ load could change between them. The association cannot tell us how
 much waiting the placement policy itself caused. Equal client counts
 also leave differences in traffic per client and batch size.
 
+## Checking the default against earlier builds
+
+A [separate eight-round rotation](placement-default.json) compared
+`a25c7b3` (args-lazy), `de187ec` (get-copy) and the current server
+(accept-default), with Redis using the same number of server CPUs for
+each workload. This repeats the [GET framing comparison](pair.md)
+with one CPU for GET and four for split MSET and SINTERCARD.
+Both four-CPU tests kept the default shared connection policy with
+two buffers. The host was 95.6% busy at the median. A low-contention
+comparison remains open.
+
+| Median commands/s | Redis | args-lazy | get-copy | accept-default | Change from get-copy | Wins |
+|---|---:|---:|---:|---:|---:|---:|
+| GET | 727,836 | 1,980,700 | 1,734,803 | 2,047,722 | +18.0% | 5/8 |
+| MSET split | 360,235 | 2,908,241 | 2,873,807 | 3,061,416 | +6.5% | 5/8 |
+| SINTERCARD LIMIT 10 | 300,087 | 1,938,784 | 1,920,224 | 1,501,052 | −21.8% | 2/8 |
+
+SINTERCARD worst-generator p99 rose from 2.875 to 4.155 ms (+44.5%).
+Server CPU per command rose from 612.6 to 621.1 ns (+1.4%). Owner
+runnable wait rose from 14.8% to 32.6% of elapsed time. In all eight
+SINTERCARD pairs the build with less owner wait as a share of elapsed
+time had higher throughput. GET and split MSET each showed that
+relationship in seven pairs. These results leave the SINTERCARD
+regression unresolved.
+
+A [separate counter run](placement-cycles.json) alternated the last
+two builds over eight rounds with median host utilization of 99.3%.
+For SINTERCARD the owner executed 5,641.7 and 5,642.2 user instructions
+per command respectively. Its median user cycles rose from 1,793.0
+to 1,853.3 (+3.4%) and CPU time rose from 411.6 to 425.8 ns (+3.4%).
+Both rose in every pair. Branch misses fell from 1.32 to 1.22 per command.
+The owner was slower even while running. This warrants an isolated
+test of the intersection loop before attributing the entire slowdown
+to scheduling.
+
 ## Method and reproduction
 
 RattleKV server revision `8e3cf6d` ran on a Ryzen AI MAX+ 395 with
@@ -95,4 +130,22 @@ python3 tests/owner_bench.py --placement --rounds 8 \
   --server-cpus 10 11 8 9 --client-cpus 12 13 14 15 \
   --output build/placement.json
 python3 tests/balance_report.py build/placement.json
+```
+
+To repeat the version check, use the [earlier build instructions](pair.md#method-and-reproduction)
+to produce `args-lazy` and `get-copy`. Set `pkg` to the directory
+containing those binaries. The second run needs Linux perf access to
+user-space hardware counters.
+
+```sh
+cp bazel-bin/rattlekv "$pkg/accept-default"
+cpus=(--server-cpus 10 11 8 9 --client-cpus 12 13 14 15)
+python3 tests/recheck.py "${cpus[@]}" --rounds 8 --redis \
+  --builds "$pkg/args-lazy" "$pkg/get-copy" "$pkg/accept-default" \
+  --output build/placement-default.json
+python3 tests/recheck_report.py build/placement-default.json
+python3 tests/recheck.py "${cpus[@]}" --rounds 8 --cycles \
+  --builds "$pkg/get-copy" "$pkg/accept-default" \
+  --output build/placement-cycles.json
+python3 tests/recheck_report.py build/placement-cycles.json
 ```

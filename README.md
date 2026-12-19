@@ -260,7 +260,9 @@ within one connection of an even split across three I/O loops. Median
 throughput rose 16.7% on disjoint MSET and 21.5% on shared-key MSET.
 Worst-generator p99 rose about 17% on GET and SINTERCARD LIMIT 10.
 The eight-round comparison ran at 96.7% median host CPU utilization.
-Placement remains opt-in.
+Placement remains opt-in. A [separate version comparison](results/placement.md#checking-the-default-against-earlier-builds)
+also found a 21.8% drop in SINTERCARD throughput with the original
+policy. Owner wait increased and CPU cycles per command rose 3.4%.
 
 [GET framing and equal-length writes](results/pair.md) cut server CPU
 per pipelined GET by 4.5% and 8.4% in two comparisons with the previous
