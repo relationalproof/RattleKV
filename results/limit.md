@@ -12,6 +12,10 @@ an advantage. A single load generator and one outstanding request per
 connection can leave the server waiting between bursts. With enough work
 per batch, RattleKV handled more membership checks per second than Redis.
 
+The [polling comparison](wakeup.md) repeats the fixed-position test
+with the same RattleKV executable in three modes, reporting CPU time,
+run queue delay and voluntary switches alongside p99.
+
 ## Is set iteration slower?
 
 [Five rounds of samples](limit.json) compare Redis 7.2.4 with the original

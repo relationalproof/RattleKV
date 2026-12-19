@@ -140,6 +140,16 @@ After blocking, the next window resets to one attempt for a single socket or
 four for a batch. A zero timeout during expiry cleanup bypasses polling
 retries. The `poll_window` contract checks the cap, doubling and reset rules.
 
+The experimental `RATTLEKV_POLL_BUDGET=credit` mode starts with one
+probe. Each nonblocking wait consumes one attempt and each ready socket
+adds six, up to 32 total. A lone socket after a blocking wait therefore
+starts with six. An expiry timeout resets the window to one. As in the
+other modes, an immediate collector pass leaves the window unchanged.
+The `poll_credit` contract checks the update and both bounds, including
+when the caller supplies values larger than an epoll batch. The
+[socket tests](../tests/check.py) alternate 16 partially written requests
+with a single completed frame and verify that the server sleeps again.
+
 ## Verification
 
 The O3 build checks the contracts in [bounds.rt](../src/bounds.rt) using the AnTT
@@ -244,6 +254,11 @@ The [List benchmark](../tests/list_bench.py) checks every pushed value
 outside the timed interval and the absence of the key after the last pop.
 The [LIMIT investigation](../results/limit.md) compares fixed match
 positions and different numbers of load generators.
+
+The [wakeup benchmark](../tests/wakeup_bench.py) runs each command across all
+modes in rotating order, with 16 connections and a fixed stop for SINTERCARD
+LIMIT 10. It reports throughput, p99, CPU per request, time waiting for a CPU
+and voluntary context switches. See the [comparison](../results/wakeup.md).
 
 The [GET benchmark](../tests/get_bench.py) runs reads alone. It verifies all
 preloaded values before warmup and after each timed case. Multiple

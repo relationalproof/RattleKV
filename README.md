@@ -151,7 +151,7 @@ Redis data types, scripting, replication and clustering are outside the current 
   a deque and the element order and length after a single push or pop.
 - [Bounds and command contracts](src/bounds.rt) cover decimal length parsing,
   bulk payload endpoints, string growth, MSET pair counts, the NX/XX decision
-  and the adaptive polling window.
+  and the bounds and update rules for both adaptive polling modes.
 - [Differential and integration tests](tests/check.py) exercise the full server.
   The suite compares 44,099 RESP2 replies with Redis. For unordered replies,
   it validates framing and compares hash pairs or set members. Tests cover
@@ -165,7 +165,7 @@ memory behavior and polling controls.
 ### Run the checks
 
 After building RattleKV, the following commands build the pinned Redis
-reference locally, run both servers on temporary ports and check fourteen
+reference locally, run both servers on temporary ports and check sixteen
 deliberately broken implementations against their expected proof failures.
 You need Python 3.10+, curl, tar, sha256sum, GNU make and a C toolchain.
 
@@ -176,6 +176,13 @@ python3 tests/proofs.py
 ```
 
 ## Performance
+
+The [wakeup comparison](results/wakeup.md) measures unpipelined
+SINTERCARD LIMIT 10 with a fixed scan length. Adaptive polling (`auto`)
+led Redis by 3.0% and 1.4% in two runs, winning five of eight rounds in
+each. It used 14–21% more server CPU per query than the default. The
+experimental `credit` mode reduced voluntary switches with a smaller
+CPU increase, but its throughput gains varied.
 
 The [List benchmark](results/lists.md) compares a FIFO queue with Redis
 OSS 7.2.4. With 16 loopback connections and pipeline depth 16, RattleKV
@@ -194,16 +201,22 @@ Earlier measurements cover [set operations](results/sets.md),
 These runs share a host with other workloads. RattleKV defaults to
 four nonblocking epoll probes during bursts.
 
-To try adaptive polling, start the server with the following setting.
+To try adaptive polling, choose one of the following settings. The
+`auto` mode doubles its probe limit after a hit. The experimental
+`credit` mode carries unused probes forward and adds six per ready
+socket, up to 32. Both modes sleep when they exhaust their probes.
 
 ```sh
 RATTLEKV_POLL_BUDGET=auto ./bazel-bin/rattlekv 6380
+# Or run the server with a smaller cap
+RATTLEKV_POLL_BUDGET=credit ./bazel-bin/rattlekv 6380
 ```
 
 To compare polling modes locally, install Linux `taskset` and select two
 logical CPUs on separate physical cores. The harness starts its own servers.
 
 ```sh
+python3 tests/wakeup_bench.py --server-cpu 9 --client-cpu 14
 python3 tests/list_bench.py --server-cpu 9 --client-cpu 14
 python3 tests/get_bench.py --server-cpu 9 --client-cpu 14 --poll-budgets 8 auto
 python3 tests/bench.py --server-cpu 9 --client-cpu 14 --set --compare-auto --rounds 6

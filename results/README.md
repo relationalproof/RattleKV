@@ -1,6 +1,7 @@
 # Hash and string performance vs Redis 7.2.4
 
-See the [List benchmarks](lists.md), [set benchmarks](sets.md) and
+See the [wakeup comparison](wakeup.md), [List benchmarks](lists.md),
+[set benchmarks](sets.md) and
 [SINTERCARD LIMIT investigation](limit.md) for later measurements.
 
 At depth 16, adaptive RattleKV led Redis in every round of HSET, HGET,
