@@ -1,109 +1,83 @@
-# Latency, CPU cost and expiry backlogs
+# Adaptive polling vs Redis 7.2.4
 
-On the single load generator workload at depth 1, RattleKV used 19.1%
-less CPU time per command than its previous build and 17.7% less than
-Redis. This came with a throughput tradeoff. SET lost all six rounds
-against Redis and five against the previous build. GET's median rate
-exceeded Redis's by 9.6% but won only two rounds. At depth 16 both
-operations beat Redis in all six rounds.
+With a single load generator and no pipelining, adaptive polling beat Redis
+and the default RattleKV mode in all four rounds of SET and GET. The tradeoff
+was server CPU time. Adaptive polling used 34.6% more CPU per command than
+the default mode and 3.7% more than Redis. The default remains four probes
+during bursts. Try `RATTLEKV_POLL_BUDGET=auto` when latency matters more
+than CPU use.
 
 ## One load generator
 
-[Raw samples](polling.json) include latency percentiles from the Redis
-benchmark client. At depth 1 each connection has one outstanding command.
-At larger depths latency measures time until the
-[first readable event](https://github.com/redis/redis/blob/7.2.4/src/redis-benchmark.c#L487-L490).
-The p99 columns are medians of the per-run percentiles.
+[Raw samples](auto.json) show median rates of 357,304 SETs/s and 358,423
+GETs/s with adaptive polling at depth 1. These rates were 2.3% and 3.4%
+above Redis and 5.0% and 4.2% above the default. The median p99 for both
+operations fell from 39 µs with the default to 31 µs with adaptive polling.
 
-| Depth | Server | SET/s | GET/s | CPU µs/cmd | SET p99 (µs) | GET p99 (µs) |
+| Depth | Build and mode | SET/s | GET/s | CPU µs/cmd | SET p99 (µs) | GET p99 (µs) |
 |---:|---|---:|---:|---:|---:|---:|
-| 1 | Redis | 292,233 | 255,132 | 2.219 | 67 | 107 |
-| 1 | Baseline | 301,316 | 284,827 | 2.256 | 51 | 55 |
-| 1 | RattleKV | 247,474 | 279,556 | 1.825 | 55 | 51 |
-| 16 | Redis | 2,001,422 | 2,733,715 | 0.383 | 371 | 235 |
-| 16 | Baseline | 3,694,808 | 3,694,556 | 0.196 | 127 | 91 |
-| 16 | RattleKV | 4,060,918 | 3,746,383 | 0.150 | 91 | 95 |
+| 1 | Redis 7.2.4 | 349,241 | 346,511 | 1.850 | 43 | 43 |
+| 1 | Previous | 339,561 | 341,588 | 1.431 | 35 | 39 |
+| 1 | Default | 340,136 | 343,938 | 1.425 | 39 | 39 |
+| 1 | Adaptive | 357,304 | 358,423 | 1.919 | 31 | 31 |
+| 16 | Redis 7.2.4 | 2,818,899 | 3,284,081 | 0.281 | 119 | 103 |
+| 16 | Previous | 4,571,434 | 4,571,434 | 0.125 | 39 | 39 |
+| 16 | Default | 4,561,152 | 4,571,434 | 0.125 | 39 | 39 |
+| 16 | Adaptive | 4,750,594 | 4,705,882 | 0.158 | 39 | 39 |
 
-Host CPU utilization ranged from 11% to 83% across these measurements.
-The median SET p99 increased from 51 to 55 µs against the previous build.
-GET p99 decreased from 55 to 51 µs. These small changes do not establish
-a general latency improvement. The previous poll budget is still available
-with `RATTLEKV_POLL_BUDGET=128`.
+At depth 16 the two RattleKV modes had the same median p99. Adaptive polling
+raised SET and GET throughput by 4.2% and 2.9% at a 26.0% CPU cost increase.
+For pipelines the Redis benchmark client times the
+[first readable event](https://github.com/redis/redis/blob/7.2.4/src/redis-benchmark.c#L487-L490).
+This can precede the last reply. Host utilization ranged from 6% to 23%.
 
 ## Two load generators
 
-[Raw samples](polling-split.json) use two independent benchmark processes
-with eight connections each, still 16 total. Rates count both clients'
-commands over the wall time from launch until both exit. Worker percentiles
-are kept separately. Compare rates within this table because timing includes
-startup and shutdown.
+[Raw samples](auto-split.json) use two independent benchmark processes.
+Each has eight connections and half the total request count. Throughput
+includes both processes' startup and shutdown. Worker percentiles remain
+separate. Compare modes within each table because timing methods differ.
 
-| Depth | Server | SET/s | GET/s | CPU µs/cmd |
+| Depth | Build and mode | SET/s | GET/s | CPU µs/cmd |
 |---:|---|---:|---:|---:|
-| 1 | Redis | 376,036 | 376,951 | 1.756 |
-| 1 | Baseline | 449,377 | 475,955 | 1.256 |
-| 1 | RattleKV | 392,904 | 412,827 | 1.462 |
+| 1 | Redis 7.2.4 | 453,476 | 463,961 | 1.363 |
+| 1 | Previous | 528,191 | 531,978 | 1.038 |
+| 1 | Default | 531,811 | 523,618 | 1.050 |
+| 1 | Adaptive | 532,648 | 521,037 | 1.056 |
 
-With two generators, SET and GET each beat Redis in five out of six
-rounds. Median throughput was 4.5% and 9.5% higher respectively. Against
-the previous RattleKV build both medians fell, by 12.6% and 13.3%, and
-CPU cost rose 16.4%. Host utilization ranged from 10% to 91%. The lower
-cost observed with one generator did not carry over to this workload.
+Both modes beat Redis in every round for both commands. Default mode
+led Redis by 17.3% for SET and 12.9% for GET. Switching to adaptive
+polling changed the default rates by +0.2% and −0.5%, with 0.6% higher
+CPU time per command. This run gives little reason to spend extra time
+polling with two generators. Host utilization ranged from 8% to 22%.
 
-## First response with expired keys waiting for collection
+## Method
 
-[Raw samples](backlog.json) measure a separate overload scenario.
-The [test](../tests/expiry_bench.py) loads 65,536 keys with one-second
-deadlines, then pauses only its own child server with SIGSTOP. It queues
-a PING followed by expired-key reads and conditional writes, waits 1.05 s
-and resumes the child. The clock starts immediately before SIGCONT and
-stops on receipt of the complete PONG. The pause is excluded. Scheduling,
-queued work and client wakeup are included. The test checks that stale
-values are invisible and new values survive.
+- **Previous** is the published RattleKV build at `a4c8dfb`.
+- **Default** and **Adaptive** use the same O3 executable built from
+  `f610d3e`. The default budget is four probes during bursts. Adaptive
+  polling doubles the window on a hit up to 128, then resets after sleeping.
+  The [polling guide](../docs/internals.md#polling-and-cpu-usage) gives the
+  precise rules and available overrides.
+- **Redis** is Redis OSS 7.2.4 built with its default optimization and jemalloc.
 
-| Server | Minimum (ms) | Median (ms) | Maximum (ms) |
-|---|---:|---:|---:|
-| Redis | 26.424 | 26.571 | 27.551 |
-| Baseline | 13.238 | 16.632 | 23.391 |
-| RattleKV | 0.148 | 0.159 | 0.667 |
+All four ran sequentially on CPU 9 of a shared AMD Ryzen AI Max+ 395.
+CPU 14 generated load, with CPU 11 added in the split run. All are on
+different physical cores. Starting position rotated through all four
+candidates. Each table reports medians of four rounds. CPU time combines
+SET and GET and excludes the client. Small margins may vary on another run.
 
-The earlier build drained every due timer before dispatching a command.
-The current build collects at most 64 timers before giving ready sockets
-another turn, with on-access checks for commands that touch expired keys.
-The median first response fell from 16.632 ms to 0.159 ms. Collection
-continues after this reply. The test measures neither total cleanup time
-nor ordinary PING latency.
-
-## Conditions
-
-All three servers ran sequentially on CPU 9 of a shared AMD Ryzen AI Max+
-395. The load generator used CPU 14, and the split run also used CPU 11.
-They are separate physical cores. Other work was active on CPU 12 during
-the initial checks, so these runs use different affinities from the
-[previous throughput report](throughput.md). Each comparison uses the
-same affinities and workload across servers. The starting order rotated
-over six rounds. The tables show medians over those rounds. The raw
-samples record host utilization during each SET and GET case.
-
-Baseline is RattleKV at `c760f6c` with the previous polling limit of 128.
-The new build at `26baf6f` allows four polls. Both use O3. Other changes
-include shorter RESP parsing for small arrays, new string and expiry
-commands, and incremental expiry collection. The comparisons cover the
-whole builds. Redis OSS 7.2.4 uses its optimized build with jemalloc.
-
-Each throughput test used 16 persistent loopback TCP connections, disabled
-persistence and 10,000 preloaded keys without expiry. Redis benchmark
-randomly selected keys and used 64-byte values. Each operation ran for
-400,000 commands at depth 1 or 2,000,000 at depth 16 after a separate 20%
-warmup. The harness read back every value after each case. CPU time
-combines both operations and excludes client CPU. These are short local
-tests on a shared machine. Differences between small numbers of samples
-can change substantially with scheduling.
+Every candidate used 16 persistent TCP loopback connections, 10,000
+preloaded keys without expiry, 64-byte values and disabled persistence.
+The client selected keys at random and sent 400,000 requests per operation
+at depth 1 and 2,000,000 at depth 16 after a separate 20% warmup. The
+harness checked the entire key space after each case outside the timed
+interval. These measurements cover SET and GET only.
 
 ## Reproduce
 
-See the [build requirements](../README.md). Adjust all CPU arguments
-together to select separate physical cores on another host.
+See the [build requirements](../README.md). Select three logical CPUs
+on distinct physical cores and run the following from the project root.
 
 ```sh
 unset RATTLEKV_POLL_BUDGET
@@ -111,12 +85,15 @@ unset RATTLEKV_POLL_BUDGET
 ./build-redis.sh
 python3 tests/check.py
 old=$(mktemp -d)
-git archive c760f6c | tar -x -C "$old"
+git archive a4c8dfb | tar -x -C "$old"
 RATTLE_DIR="$(realpath "${RATTLE_DIR:-../../rattle/rattle}")" "$old/build.sh"
 base="$old/bazel-bin/rattlekv"
 python3 tests/bench.py --server-cpu 9 --client-cpu 14 --baseline "$base" \
-  --rounds 6 --pipelines 1 16 --output build/polling.json
-python3 tests/expiry_bench.py --server-cpu 9 --baseline "$base" --output build/backlog.json
+  --compare-auto --rounds 4 --pipelines 1 16 --output build/auto.json
 python3 tests/bench.py --server-cpu 9 --client-cpu 14 --baseline "$base" \
-  --extra-client-cpu 11 --split-clients --rounds 6 --pipelines 1 --output build/polling-split.json
+  --compare-auto --rounds 4 --pipelines 1 --split-clients --extra-client-cpu 11 \
+  --output build/auto-split.json
 ```
+
+See the earlier [expiry backlog experiment](polling.md) and
+[deep pipeline measurements](throughput.md) for other workloads.

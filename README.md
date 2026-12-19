@@ -83,9 +83,10 @@ replication and clustering are outside the current scope.
   removal against Rattle's standard library map model. Updating or removing
   one key preserves the values of all other keys.
 - [Bounds and command contracts](src/bounds.rt) cover decimal length parsing,
-  bulk payload endpoints, string growth, MSET pair counts and the NX/XX decision.
+  bulk payload endpoints, string growth, MSET pair counts, the NX/XX decision
+  and the adaptive polling window.
 - [Differential and integration tests](tests/check.py) exercise the full server.
-  The suite compares 12,270 RESP2 replies with Redis and checks concurrent
+  The suite compares 19,143 RESP2 replies with Redis and checks concurrent
   writes, backpressure, expiration and pipelines up to depth 512.
 
 The proofs cover specific functions. Network handling, complete command
@@ -96,7 +97,7 @@ memory behavior and polling controls.
 ### Run the checks
 
 After building RattleKV, the following commands build the pinned Redis
-reference locally, run both servers on temporary ports and check five
+reference locally, run both servers on temporary ports and check six
 deliberately broken implementations against their expected proof failures.
 You need Python 3.10+, curl, tar, sha256sum, GNU make and a C toolchain.
 
@@ -108,21 +109,35 @@ python3 tests/proofs.py
 
 ## Performance
 
-These are median commands per second over six rounds on a shared host.
-Each server ran on one CPU. One load generator used 16 loopback connections,
-10,000 preloaded keys and 64-byte values with persistence disabled.
-
-| Pipeline depth | Redis SET/s | RattleKV SET/s | Redis GET/s | RattleKV GET/s |
-| ---: | ---: | ---: | ---: | ---: |
-| 1 | 292,233 | 247,474 | 255,132 | 279,556 |
-| 16 | 2,001,422 | 4,060,918 | 2,733,715 | 3,746,383 |
-
-Without pipelining, Redis won all six SET rounds and four GET rounds.
-At depth 16, RattleKV won all six rounds for both commands. The
-[benchmark report](results/README.md) includes raw samples, CPU cost,
-latency, expiry backlogs and reproduction commands. To run a local comparison,
-choose two logical CPUs on separate physical cores and install Linux `taskset`.
+RattleKV defaults to four nonblocking epoll probes during bursts. Try
+adaptive polling for latency-sensitive clients on a dedicated core.
 
 ```sh
-python3 tests/bench.py --server-cpu 9 --client-cpu 14 --rounds 6
+RATTLEKV_POLL_BUDGET=auto ./bazel-bin/rattlekv 6380
+```
+
+With one load generator and no pipelining, adaptive mode reduced the median
+p99 from 39 to 31 µs for both commands at a 34.6% increase in server CPU time
+per command over the default. With two load generators, both modes beat
+Redis in all four rounds and performed similarly to each other.
+
+| Pipeline depth | Server | SET/s | GET/s | CPU µs/command |
+| ---: | --- | ---: | ---: | ---: |
+| 1 | Redis 7.2.4 | 349,241 | 346,511 | 1.850 |
+| 1 | RattleKV default | 340,136 | 343,938 | 1.425 |
+| 1 | RattleKV adaptive | 357,304 | 358,423 | 1.919 |
+| 16 | Redis 7.2.4 | 2,818,899 | 3,284,081 | 0.281 |
+| 16 | RattleKV default | 4,561,152 | 4,571,434 | 0.125 |
+| 16 | RattleKV adaptive | 4,750,594 | 4,705,882 | 0.158 |
+
+The table shows medians from four rounds on a shared host. Each server ran
+on one CPU with persistence disabled. One load generator used 16 loopback
+connections, 10,000 preloaded keys and 64-byte values. The
+[benchmark report](results/README.md) includes raw samples and the
+[expiry backlog experiment](results/polling.md). To compare both polling
+modes locally, install Linux `taskset` and select two logical CPUs on
+separate physical cores.
+
+```sh
+python3 tests/bench.py --server-cpu 9 --client-cpu 14 --compare-auto --rounds 4
 ```
