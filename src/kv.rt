@@ -4,21 +4,29 @@ use std::collections::HashMap;
 ghost { from Rattle.core.specs.Traits.Cmp use list_eq };
 ghost { from Rattle.std.specs.Collections.Hashed use is_some, lookup, referent };
 
-pub type Rows = HashMap<Vec<u8>, Vec<u8>>;
+pub type Fields = HashMap<Vec<u8>, Vec<u8>>;
 
-pub fn get<'a>(rows: &'a Rows, key: &[u8]) -> Option<&'a Vec<u8>>
+#[derive(Drop)]
+pub enum Value {
+    Bytes(Vec<u8>),
+    Hash(Box<Fields>),
+}
+
+pub type Rows = HashMap<Vec<u8>, Value>;
+
+pub fn get<'a, V>(rows: &'a HashMap<Vec<u8>, V>, key: &[u8]) -> Option<&'a V>
     ensures { referent result ≡ lookup rows.now (list_eq eqb key.now) }
 {
     rows.get(key)
 }
 
-pub fn exists(rows: &Rows, key: &[u8]) -> bool
+pub fn exists<V>(rows: &HashMap<Vec<u8>, V>, key: &[u8]) -> bool
     ensures { result ≡ is_some (lookup rows.now (list_eq eqb key.now)) }
 {
     rows.contains_key(key)
 }
 
-pub fn remove(rows: &mut Rows, key: &[u8]) -> Option<Vec<u8>>
+pub fn remove<V>(rows: &mut HashMap<Vec<u8>, V>, key: &[u8]) -> Option<V>
     ensures previous { result ≡ lookup rows.old (list_eq eqb key.now) }
     ensures deleted { lookup rows.new (list_eq eqb key.now) ≡ None }
     ensures others { (q : List ℕ) → list_eq eqb key.now q ≡ false → lookup rows.new (list_eq eqb q) ≡ lookup rows.old (list_eq eqb q) }
@@ -37,12 +45,15 @@ fn overwrite(value: &mut Vec<u8>, data: &[u8])
 }
 
 pub fn put(rows: &mut Rows, key: &[u8], data: &[u8])
-    ensures stored { lookup rows.new (list_eq eqb key.now) ≡ Some data.now }
+    ensures stored { lookup rows.new (list_eq eqb key.now) ≡ Some (types.kv-Value.Bytes data.now) }
     ensures others { (q : List ℕ) → list_eq eqb key.now q ≡ false → lookup rows.new (list_eq eqb q) ≡ lookup rows.old (list_eq eqb q) }
 {
     if let Some(value) = rows.get_mut(key) {
-        overwrite(value, data);
+        match value {
+            Value::Bytes(bytes) => overwrite(bytes, data),
+            Value::Hash(_) => *value = Value::Bytes(data.to_vec()),
+        }
         return;
     }
-    rows.insert(key.to_vec(), data.to_vec());
+    rows.insert(key.to_vec(), Value::Bytes(data.to_vec()));
 }

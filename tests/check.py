@@ -13,6 +13,10 @@ from support import REDIS, bulk, connect, frame, receive, running_server, server
 def commands():
     rng = random.Random(723)
     keys = [b"", b"a\r\n", b"\0\xff"] + [rng.randbytes(7) for _ in range(80)]
+    yield from [(b"TYPE",), (b"TYPE", b"key", b"extra"), (b"type", b"\0type"),
+                (b"SET", b"\0type", b""), (b"tYpE", b"\0type"),
+                (b"EXPIRE", b"\0type", b"0"), (b"TYPE", b"\0type"),
+                (b"INCR", b"\0type"), (b"TYPE", b"\0type"), (b"DEL", b"\0type")]
     yield from [(b"PING",), (b"ping", b""), (b"ECHO", b"\r\n\0\xff"),
                 (b"get",), (b"set", b"k"), (b"DEL",), (b"PING", b"a", b"b"),
                 (b"ECHO",), (b"SET", b"", b""), (b"GET", b""),

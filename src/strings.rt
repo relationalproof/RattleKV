@@ -56,6 +56,9 @@ pub fn extended(db: &mut Store, args: &[&[u8]], now: i64, set: bool, out: &mut V
     };
     let present = kv::exists(&db.rows, key);
     // GETEX checks key existence before validating the numeric argument.
+    if !set && matches!(kv::get(&db.rows, key), Some(kv::Value::Hash(_))) {
+        return out.extend_from_slice(crate::WRONG_TYPE);
+    }
     if !set && !present { return out.extend_from_slice(b"$-1\r\n"); }
     let mut deadline = None;
     let mut base = now;
@@ -65,7 +68,7 @@ pub fn extended(db: &mut Store, args: &[&[u8]], now: i64, set: bool, out: &mut V
         deadline = positive_deadline(unit, bytes, base, name, out);
         if deadline.is_none() { return; }
     }
-    if !set || opts.get { crate::get(db, key, out); }
+    if (!set || opts.get) && !crate::get(db, key, out) { return; }
     if set {
         if (opts.nx || opts.xx) && !bounds::may_set(opts.nx, present) {
             if !opts.get { out.extend_from_slice(b"$-1\r\n"); }
@@ -123,9 +126,11 @@ pub fn range(db: &Store, args: &[&[u8]], out: &mut Vec<u8>) {
         (Some(a), Some(b)) => (a, b),
         _ => return out.extend_from_slice(integer::INVALID),
     };
+    let value = kv::get(&db.rows, args[1]);
+    if matches!(value, Some(kv::Value::Hash(_))) { return out.extend_from_slice(crate::WRONG_TYPE); }
     // Redis rejects a reversed negative range before clamping both ends.
     if start < 0 && start > end { return crate::bulk(out, b""); }
-    if let Some(data) = kv::get(&db.rows, args[1]) {
+    if let Some(kv::Value::Bytes(data)) = value {
         let first = index(start, data.len());
         let last = index(end, data.len());
         if first < data.len() && first <= last {
@@ -140,17 +145,20 @@ pub fn range(db: &Store, args: &[&[u8]], out: &mut Vec<u8>) {
 pub fn patch(db: &mut Store, args: &[&[u8]], append: bool, out: &mut Vec<u8>) {
     let key = args[1];
     let data = args[args.len() - 1];
-    let current = db.rows.get_mut(key);
-    let len = current.as_ref().map_or(0, |v| v.len());
-    let offset = if append {
-        len
-    } else {
+    let position = if append { None } else {
         match integer::parse(args[2]) {
-            Some(n) if n >= 0 => n as usize,
+            Some(n) if n >= 0 => Some(n as usize),
             Some(_) => return out.extend_from_slice(b"-ERR offset is out of range\r\n"),
             None => return out.extend_from_slice(integer::INVALID),
         }
     };
+    let current = match db.rows.get_mut(key) {
+        Some(kv::Value::Bytes(bytes)) => Some(bytes),
+        Some(kv::Value::Hash(_)) => return out.extend_from_slice(crate::WRONG_TYPE),
+        None => None,
+    };
+    let len = current.as_ref().map_or(0, |v| v.len());
+    let offset = position.unwrap_or(len);
     if !append && data.is_empty() {
         return write!(out, ":{}\r\n", len).unwrap();
     }
@@ -170,7 +178,7 @@ pub fn patch(db: &mut Store, args: &[&[u8]], append: bool, out: &mut Vec<u8>) {
     } else {
         let mut value = vec![0u8; offset];
         value.extend_from_slice(data);
-        db.rows.insert(key.to_vec(), value);
+        db.rows.insert(key.to_vec(), kv::Value::Bytes(value));
     }
     write!(out, ":{}\r\n", len.max(end)).unwrap();
 }

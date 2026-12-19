@@ -14,6 +14,9 @@ use std::net::{TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
 
 use expiry::{Store, Time};
+use kv::Value;
+
+const WRONG_TYPE: &[u8] = b"-WRONGTYPE Operation against a key holding the wrong kind of value\r\n";
 
 fn bulk(out: &mut Vec<u8>, value: &[u8]) {
     // Allow 20 digits for a 64-bit length. Encode backwards
@@ -41,11 +44,17 @@ fn wrong(out: &mut Vec<u8>, name: &str) {
     write!(out, "-ERR wrong number of arguments for '{}' command\r\n", name).unwrap();
 }
 
-fn get(db: &Store, key: &[u8], out: &mut Vec<u8>) {
+// Return false on a type error so GETSET and GETDEL leave the key intact.
+fn get(db: &Store, key: &[u8], out: &mut Vec<u8>) -> bool {
     match kv::get(&db.rows, key) {
-        Some(value) => bulk(out, value),
+        Some(Value::Bytes(value)) => bulk(out, value),
+        Some(Value::Hash(_)) => {
+            out.extend_from_slice(WRONG_TYPE);
+            return false;
+        }
         None => out.extend_from_slice(b"$-1\r\n"),
     }
+    true
 }
 
 fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
@@ -68,7 +77,11 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         strings::patch(db, args, false, out);
     } else if cmd.eq_ignore_ascii_case(b"STRLEN") {
         if n != 2 { return wrong(out, "strlen"); }
-        let len = kv::get(&db.rows, args[1]).map_or(0, |data| data.len());
+        let len = match kv::get(&db.rows, args[1]) {
+            Some(Value::Bytes(bytes)) => bytes.len(),
+            Some(Value::Hash(_)) => return out.extend_from_slice(WRONG_TYPE),
+            None => 0,
+        };
         write!(out, ":{}\r\n", len).unwrap();
     } else if cmd.eq_ignore_ascii_case(b"GETRANGE") || cmd.eq_ignore_ascii_case(b"SUBSTR") {
         if n != 4 {
@@ -77,11 +90,11 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         strings::range(db, args, out);
     } else if cmd.eq_ignore_ascii_case(b"GETSET") {
         if n != 3 { return wrong(out, "getset"); }
-        get(db, args[1], out);
+        if !get(db, args[1], out) { return; }
         db.put(args[1], args[2]);
     } else if cmd.eq_ignore_ascii_case(b"GETDEL") {
         if n != 2 { return wrong(out, "getdel"); }
-        get(db, args[1], out);
+        if !get(db, args[1], out) { return; }
         db.remove(args[1]);
     } else if cmd.eq_ignore_ascii_case(b"SETEX") || cmd.eq_ignore_ascii_case(b"PSETEX") {
         strings::setex(db, args, now, cmd.eq_ignore_ascii_case(b"PSETEX"), out);
@@ -92,7 +105,10 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         if n < 2 { return wrong(out, "mget"); }
         write!(out, "*{}\r\n", n - 1).unwrap();
         for i in 1..n {
-            get(db, args[i], out);
+            match kv::get(&db.rows, args[i]) {
+                Some(Value::Bytes(bytes)) => bulk(out, bytes),
+                _ => out.extend_from_slice(b"$-1\r\n"),
+            }
         }
     } else if cmd.eq_ignore_ascii_case(b"MSET") || cmd.eq_ignore_ascii_case(b"MSETNX")
         || cmd.eq_ignore_ascii_case(b"SETNX") {
@@ -118,6 +134,13 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         }
         if nx { out.extend_from_slice(b":1\r\n"); }
         else { out.extend_from_slice(b"+OK\r\n"); }
+    } else if cmd.eq_ignore_ascii_case(b"TYPE") {
+        if n != 2 { return wrong(out, "type"); }
+        match kv::get(&db.rows, args[1]) {
+            Some(Value::Bytes(_)) => out.extend_from_slice(b"+string\r\n"),
+            Some(Value::Hash(_)) => out.extend_from_slice(b"+hash\r\n"),
+            None => out.extend_from_slice(b"+none\r\n"),
+        }
     } else if cmd.eq_ignore_ascii_case(b"TTL") {
         if n != 2 { return wrong(out, "ttl"); }
         write!(out, ":{}\r\n", db.ttl(args[1], now, Time::Seconds)).unwrap();
