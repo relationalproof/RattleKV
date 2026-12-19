@@ -1,0 +1,67 @@
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -493,7 +493,64 @@
+     e.kind() == io::ErrorKind::WouldBlock || e.kind() == io::ErrorKind::Interrupted
+ }
+
++// Disposable, single-threaded SINTERCARD probe. Reproduce the 64-byte
++// benchmark members and choose hits in the smaller map's iteration order.
++fn probe_member(mut n: usize) -> [u8; 64] {
++    let mut name = [b'x'; 64];
++    name[..7].copy_from_slice(b"member:");
++    for i in 0..12 {
++        name[63 - i] = b'0' + (n % 10) as u8;
++        n /= 10;
++    }
++    name
++}
++
++fn card_probe(rank: usize, iterations: usize) {
++    use std::hint::black_box;
++    assert!(rank == 10 || rank == 21 || rank == 100);
++    let mut small = kv::Members::new();
++    let mut large = kv::Members::new();
++    for i in 9500..10500 { kv::add_member(&mut small, &probe_member(i)); }
++    let step = rank / 10;
++    let mut hit = [false; 1000];
++    for (i, (name, _)) in small.iter().enumerate() {
++        let mut n = 0;
++        for b in &name[52..] { n = n * 10 + (*b - b'0') as usize; }
++        hit[n - 9500] = if rank == 21 && (i == 19 || i == 20) { i == 20 }
++                        else { (i + 1) % step == 0 };
++    }
++    for i in 0..1000 {
++        if hit[i] { kv::add_member(&mut large, &probe_member(i + 9500)); }
++    }
++    assert!(large.len() == 1000 / step);
++    for i in 0..10000 - 1000 / step { kv::add_member(&mut large, &probe_member(i + 20000)); }
++    let mut matches = 0;
++    for (i, (name, _)) in small.iter().enumerate() {
++        if kv::exists(&large, name) {
++            matches += 1;
++            if matches == 10 { assert!(i + 1 == rank); }
++        }
++    }
++    assert!(matches == 1000 / step && large.len() == 10000);
++    let mut db = Store::new();
++    kv::put_set(&mut db.rows, b"large", large);
++    kv::put_set(&mut db.rows, b"small", small);
++    let args: &[&[u8]] = &[b"SINTERCARD", b"2", b"large", b"small", b"LIMIT", b"10"];
++    let mut out = Vec::new();
++    for _ in 0..iterations {
++        out.clear();
++        sets::cardinality(black_box(&db), black_box(args), &mut out);
++        assert!(&out[..] == b":10\r\n");
++    }
++}
++
+ fn main() -> io::Result<()> {
++    if std::env::args().nth(1).unwrap() == "probe" {
++        let rank = std::env::args().nth(2).unwrap().parse::<usize>().unwrap();
++        let iterations = std::env::args().nth(3).unwrap().parse::<usize>().unwrap();
++        card_probe(rank, iterations);
++        return Ok(());
++    }
+     let port = std::env::args().nth(1).unwrap_or_else(|| "6380".to_string());
+     let listener = TcpListener::bind(("127.0.0.1", port.parse::<u16>().expect("invalid port")))?;
+     let poll_budget = match std::env::var("RATTLEKV_POLL_BUDGET") {
