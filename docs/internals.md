@@ -493,11 +493,14 @@ copies the previous bytes into the output before replacing them. A
 failed NX or XX condition leaves the deadline intact. SET validates
 the duration before the old type, while GETEX checks the key and type
 before validating the duration. A standalone SET KEEPTTL refreshes the key,
-then writes without clearing its deadline. A longer option list goes
-through the general parser. The contracts cover individual lookup,
+then writes without clearing its deadline. SET with GET alone or with
+exactly one NX or XX token uses the GETSET handler in either option
+order. All other SET option lists go through the general parser,
+including tokens containing NUL. The contracts cover individual lookup,
 condition and overwrite operations. Protocol tests check
 their composition, including wrong types and competing clients.
-See the [lookup measurements](../results/lookup-reuse.md).
+See the [lookup measurements](../results/lookup-reuse.md) and
+[SET GET comparison](../results/set-get.md).
 
 [Hash writes](../src/hashes.rt) validate the full argument count before
 touching the map. HSET applies its pairs in order within one command.

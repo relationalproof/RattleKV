@@ -262,6 +262,15 @@ python3 tests/proofs.py
 
 ## Performance
 
+[SET GET and its NX and XX forms](results/set-get.md) now use
+24.3–26.6% fewer user instructions than the previous build. At
+pipeline depth 16, median paired throughput was 2.80×, 2.55× and
+2.82× Redis 7.2.4 respectively. Changes against the previous build
+were +7.2%, +0.1% and +8.1%. Plain GET lost 15.2% in the same run.
+No round met the low-interference criteria on this shared host.
+A longer GET repeat on another CPU group showed +3.0% paired
+throughput at depth 16 and −3.8% at depth 1.
+
 [Reusing string lookups](results/lookup-reuse.md) and handling
 standalone SET KEEPTTL directly reduced user instructions by 24.2%
 for GETEX and 31.4% for SET KEEPTTL on resident keys. In six
