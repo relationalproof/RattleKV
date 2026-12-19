@@ -37,7 +37,7 @@ def receive(sock, n):
 
 @contextlib.contextmanager
 def running_server(name, cpu=None, baseline=None, *, poll_budget=None, workers=None, owners=None,
-                   owner_streak=None, hybrid=None, balance=False, locks=False, dispatch=None,
+                   owner_streak=None, hybrid=None, balance=False, locks=False, dispatch=None, buffers=None,
                    stdout=subprocess.DEVNULL):
     with socket.socket() as s:
         s.bind((HOST, 0))
@@ -72,6 +72,11 @@ def running_server(name, cpu=None, baseline=None, *, poll_budget=None, workers=N
         env.pop("RATTLEKV_HYBRID", None)
         env.pop("RATTLEKV_HYBRID_BALANCE", None)
         env.pop("RATTLEKV_DISPATCH", None)
+        env.pop("RATTLEKV_DISPATCH_BUFFERS", None)
+        if buffers is not None:
+            if dispatch is None or buffers not in (1, 2):
+                raise ValueError((dispatch, buffers))
+            env["RATTLEKV_DISPATCH_BUFFERS"] = str(buffers)
         if dispatch is not None:
             if (name not in ("RattleKV", "Baseline") or not 2 <= dispatch <= 64
                     or workers is not None or owners is not None or hybrid is not None):

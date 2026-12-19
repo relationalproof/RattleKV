@@ -488,14 +488,21 @@ fn main() -> io::Result<()> {
         Err(_) => epoll::Budget::Fixed(4),
     };
     let balance = std::env::var("RATTLEKV_HYBRID_BALANCE").ok();
+    let buffers = std::env::var("RATTLEKV_DISPATCH_BUFFERS").ok();
     if let Ok(value) = std::env::var("RATTLEKV_DISPATCH") {
         assert!(balance.is_none() && std::env::var("RATTLEKV_HYBRID").is_err()
                 && std::env::var("RATTLEKV_OWNERS").is_err() && std::env::var("RATTLEKV_WORKERS").is_err(),
                 "RATTLEKV_DISPATCH requires exclusive use of the listener");
         let count = value.parse::<usize>().expect("invalid dispatch count");
         assert!(count >= 2 && count <= 64, "expected 2..64 dispatch threads including the owner");
-        return dispatch::serve(listener, poll_budget, count);
+        let depth = match buffers.as_deref() {
+            None | Some("1") => 1,
+            Some("2") => 2,
+            _ => panic!("expected RATTLEKV_DISPATCH_BUFFERS=1 or 2"),
+        };
+        return dispatch::serve(listener, poll_budget, count, depth);
     }
+    assert!(buffers.is_none(), "RATTLEKV_DISPATCH_BUFFERS requires RATTLEKV_DISPATCH");
     if let Ok(value) = std::env::var("RATTLEKV_HYBRID") {
         assert!(std::env::var("RATTLEKV_WORKERS").is_err() && std::env::var("RATTLEKV_OWNERS").is_err(),
                 "choose only one of hybrid, owners or workers");

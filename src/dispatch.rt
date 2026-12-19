@@ -1,4 +1,4 @@
-// Each epoll loop lends one batch to the store owner. Registrations never
+// Each epoll loop lends up to two batches to the store owner. Registrations never
 // move. Only the originating loop reads, writes or closes these sockets.
 use crate::{Action, Client, Input, Store, accept_client, epoll};
 use std::io;
@@ -13,7 +13,18 @@ struct Batch {
     clients: Vec<(Client, bool)>,
 }
 
-fn frontend(listener: TcpListener, budget: epoll::Budget, worker: usize,
+fn complete(replies: &Receiver<Batch>, poll: &epoll::Poll, clients: &mut [Option<Client>]) -> Batch {
+    let mut batch = replies.recv().expect("store owner exited");
+    while let Some((mut client, more)) = batch.clients.pop() {
+        if let Ok(Action::Keep) = client.deliver(poll, more) {
+            let fd = client.stream.as_raw_fd() as usize;
+            clients[fd] = Some(client);
+        }
+    }
+    batch
+}
+
+fn frontend(listener: TcpListener, budget: epoll::Budget, worker: usize, double: bool,
             submit: SyncSender<Batch>, replies: Receiver<Batch>) -> io::Result<()> {
     let mut poll = epoll::Poll::new(budget)?;
     let listen_fd = listener.as_raw_fd() as u32;
@@ -21,9 +32,17 @@ fn frontend(listener: TcpListener, budget: epoll::Budget, worker: usize,
     let mut clients: Vec<Option<Client>> = Vec::new();
     let mut chunk = [0u8; 65536];
     let mut batch = Batch { worker, clients: Vec::new() };
+    let mut spare = Some(Batch { worker, clients: Vec::new() });
     loop {
         let count = poll.wait(u32::MAX)?;
+        // Split a single ready list. Never wait for another socket to fill
+        // the second buffer. Small turns keep the single handoff.
+        let split = if double && count >= 8 { count / 2 } else { count };
         for i in 0..count {
+            if i == split && !batch.clients.is_empty() {
+                assert!(submit.send(batch).is_ok());
+                batch = spare.take().unwrap();
+            }
             let fd = poll.socket(i);
             if fd == listen_fd {
                 accept_client(&listener, &poll, &mut clients)?;
@@ -41,31 +60,32 @@ fn frontend(listener: TcpListener, budget: epoll::Budget, worker: usize,
                 }
             }
         }
-        if batch.clients.is_empty() { continue; }
-        // Wait for this batch before polling again. This bounds the queue
-        // and prevents a second read on a connection with pending replies.
-        assert!(submit.send(batch).is_ok());
-        batch = replies.recv().expect("store owner exited");
-        while let Some((mut client, more)) = batch.clients.pop() {
-            if let Ok(Action::Keep) = client.deliver(&poll, more) {
-                let fd = client.stream.as_raw_fd() as usize;
-                clients[fd] = Some(client);
-            }
+        // Drain exactly the batches submitted, in FIFO order. The second
+        // half can be empty after accepts, disconnects or partial writes.
+        // All clients are back on this loop before we poll again.
+        if !batch.clients.is_empty() {
+            assert!(submit.send(batch).is_ok());
+            batch = complete(&replies, &poll, &mut clients);
+        }
+        if spare.is_none() {
+            spare = Some(complete(&replies, &poll, &mut clients));
         }
     }
 }
 
-pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize) -> io::Result<()> {
+pub fn serve(listener: TcpListener, budget: epoll::Budget, count: usize, buffers: usize) -> io::Result<()> {
     listener.set_nonblocking(true)?;
-    let (submit, requests) = mpsc::sync_channel::<Batch>(count - 1);
+    // Both queues must hold every outstanding batch, even if the owner
+    // finishes the second while the frontend is still writing the first.
+    let (submit, requests) = mpsc::sync_channel::<Batch>((count - 1) * buffers);
     let mut replies = Vec::new();
     for worker in 0..count - 1 {
         let socket = listener.try_clone()?;
         let tx = submit.clone();
-        let (reply, rx) = mpsc::sync_channel(1);
+        let (reply, rx) = mpsc::sync_channel(buffers);
         replies.push(reply);
         thread::spawn(move || {
-            frontend(socket, budget, worker, tx, rx).expect("dispatch frontend failed");
+            frontend(socket, budget, worker, buffers == 2, tx, rx).expect("dispatch frontend failed");
         });
     }
     drop(submit);
