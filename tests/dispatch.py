@@ -92,7 +92,7 @@ def placement(parse, buffers):
         wait_counts(pid, [21, 21, 22])
 
 
-def burst(port, pid, size, empty=None):
+def burst(port, pid, size, empty=None, increments=32):
     # A single frontend sees all ready sockets together. Queue the entire
     # burst before letting the disposable server return from epoll_wait.
     with ExitStack() as stack:
@@ -109,8 +109,8 @@ def burst(port, pid, size, empty=None):
                     continue
                 tag = bytes([i, 0, 255])
                 key = b"burst" + tag
-                peer.sendall(frame(b"SET", key, b"0") + frame(b"INCR", key) * 32 + frame(b"ECHO", tag))
-                expected[peer] = b"+OK\r\n" + b"".join(b":%d\r\n" % n for n in range(1, 33)) + bulk(tag)
+                peer.sendall(frame(b"SET", key, b"0") + frame(b"INCR", key) * increments + frame(b"ECHO", tag))
+                expected[peer] = b"+OK\r\n" + b"".join(b":%d\r\n" % n for n in range(1, increments + 1)) + bulk(tag)
         finally:
             os.kill(pid, signal.SIGCONT)
         for peer in peers:
@@ -120,6 +120,29 @@ def burst(port, pid, size, empty=None):
                 assert request(peer, b"PING") == b"+PONG\r\n"
             else:
                 assert peer.recv(1) == b""
+
+
+def adaptive_boundaries(port, pid):
+    # Leave each input below the byte threshold while varying the client count.
+    for size in (3, 4, 5, 3):
+        burst(port, pid, size, increments=2)
+    # Cross the byte threshold repeatedly on one socket. A complete command
+    # before a partial frame lets us synchronize before sending the last byte.
+    with connect(port) as peer:
+        key = b"adaptive-counter"
+        assert request(peer, b"SET", key, b"0") == b"+OK\r\n"
+        add = frame(b"INCR", key)
+        overhead = len(add + frame(b"ECHO", b"x" * 100)) - 100
+        for i, size in enumerate((511, 512, 513, 512, 511), 1):
+            tag = bytes([i]) * (size + 1 - overhead)
+            pipeline_data = add + frame(b"ECHO", tag)
+            assert len(pipeline_data[:-1]) == size
+            peer.sendall(pipeline_data[:-1])
+            expected = b":%d\r\n" % i
+            assert receive(peer, len(expected)) == expected
+            peer.sendall(pipeline_data[-1:] + frame(b"PING"))
+            expected = bulk(tag) + b"+PONG\r\n"
+            assert receive(peer, len(expected)) == expected
 
 
 def rolling_tails(port, pid):
@@ -209,6 +232,9 @@ def races(buffers, parse):
         expiry(port, 8)
         print("PASS one frontend, large half-closed pipeline and idle expiry")
 
+        if buffers == "adaptive":
+            adaptive_boundaries(port, pid)
+            print("PASS adaptive client and byte thresholds with incomplete frames")
         if buffers in ("rolling", "adaptive"):
             rolling_tails(port, pid)
             print("PASS overlapping reply-limited pipelines with half closes")
