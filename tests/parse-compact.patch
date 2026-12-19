@@ -1,0 +1,67 @@
+--- a/src/parsed.rt
++++ b/src/parsed.rt
+@@ -6,13 +6,12 @@
+ const ARG_BUDGET: usize = 256;
+
+ struct Frame {
+-    first: u32,
+-    count: u32,
+-    end: u32,
++    first: u16,
++    count: u16,
+ }
+
+ pub struct Parsed {
+-    args: Vec<(u32, u32)>,
++    args: Vec<(u16, u16)>,
+     frames: Vec<Frame>,
+     stops: Vec<usize>,
+ }
+@@ -25,6 +24,12 @@
+     // Parse a prefix per client. Keep the frame limit relative to its
+     // own start. A failed frame never publishes any argument offsets.
+     pub fn record(&mut self, input: &[u8]) {
++        // The final CRLF keeps even an empty payload's end within u16.
++        // Longer reassembled frames use the original parser on the owner.
++        if input.len() > 65536 {
++            self.stops.push(self.frames.len());
++            return;
++        }
+         let limit = self.args.len() + ARG_BUDGET;
+         let mut base = 0;
+         while base < input.len() && self.args.len() < limit {
+@@ -38,8 +43,7 @@
+             for _ in 0..count {
+                 match resp::item(bytes, pos) {
+                     Ok((start, end)) => {
+-                        // At most a pending 1 MiB frame plus a 64 KiB read.
+-                        self.args.push(((base + start) as u32, (base + end) as u32));
++                        self.args.push(((base + start) as u16, (base + end) as u16));
+                         pos = end + 2;
+                     }
+                     Err(_) => break,
+@@ -51,7 +55,7 @@
+             }
+             base += pos;
+             // An epoll turn contains at most 128 clients × 256 arguments.
+-            self.frames.push(Frame { first: first as u32, count: count as u32, end: base as u32 });
++            self.frames.push(Frame { first: first as u16, count: count as u16 });
+         }
+         self.stops.push(self.frames.len());
+     }
+@@ -64,12 +68,13 @@
+             if client.out.len() >= REPLY_TARGET { break; }
+             let count = frame.count as usize;
+             let first = frame.first as usize;
++            let spans = &self.args[first..first + count];
+             for i in 0..count {
+-                let (start, end) = self.args[first + i];
++                let (start, end) = spans[i];
+                 args[i] = &client.input[start as usize..end as usize];
+             }
+             execute(store, &args[..count], &mut client.out);
+-            used = frame.end as usize;
++            used = spans[count - 1].1 as usize + 2;
+         }
+         if used == client.input.len() {
+             client.input.clear();

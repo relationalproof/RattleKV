@@ -10,6 +10,7 @@ from pathlib import Path
 from statistics import median
 
 from owner_bench import DISPATCH_HOT_CASES, PARSE_PAIR, schedule
+from rpop_probe import build
 from shard_bench import pin_threads, thread_ns
 from shard_writes import counter, measure
 from support import ROOT, running_server
@@ -64,15 +65,27 @@ def main():
     parser.add_argument("--server-cpus", type=int, nargs=4, required=True)
     parser.add_argument("--client-cpus", type=int, nargs=4, required=True)
     parser.add_argument("--rounds", type=int, default=6)
+    parser.add_argument("--compact", action="store_true", help="also build a disposable 16-bit index variant")
     parser.add_argument("--output", type=Path, default=Path("build/parse-instructions.json"))
     args = parser.parse_args()
     cpus = {*args.server_cpus, *args.client_cpus}
     if len(cpus) != 8 or not cpus <= os.sched_getaffinity(0) or args.rounds < 1:
         parser.error("choose eight distinct available CPUs and at least one round")
+    if args.compact:
+        with tempfile.TemporaryDirectory(dir=ROOT / "build", prefix="probe_") as tmp:
+            compare(args, build(Path(tmp), "parse-compact.patch"))
+    else:
+        compare(args, None)
+
+
+def compare(args, trial):
+    modes = PARSE_PAIR.copy()
+    if trial is not None:
+        modes.append(("Compact", "Baseline", 4, PARSE_PAIR[-1][-1]))
     rows = []
     for i in range(args.rounds):
-        for (name, kind, _, options), cases in schedule(PARSE_PAIR, i, True, DISPATCH_HOT_CASES):
-            with running_server(kind, ",".join(map(str, args.server_cpus)), **options) as (port, pid):
+        for (name, kind, _, options), cases in schedule(modes, i, True, DISPATCH_HOT_CASES):
+            with running_server(kind, ",".join(map(str, args.server_cpus)), trial, **options) as (port, pid):
                 pin_threads(pid, args.server_cpus, kind)
                 row = sample(port, pid, args.client_cpus, *cases[0])
                 rows.append(dict(round=i + 1, server=name, **row))
@@ -80,9 +93,11 @@ def main():
     report = dict(server_cpus=args.server_cpus, client_cpus=args.client_cpus,
                   rattlekv_sha256=hashlib.sha256((ROOT / "bazel-bin/rattlekv").read_bytes()).hexdigest(),
                   samples=rows)
+    if trial is not None:
+        report["compact_sha256"] = hashlib.sha256(trial.read_bytes()).hexdigest()
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     for case, _, count in DISPATCH_HOT_CASES:
-        for name, *_ in PARSE_PAIR:
+        for name, *_ in modes:
             values = [s["instructions"] for s in rows if s["server"] == name and s["layout"] == case]
             print(case, name, "owner", round(median(x[0] for x in values) / count, 1),
                   "total", round(median(sum(x) for x in values) / count, 1))
