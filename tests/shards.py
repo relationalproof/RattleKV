@@ -29,7 +29,7 @@ def request(sock, *args):
     return read_reply(sock)
 
 
-def distinct_loops(port, pid, stack):
+def distinct_loops(port, pid, stack, loops=4):
     # One descriptor is added to one epoll instance on each successful accept.
     # Keep earlier clients open so descriptor reuse cannot obscure ownership.
     def registrations():
@@ -43,7 +43,7 @@ def distinct_loops(port, pid, stack):
             before = registrations()
         except FileNotFoundError:  # probe closed between listing and reading
             before = {}
-        if len(before) == 4 and sum(before.values()) == 4:
+        if len(before) == loops and sum(before.values()) == loops:
             break
         if time.monotonic() >= deadline:
             raise AssertionError(before)
