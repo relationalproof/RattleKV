@@ -177,6 +177,13 @@ python3 tests/proofs.py
 
 ## Performance
 
+An [optional io_uring build](experiments/uring/README.md) runs the same
+Rattle command engine behind a C driver. The [RPOP comparison](results/uring.md)
+includes Redis and an epoll control in the experimental executable.
+Without pipelining, io_uring beat the standalone epoll server in 8 of
+16 rounds. The default remains epoll. The experimental binary has a
+512-client limit and no end-to-end proof.
+
 The [RPOP profile](results/rpop.md) separates TCP reply time from command
 processing. Earlier list dispatch and a direct scalar pop reduced user
 instructions per RPOP by about 30% at depth 1 and 36% at depth 16.

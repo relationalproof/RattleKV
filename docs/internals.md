@@ -26,6 +26,12 @@ up to 128 bytes of payload, the encoder builds the header, payload and
 trailing CRLF together on the stack and appends them in one operation.
 Larger payloads bypass the extra stack copy.
 
+The [optional io_uring driver](../experiments/uring/README.md) shares
+the request parser and storage implementation. It has different buffer
+ownership and connection limits. The standalone executable does not link
+liburing. See the [transport comparison](../results/uring.md) for the two
+builds and the epoll control.
+
 ## One keyspace, four value types
 
 Each top-level key maps to a single [value](../src/kv.rt). A string holds
