@@ -1,11 +1,14 @@
 """Validate the one- and four-CPU MSET comparisons."""
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
 from owner_bench import schedule
 from parse_instructions import CACHE_EVENTS, CYCLE_EVENTS, HITS, L1
 from recheck import LONG_SPLIT, MSET, SPREAD, background_ttl, requests
-from recheck_report import paired_time, throughput_pairs, validate
+from recheck_report import main, paired_time, throughput_pairs, validate
 
 
 class MsetRecheck(unittest.TestCase):
@@ -14,6 +17,15 @@ class MsetRecheck(unittest.TestCase):
                          [("c", ["a", "b", "Redis"]), ("b", ["a", "Redis"])])
         self.assertEqual(list(throughput_pairs(["a", "b"], False)), [("b", ["a"])])
         self.assertEqual(list(throughput_pairs(["a"], True)), [("a", ["Redis"])])
+
+    def test_three_build_timing_report(self):
+        saved = Path(__file__).resolve().parents[1] / "results" / "short-direct-64.json"
+        with patch("sys.argv", ["recheck_report", "--matched", str(saved)]), redirect_stdout(StringIO()) as out:
+            main()
+        for name in ("short-values", "direct-put"):
+            self.assertIn(f"{name} throughput by matched round", out.getvalue())
+            self.assertIn(f"{name} minus set-get", out.getvalue())
+        self.assertEqual(out.getvalue().count("### Mean changes"), 2)
 
     def test_deadline_survives(self):
         with patch("recheck.connect") as connect:

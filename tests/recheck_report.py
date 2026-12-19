@@ -210,14 +210,17 @@ def main():
                         if base != after:
                             ratio, wins = paired_rate(group, base, after)
                             print("  vs", base, f"{ratio:.3f}x", f"{wins}/{count}")
-        print(f"\n### Mean changes in ns per command, {after} minus {before}\n")
-        print("| Workload | CPUs | Depth | Outcome | Rounds | Elapsed | Main CPU | Main runnable wait | Other |")
-        print("|---|---:|---:|---|---:|---:|---:|---:|---:|")
-        for case, cores, depth in cases:
-            group = [r for r in rows if (r["layout"], r["cores"], r["pipeline"]) == (case, cores, depth)]
-            for label, count, changes in paired_time(group, before, after):
-                values = " | ".join(f"{v:+.1f}" for v in changes)
-                print(f"| {case} | {cores} | {depth} | {label} | {count} | {values} |")
+        for trial in report["sha256"]:
+            if trial == before:
+                continue
+            print(f"\n### Mean changes in ns per command, {trial} minus {before}\n")
+            print("| Workload | CPUs | Depth | Outcome | Rounds | Elapsed | Main CPU | Main runnable wait | Other |")
+            print("|---|---:|---:|---|---:|---:|---:|---:|---:|")
+            for case, cores, depth in cases:
+                group = [r for r in rows if (r["layout"], r["cores"], r["pipeline"]) == (case, cores, depth)]
+                for label, count, changes in paired_time(group, before, trial):
+                    values = " | ".join(f"{v:+.1f}" for v in changes)
+                    print(f"| {case} | {cores} | {depth} | {label} | {count} | {values} |")
     for title, measure, fmt in metrics:
         print(f"\n### {title}\n")
         labels = ["Workload", "CPUs", "Depth", *names, f"{after} vs {before}", "Wins"]
