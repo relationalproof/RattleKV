@@ -1,19 +1,20 @@
 """Check complete MSET comparisons and measurement boundaries."""
 from contextlib import redirect_stdout
 from io import StringIO
+from itertools import permutations
 import unittest
 
-from short_replay import BUILDS, EVENTS, HITS, KEYS, ORDERS, STAGES, report, schedule, validate
+from short_replay import BUILDS, EVENTS, HITS, KEYS, TAG_BUILDS, STAGES, report, schedule, validate
 
 
-def dataset():
+def dataset(builds=BUILDS):
     rows = []
-    for i, keys, stage, name in schedule(6):
+    for i, keys, stage, name in schedule(6, builds):
         counts = dict.fromkeys(EVENTS, 65536)
         counts["cycles"] *= 2 if name == "retained" else 1
         rows.append(dict(round=i, keys=keys, stage=stage, build=name,
                          cpu_ns=65536, wait_ns=0, **counts))
-    return dict(commands=65536, rounds=6, samples=rows, sha256={n: n for n in BUILDS})
+    return dict(commands=65536, rounds=6, samples=rows, sha256={n: n for n in builds})
 
 
 class Replay(unittest.TestCase):
@@ -23,7 +24,20 @@ class Replay(unittest.TestCase):
         for keys in KEYS:
             for stage in STAGES:
                 names = [name for _, k, s, name in rows if (k, s) == (keys, stage)]
-                self.assertEqual({tuple(names[i:i+3]) for i in range(0, 18, 3)}, set(ORDERS))
+                self.assertEqual({tuple(names[i:i+3]) for i in range(0, 18, 3)}, set(permutations(BUILDS)))
+
+    def test_tag_comparison(self):
+        data = dataset(TAG_BUILDS)
+        with self.assertRaises(ValueError):
+            validate(data)
+        data["comparison"] = "tags"
+        with redirect_stdout(StringIO()) as output:
+            report(data)
+        self.assertIn("262144 full byte-minus-word +0.0000 +0.0000 +0.0% 0/6", output.getvalue())
+        self.assertNotIn("packed", output.getvalue())
+        for group in ("strings", "other"):
+            with self.assertRaises(ValueError):
+                validate(dict(data, comparison=group))
 
     def test_paired_cycles(self):
         data = dataset()
