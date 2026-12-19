@@ -21,7 +21,7 @@ DEPTH = 16
 REQUESTS = 1280000
 
 
-def sample(port, pid, cpus, command, counters):
+def sample(port, pid, cpus, command, counters, *, measurement=None):
     def run(requests):
         def load(cpu):
             n = requests // len(cpus)
@@ -43,7 +43,11 @@ def sample(port, pid, cpus, command, counters):
     else:
         set_values(port, reset=True)
     counts = {}
-    with counting(pid, counts, ("instructions", "cycles")) if counters else nullcontext():
+    if counters:
+        if measurement is not None:
+            raise ValueError("choose one measurement context")
+        measurement = counting(pid, counts, ("instructions", "cycles"))
+    with measurement if measurement is not None else nullcontext():
         row = run(REQUESTS)
     if command == "LPUSH":
         list_bench.verify(port, REQUESTS)
