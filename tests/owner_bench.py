@@ -67,6 +67,7 @@ ROLLING_MODES = [LOCK_MODES[1], *EXECUTION_PAIR,
 ROLLING_PAIR = ROLLING_MODES[-2:]
 ADAPTIVE_MODES = [LOCK_MODES[1], *ROLLING_PAIR,
                   ("Adaptive", "RattleKV", 4, {"dispatch": 4, "buffers": "adaptive"})]
+ADAPTIVE_CONTROL = [LOCK_MODES[0], DISPATCH_MODES[2], LOCK_MODES[1], ADAPTIVE_MODES[-1]]
 HANDOFF_CASES = [(case, depth, 640000 if depth == 16 else 96000)
                  for depth in (1, 16) for case in ("GET", "split", "SINTERCARD")]
 EXECUTION_MODES = [*LOCK_MODES[:2], ("OldSingle", "Baseline", 1, {}), ("Single", "RattleKV", 1, {}),
@@ -205,6 +206,8 @@ def main():
     comparison.add_argument("--execution-hot-baseline", type=Path, help="alternate two builds on longer hot pipelines")
     comparison.add_argument("--parse-io", action="store_true", help="compare RESP parser placement and both Redis modes")
     comparison.add_argument("--parse-hot", action="store_true", help="alternate parser placement on longer hot pipelines")
+    comparison.add_argument("--adaptive-control", action="store_true",
+                            help="compare Redis and RattleKV on one and four server CPUs")
     comparison.add_argument("--adaptive", action="store_true", help="rotate RedisIO4, Double, Rolling and Adaptive")
     comparison.add_argument("--rolling-pair", action="store_true", help="alternate Double and Rolling on one build")
     comparison.add_argument("--rolling-baseline", type=Path, help="compare rolling buffers with both Double builds")
@@ -257,6 +260,8 @@ def main():
         modes, workloads = PARSE_MODES, DISPATCH_CASES
     if args.parse_hot:
         modes, workloads = PARSE_PAIR, DISPATCH_HOT_CASES
+    if args.adaptive_control:
+        modes, workloads = ADAPTIVE_CONTROL, HANDOFF_CASES
     if args.adaptive:
         modes, workloads = ADAPTIVE_MODES, HANDOFF_CASES
     if args.rolling_baseline or args.rolling_pair:
@@ -275,7 +280,8 @@ def main():
     adjacent = any((args.paired, args.hybrid, args.equal_cpus, args.balance, args.balance_control,
                     args.locks, args.locks_get, args.dispatch, args.dispatch_hot, args.double, args.double_hot,
                     args.parse_io, args.parse_hot, args.execution_baseline, args.execution_hot_baseline,
-                    args.execution_single_baseline, args.placement, args.rolling_baseline, args.rolling_pair, args.adaptive))
+                    args.execution_single_baseline, args.placement, args.rolling_baseline, args.rolling_pair,
+                    args.adaptive, args.adaptive_control))
     if args.connection_baseline:
         modes.append(("Connection", "Baseline", 4, {"owners": 4, "owner_streak": 4}))
     if args.rounds is None:

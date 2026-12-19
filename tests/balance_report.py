@@ -8,7 +8,7 @@ from owner_bench import (BALANCE_CASES, DISPATCH_CASES, DISPATCH_HOT_CASES, DISP
                          DOUBLE_MODES, DOUBLE_PAIR, EXECUTION_CASES, EXECUTION_MODES, EXECUTION_PAIR,
                          EXECUTION_LONG, EXECUTION_SINGLE, LOCK_CASES, LOCK_GET_CASES, LOCK_GET_MODES, LOCK_MODES,
                          PARSE_MODES, PARSE_PAIR, PLACEMENT_CASES, PLACEMENT_MODES,
-                         ADAPTIVE_MODES, HANDOFF_CASES, ROLLING_MODES, ROLLING_PAIR, schedule)
+                         ADAPTIVE_CONTROL, ADAPTIVE_MODES, HANDOFF_CASES, ROLLING_MODES, ROLLING_PAIR, schedule)
 
 
 def validate(report):
@@ -22,7 +22,8 @@ def validate(report):
         workloads = DISPATCH_CASES
     elif modes in ([list(m) for m in DOUBLE_PAIR], [list(m) for m in PARSE_PAIR]):
         workloads = DISPATCH_HOT_CASES
-    elif modes in ([list(m) for m in group] for group in (ROLLING_MODES, ROLLING_PAIR, ADAPTIVE_MODES)):
+    elif modes in ([list(m) for m in group] for group in
+                   (ROLLING_MODES, ROLLING_PAIR, ADAPTIVE_MODES, ADAPTIVE_CONTROL)):
         workloads = HANDOFF_CASES
     elif modes == [list(m) for m in PLACEMENT_MODES]:
         workloads = PLACEMENT_CASES
@@ -146,21 +147,25 @@ def main():
                        for field in ("thread_ms", "runnable_wait_ms")]
             print(f"| {label} | {depth} | {elapsed[0]:.1%} | {elapsed[1]:.1%} |")
     if "Adaptive" in names:
-        print("\n### Adaptive throughput by matched round\n")
-        print("| Workload | Depth | " + " | ".join(f"vs {base} | Wins" for base in names[:-1]) + " |")
-        print("|---|---:|" + "---:|---:|" * (len(names) - 1))
+        if "Single" in names:
+            pairs = [("Single", "Redis"), ("Adaptive", "RedisIO4")]
+        else:
+            pairs = [("Adaptive", base) for base in names[:-1]]
+        print("\n### Throughput by matched round and CPU budget\n")
+        print("| Workload | Depth | " + " | ".join(f"{t} vs {b} | Wins" for t, b in pairs) + " |")
+        print("|---|---:|" + "---:|---:|" * len(pairs))
         for case, depth, _ in workloads:
             samples = [s for s in rows if s["layout"] == case and s["pipeline"] == depth]
             fields = [f"MSET {case}" if case.islower() else case, str(depth)]
-            for base in names[:-1]:
-                ratio, wins = paired_rate(samples, base, "Adaptive")
+            for trial, base in pairs:
+                ratio, wins = paired_rate(samples, base, trial)
                 fields.extend([f"{ratio:.3f}×", f"{wins}/{rounds}"])
             print("| " + " | ".join(fields) + " |")
     for title, measure, fmt, higher in metrics:
         print(f"\n### {title}\n")
         baselines = ["Hybrid", "Balanced"] if "Locks" in names and "Balanced" in names else ["Hybrid"]
         if "Adaptive" in names:
-            baselines = ["Double", "Rolling"]
+            baselines = ["Double", "Rolling"] if "Rolling" in names else ["RedisIO4", "Single"]
         elif "Rolling" in names:
             baselines = [n for n in ("OldDouble", "Double") if n in names]
         elif "OldDouble" in names:
