@@ -166,18 +166,33 @@ impl Client {
         })
     }
 
+    // Keep the 32-slot initialization out of the common small request path.
+    #[inline(never)]
+    fn many(db: &mut Store, input: &[u8], count: usize, pos: usize, out: &mut Vec<u8>) -> Result<usize, resp::Failure> {
+        let empty: &[u8] = b"";
+        let mut args = [empty; resp::MAX_ARGS];
+        let used = resp::items(input, pos, &mut args[..count])?;
+        execute(db, &args[..count], out);
+        Ok(used)
+    }
+
+    fn one(db: &mut Store, input: &[u8], out: &mut Vec<u8>) -> Result<usize, resp::Failure> {
+        let (count, pos) = resp::array(input)?;
+        let empty: &[u8] = b"";
+        let mut args = [empty; 3];
+        if count > args.len() { return Client::many(db, input, count, pos, out); }
+        let used = resp::items(input, pos, &mut args[..count])?;
+        execute(db, &args[..count], out);
+        Ok(used)
+    }
+
     // Borrow complete frames straight from the read buffer. Stop before
     // the next frame when a reply has filled the current output batch.
     fn dispatch(db: &mut Store, input: &[u8], out: &mut Vec<u8>) -> Result<usize, ()> {
         let mut pos = 0;
-        let empty: &[u8] = b"";
-        let mut args = [empty; resp::MAX_ARGS];
         while pos < input.len() && out.len() < 65536 {
-            match resp::parse(&input[pos..], &mut args) {
-                Ok((count, used)) => {
-                    execute(db, &args[..count], out);
-                    pos += used;
-                }
+            match Client::one(db, &input[pos..], out) {
+                Ok(used) => pos += used,
                 Err(resp::Failure::Incomplete) if input.len() - pos < resp::LIMIT => break,
                 Err(_) => {
                     out.extend_from_slice(b"-ERR Protocol error\r\n");

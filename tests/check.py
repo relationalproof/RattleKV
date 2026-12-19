@@ -447,6 +447,21 @@ def conditional_race(port):
         assert read_reply(s) == bulk(winners[0])
 
 
+def mixed_frames(port):
+    # A reply to the leading PING ensures the server saw the prefix
+    # before the rest of the next command arrives.
+    requests = [(b"SET", b"f", b"1234567890"), (b"SET", b"f", b"", b"XX"),
+                (b"GET", b"f"), (b"MGET", *([b"f"] * 31)), (b"PING",)]
+    wire = b"".join(frame(*request) for request in requests)
+    expected = b"+OK\r\n+OK\r\n$0\r\n\r\n*31\r\n" + bulk(b"") * 31 + b"+PONG\r\n"
+    with connect(port) as sock:
+        for cut in range(1, len(wire)):
+            sock.sendall(frame(b"PING") + wire[:cut])
+            assert read_reply(sock) == b"+PONG\r\n"
+            sock.sendall(wire[cut:])
+            assert receive(sock, len(expected)) == expected, cut
+
+
 def main():
     requests = (list(commands()) + list(deadline_commands()) + list(string_options())
                 + list(mixed_commands()))
@@ -477,7 +492,10 @@ def main():
         print("PASS idle expiry, renewal, cancellation and TTL preservation")
         boundaries(port)
         print("PASS 1 MiB frame limit and failed SET NX leaves data intact")
-        for bad in [b"*\r\n", b"*33\r\n", b"*1\r\n$999999999999999999999",
+        mixed_frames(port)
+        print("PASS mixed command widths fragmented at every byte boundary")
+        for bad in [b"*01\r\n", b"*1\r\n$04\r\nPING\r\n", b"*4\r\n$\r\n",
+                    b"*1\r\n$0x", b"*1\r\n$00", b"*1\r\n$4\rX", b"*\r\n", b"*33\r\n", b"*1\r\n$999999999999999999999",
                     b"*1\r\n$4\r\nPINGxx", b"*1\r\n$-1\r\n", b"*x\r\n"]:
             with connect(port) as s:
                 s.sendall(frame(b"PING") + bad)
