@@ -694,10 +694,10 @@ clients share a counter and must collectively receive each integer from
 strings around powers of ten and both signed 64-bit limits. They probe
 all 256 byte values at selected positions in 1, 18 and 19-byte inputs.
 The suite also checks all ASCII casings of GET, SET, INCR, DECR, MSET,
-LINDEX, LPOP and RPOP. It also checks single-byte substitutions in
-command names and 160 clients holding partial requests across three
-waves of reconnects. These
-checks exercise behavior without measuring line or branch coverage.
+LINDEX, LPOP and RPOP. It checks single-byte substitutions in command
+names and 160 clients holding partial requests across three waves of
+reconnects. These checks exercise behavior without measuring line or
+branch coverage.
 
 Redis 7.2.4 accepted GET with a trailing NUL in one run and rejected it
 in others. The extra length checks for NUL-suffixed GET, SET, INCR, DECR,
@@ -717,6 +717,14 @@ end of that deque. Splitting the run into physical slices and writing
 RESP remain in the Rust-dialect handler. Run
 `python3 tests/proofs.py --blocks` to check 13 invalid mutations
 of the two layouts and their index arithmetic.
+
+The [list reply experiment](../results/list-replies.md) compares
+command recognition, scalar replies and array encoding separately.
+Its Joined encoder delays each CRLF until it can write the next
+bulk header. It appends the last CRLF even for an empty counted pop.
+A pipeline test compares the complete byte stream through a final
+PONG. Payloads include embedded CRLF, empty strings and decimal
+length boundaries up to 100,000 bytes.
 
 Run `python3 tests/proofs.py` to check the proofs against deliberate
 implementation mistakes. This builds a temporary Bazel package under

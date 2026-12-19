@@ -83,6 +83,18 @@ Hybrid.
 ./run-base-pages.py --binary build/rattlekv-access 6382
 ```
 
+The [Joined experiment](results/list-replies.md) keeps the Access
+scalar path. For LRANGE and counted pops it writes each separator
+with the following bulk header. Across two runs, it used 16.1% less
+server CPU time than Hybrid on a 16-element uniform range and 14.7%
+less with mixed element sizes. Throughput varied on a busy shared
+host. The `--match` and `--scalar` builds isolate the earlier changes.
+
+```sh
+./experiments/blocks/build.sh --joined
+./run-base-pages.py --binary build/rattlekv-joined 6383
+```
+
 ### Try multiple workers
 
 To try [sharded epoll](docs/internals.md#experimental-epoll-workers),
