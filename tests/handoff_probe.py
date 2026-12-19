@@ -8,13 +8,11 @@ from contextlib import contextmanager
 from pathlib import Path
 from statistics import median
 
-from owner_bench import run, schedule
+from owner_bench import HANDOFF_CASES, run, schedule
 from rpop_probe import build
 from shard_bench import pin_threads
 from support import ROOT, running_server
 
-CASES = [(case, depth, 640000 if depth == 16 else 96000)
-         for depth in (1, 16) for case in ("GET", "split", "SINTERCARD")]
 FIELDS = ("entries", "queued", "execution", "queue_wait", "execution_wait", "reply_wait", "wait")
 
 
@@ -40,8 +38,9 @@ def measure(log, row):
 
 def sample(binary, args):
     rows = []
+    modes = [2, "rolling"] if args.rolling else [1, 2]
     for i in range(args.rounds):
-        for buffers, ((case, depth, count),) in schedule([1, 2], i, True, CASES):
+        for buffers, ((case, depth, count),) in schedule(modes, i, True, HANDOFF_CASES):
             row = dict(round=i + 1, buffers=buffers, layout=case, pipeline=depth, requests=count)
             with tempfile.TemporaryFile() as log, running_server(
                     "Baseline", ",".join(map(str, args.server_cpus)), binary, stdout=log,
@@ -54,10 +53,31 @@ def sample(binary, args):
                 sha256=hashlib.sha256(binary.read_bytes()).hexdigest(), samples=rows)
 
 
+def validate(data):
+    rows = data["samples"]
+    modes = [2, "rolling"] if any(r["buffers"] == "rolling" for r in rows) else [1, 2]
+    rounds, partial = divmod(len(rows), len(HANDOFF_CASES) * len(modes))
+    if not rounds or partial or rounds % 2 or data["interval"] != 31:
+        raise ValueError("incomplete probe rotation or incorrect sampling interval")
+    ordered = iter(rows)
+    for i in range(rounds):
+        for buffers, (case,) in schedule(modes, i, True, HANDOFF_CASES):
+            row = next(ordered)
+            if (row["round"], row["buffers"], row["layout"], row["pipeline"], row["requests"]) != (
+                    i + 1, buffers, *case):
+                raise ValueError("unexpected probe order")
+            if (row["batches"] < 30 or row["entries"] < row["batches"] or min(row[f] for f in FIELDS) < 0
+                    or row["queue_wait"] > row["queued"] or row["execution_wait"] > row["execution"]
+                    or sum(row[f] for f in FIELDS[3:6]) != row["wait"]):
+                raise ValueError("inconsistent probe totals")
+    return modes
+
+
 def report(data):
+    modes = validate(data)
     print("depth case buffers entries/batch queue_ns run_ns reply_ns wait_ns (per entry)")
-    for case, depth, _ in CASES:
-        for buffers in (1, 2):
+    for case, depth, _ in HANDOFF_CASES:
+        for buffers in modes:
             group = [r for r in data["samples"] if (r["layout"], r["pipeline"], r["buffers"]) ==
                      (case, depth, buffers)]
             print(depth, case, buffers, round(median(r["entries"] / r["batches"] for r in group), 2),
@@ -66,11 +86,19 @@ def report(data):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--server-cpus", type=int, nargs=4, required=True)
-    parser.add_argument("--client-cpus", type=int, nargs=4, required=True)
+    parser.add_argument("--server-cpus", type=int, nargs=4)
+    parser.add_argument("--client-cpus", type=int, nargs=4)
+    parser.add_argument("--rolling", action="store_true", help="compare Double with rolling buffers")
     parser.add_argument("--rounds", type=int, default=4)
-    parser.add_argument("--output", type=Path, required=True)
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--output", type=Path)
+    action.add_argument("--report", type=Path, help="check a saved run and print the timing table")
     args = parser.parse_args()
+    if args.report:
+        report(json.loads(args.report.read_text()))
+        return
+    if not args.server_cpus or not args.client_cpus:
+        parser.error("choose server and client CPUs")
     cpus = {*args.server_cpus, *args.client_cpus}
     if len(cpus) != 8 or not cpus <= os.sched_getaffinity(0) or args.rounds < 2 or args.rounds % 2:
         parser.error("choose eight distinct CPUs and a positive even number of rounds")

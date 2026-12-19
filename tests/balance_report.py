@@ -7,7 +7,8 @@ from statistics import median
 from owner_bench import (BALANCE_CASES, DISPATCH_CASES, DISPATCH_HOT_CASES, DISPATCH_MODES,
                          DOUBLE_MODES, DOUBLE_PAIR, EXECUTION_CASES, EXECUTION_MODES, EXECUTION_PAIR,
                          EXECUTION_LONG, EXECUTION_SINGLE, LOCK_CASES, LOCK_GET_CASES, LOCK_GET_MODES, LOCK_MODES,
-                         PARSE_MODES, PARSE_PAIR, PLACEMENT_CASES, PLACEMENT_MODES, schedule)
+                         PARSE_MODES, PARSE_PAIR, PLACEMENT_CASES, PLACEMENT_MODES,
+                         HANDOFF_CASES, ROLLING_MODES, schedule)
 
 
 def validate(report):
@@ -21,6 +22,8 @@ def validate(report):
         workloads = DISPATCH_CASES
     elif modes in ([list(m) for m in DOUBLE_PAIR], [list(m) for m in PARSE_PAIR]):
         workloads = DISPATCH_HOT_CASES
+    elif modes == [list(m) for m in ROLLING_MODES]:
+        workloads = HANDOFF_CASES
     elif modes == [list(m) for m in PLACEMENT_MODES]:
         workloads = PLACEMENT_CASES
     elif modes == [list(m) for m in EXECUTION_MODES]:
@@ -42,8 +45,8 @@ def validate(report):
     rounds, partial = divmod(len(samples), len(workloads) * len(modes))
     if not rounds or partial:
         raise ValueError("expected complete rounds")
-    if workloads == PLACEMENT_CASES and rounds % len(modes):
-        raise ValueError("expected full placement rotations")
+    if workloads in (PLACEMENT_CASES, HANDOFF_CASES) and rounds % len(modes):
+        raise ValueError("expected full mode rotations")
     rows = iter(samples)
     for i in range(rounds):
         for (name, _, cores, _), cases in schedule(modes, i, True, workloads):
@@ -121,7 +124,7 @@ def main():
         for case, _, _ in workloads:
             n, least, faster, lower = paired_wait([s for s in rows if s["layout"] == case])
             print(f"| {case} | {n} | {least} | {faster} | {lower} |")
-    for mode in ("Dispatch", "OldDouble", "Double", "Parsed", "Least"):
+    for mode in ("Dispatch", "OldDouble", "Double", "Parsed", "Least", "Rolling"):
         if mode not in names:
             continue
         print(f"\n### Store owner time in {mode}\n")
@@ -137,7 +140,9 @@ def main():
     for title, measure, fmt, higher in metrics:
         print(f"\n### {title}\n")
         baselines = ["Hybrid", "Balanced"] if "Locks" in names and "Balanced" in names else ["Hybrid"]
-        if "OldDouble" in names:
+        if "Rolling" in names:
+            baselines = ["OldDouble", "Double"]
+        elif "OldDouble" in names:
             baselines = ["OldDouble"]
         elif "OldSingle" in names:
             baselines = ["OldSingle"]

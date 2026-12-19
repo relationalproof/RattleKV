@@ -62,6 +62,10 @@ PARSE_PAIR = [DOUBLE_PAIR[-1], ("Parsed", "RattleKV", 4, {"dispatch": 4, "buffer
 PARSE_MODES = [*DISPATCH_MODES[:2], *PARSE_PAIR]
 
 EXECUTION_PAIR = [("OldDouble", "Baseline", 4, {"dispatch": 4, "buffers": 2}), DOUBLE_PAIR[-1]]
+ROLLING_MODES = [LOCK_MODES[1], *EXECUTION_PAIR,
+                 ("Rolling", "RattleKV", 4, {"dispatch": 4, "buffers": "rolling"})]
+HANDOFF_CASES = [(case, depth, 640000 if depth == 16 else 96000)
+                 for depth in (1, 16) for case in ("GET", "split", "SINTERCARD")]
 EXECUTION_MODES = [*LOCK_MODES[:2], ("OldSingle", "Baseline", 1, {}), ("Single", "RattleKV", 1, {}),
                    *EXECUTION_PAIR]
 EXECUTION_CASES = DISPATCH_CASES + [("SINTERCARD", 16, 320000)]
@@ -198,6 +202,7 @@ def main():
     comparison.add_argument("--execution-hot-baseline", type=Path, help="alternate two builds on longer hot pipelines")
     comparison.add_argument("--parse-io", action="store_true", help="compare RESP parser placement and both Redis modes")
     comparison.add_argument("--parse-hot", action="store_true", help="alternate parser placement on longer hot pipelines")
+    comparison.add_argument("--rolling-baseline", type=Path, help="compare rolling buffers with both Double builds")
     comparison.add_argument("--placement", action="store_true", help="compare dispatch connection placement")
     comparison.add_argument("--double", action="store_true", help="compare dispatch buffer depths and both Redis modes")
     comparison.add_argument("--double-hot", action="store_true", help="alternate buffer depths on longer hot pipelines")
@@ -235,7 +240,7 @@ def main():
     if args.dispatch or args.dispatch_hot:
         modes = DISPATCH_MODES
         workloads = DISPATCH_HOT_CASES if args.dispatch_hot else DISPATCH_CASES
-    baseline = (args.execution_baseline or args.execution_single_baseline
+    baseline = (args.rolling_baseline or args.execution_baseline or args.execution_single_baseline
                 or args.execution_hot_baseline or args.connection_baseline)
     if args.execution_single_baseline:
         modes, workloads = EXECUTION_SINGLE, EXECUTION_LONG
@@ -247,6 +252,8 @@ def main():
         modes, workloads = PARSE_MODES, DISPATCH_CASES
     if args.parse_hot:
         modes, workloads = PARSE_PAIR, DISPATCH_HOT_CASES
+    if args.rolling_baseline:
+        modes, workloads = ROLLING_MODES, HANDOFF_CASES
     if args.placement:
         modes, workloads = PLACEMENT_MODES, PLACEMENT_CASES
     if args.double:
@@ -260,7 +267,7 @@ def main():
     adjacent = any((args.paired, args.hybrid, args.equal_cpus, args.balance, args.balance_control,
                     args.locks, args.locks_get, args.dispatch, args.dispatch_hot, args.double, args.double_hot,
                     args.parse_io, args.parse_hot, args.execution_baseline, args.execution_hot_baseline,
-                    args.execution_single_baseline, args.placement))
+                    args.execution_single_baseline, args.placement, args.rolling_baseline))
     if args.connection_baseline:
         modes.append(("Connection", "Baseline", 4, {"owners": 4, "owner_streak": 4}))
     if args.rounds is None:
@@ -275,8 +282,8 @@ def main():
         parser.error("choose eight distinct available CPUs and at least one round")
     if "RATTLEKV_POLL_BUDGET" in os.environ:
         parser.error("unset RATTLEKV_POLL_BUDGET")
-    if args.placement and args.rounds % len(modes):
-        parser.error("placement requires full rotations")
+    if (args.placement or args.rolling_baseline) and args.rounds % len(modes):
+        parser.error("use full mode rotations")
     check_layouts()
     samples = []
     info = Path("/proc/cpuinfo").read_text().splitlines()
@@ -288,10 +295,12 @@ def main():
                   modes=modes, paired=args.paired, adjacent=adjacent, samples=samples)
     if args.dispatch_hot:
         report["dispatch_hot"] = True
-    if args.placement or args.equal_cpus or args.execution_baseline or args.execution_single_baseline:
+    if args.rolling_baseline or args.placement or args.equal_cpus or args.execution_baseline or args.execution_single_baseline:
         report.update(set_sizes=[10000, 1000], overlap=500, limit=10, tenth_match=21)
     if baseline:
         report["baseline_sha256"] = hashlib.sha256(baseline.read_bytes()).hexdigest()
+    if args.rolling_baseline and report["baseline_sha256"] == report["rattlekv_sha256"]:
+        parser.error("choose a distinct earlier build")
     start = resume(args.output, report, workloads, args.rounds) if args.resume else 0
     for i in range(start, args.rounds):
         for (name, kind, cores, options), cases in schedule(modes, i, adjacent, workloads):

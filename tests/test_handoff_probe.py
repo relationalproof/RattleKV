@@ -1,7 +1,7 @@
 """Validate accounting for partial overlap with reply-channel waits."""
 import unittest
 
-from handoff_probe import summarize
+from handoff_probe import HANDOFF_CASES, schedule, summarize, validate
 
 
 class HandoffProbe(unittest.TestCase):
@@ -15,6 +15,21 @@ class HandoffProbe(unittest.TestCase):
         self.assertEqual(summarize(edge + data + edge),
                          dict(batches=30, entries=60, queued=600, execution=1500,
                               queue_wait=150, execution_wait=700, reply_wait=250, wait=1100))
+
+    def test_schedule_and_totals(self):
+        for modes in ([1, 2], [2, "rolling"]):
+            rows = [dict(round=i+1, layout=case, buffers=b, pipeline=depth, requests=count,
+                         batches=30, entries=40, queued=10, execution=20, queue_wait=5,
+                         execution_wait=15, reply_wait=5, wait=25)
+                    for i in range(2) for b, ((case, depth, count),) in schedule(modes, i, True, HANDOFF_CASES)]
+            data = dict(interval=31, samples=rows)
+            self.assertEqual(validate(data), modes)
+            rows[0]["wait"] = 30
+            with self.assertRaisesRegex(ValueError, "totals"):
+                validate(data)
+            rows.pop()
+            with self.assertRaisesRegex(ValueError, "rotation"):
+                validate(data)
 
     def test_reject_inconsistent_samples(self):
         for line in (b"1 10 11 10 11 4 24", b"1 10 11 11 11 4 26", b"1 10 11 0 12 0 12"):
