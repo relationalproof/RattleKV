@@ -50,7 +50,7 @@ def main():
     parser.add_argument("--baseline", type=Path, action="append", default=[],
                         help="additional RattleKV executable, labeled by filename")
     parser.add_argument("--poll-budgets", nargs="+", default=[],
-                        help="also run the current binary with these budgets (0..65535 or auto)")
+                        help="also run the current binary with these budgets (0..65535, auto or credit)")
     parser.add_argument("--rounds", type=int, default=8)
     parser.add_argument("--pipelines", nargs="+", type=int, choices=[d for d, _ in CASES], default=[1])
     parser.add_argument("--perf", action="store_true", help="requires access to instructions:u")
@@ -69,9 +69,9 @@ def main():
     if args.poll_budgets and "RATTLEKV_POLL_BUDGET" in os.environ:
         parser.error("unset RATTLEKV_POLL_BUDGET for a polling comparison")
     for budget in args.poll_budgets:
-        if budget != "auto":
+        if budget not in ("auto", "credit"):
             if not budget.isascii() or not budget.isdecimal() or int(budget) > 65535:
-                parser.error("budgets must be 0..65535 or auto")
+                parser.error("budgets must be 0..65535, auto or credit")
             budget = str(int(budget))
         name = "poll-" + budget
         if name in servers or budget == "4":

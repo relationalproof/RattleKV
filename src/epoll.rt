@@ -9,9 +9,15 @@ const WRITE: u8 = 4;
 const EVENT_SIZE: usize = 12;
 const BATCH: usize = 128;
 
+pub enum Budget {
+    Fixed(usize),
+    Auto,
+    Credit,
+}
+
 pub struct Poll {
     fd: OwnedFd,
-    poll_budget: Option<usize>,
+    poll_budget: Budget,
     window: usize,
     events: [u8; EVENT_SIZE * BATCH],
 }
@@ -29,11 +35,12 @@ fn event(fd: u32, interest: u8) -> [u8; 12] {
 }
 
 impl Poll {
-    pub fn new(poll_budget: Option<usize>) -> io::Result<Poll> {
+    pub fn new(poll_budget: Budget) -> io::Result<Poll> {
         let fd = check(linux::epoll_create1(0x80000))?;
         // The successful epoll_create1 call gives us sole ownership.
         let owned = unsafe { OwnedFd::from_raw_fd(fd as i32) };
-        Ok(Poll { fd: owned, poll_budget, window: poll_budget.unwrap_or(1).min(1), events: [0; EVENT_SIZE * BATCH] })
+        let window = match poll_budget { Budget::Fixed(0) => 0, _ => 1 };
+        Ok(Poll { fd: owned, poll_budget, window, events: [0; EVENT_SIZE * BATCH] })
     }
 
     pub fn add(&self, fd: u32) -> io::Result<()> {
@@ -60,13 +67,15 @@ impl Poll {
                 remaining -= 1;
                 continue;
             }
+            let count = check(count)?;
             if sleep_ms != 0 {
                 self.window = match self.poll_budget {
-                    Some(max) => if remaining > 0 || count > 1 { max } else { max.min(1) },
-                    None => crate::bounds::poll_window(self.window, remaining > 0, count > 1),
+                    Budget::Fixed(max) => if remaining > 0 || count > 1 { max } else { max.min(1) },
+                    Budget::Credit => crate::bounds::poll_credit(remaining, count),
+                    Budget::Auto => crate::bounds::poll_window(self.window, remaining > 0, count > 1),
                 };
             }
-            return check(count);
+            return Ok(count);
         }
     }
 

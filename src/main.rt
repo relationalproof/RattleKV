@@ -376,9 +376,10 @@ fn main() -> io::Result<()> {
     let listener = TcpListener::bind(("127.0.0.1", port.parse::<u16>().expect("invalid port")))?;
     listener.set_nonblocking(true)?;
     let poll_budget = match std::env::var("RATTLEKV_POLL_BUDGET") {
-        Ok(value) if value == "auto" => None,
-        Ok(value) => Some(value.parse::<u16>().expect("invalid poll budget") as usize),
-        Err(_) => Some(4),
+        Ok(value) if value == "auto" => epoll::Budget::Auto,
+        Ok(value) if value == "credit" => epoll::Budget::Credit,
+        Ok(value) => epoll::Budget::Fixed(value.parse::<u16>().expect("invalid poll budget") as usize),
+        Err(_) => epoll::Budget::Fixed(4),
     };
     let mut poll = epoll::Poll::new(poll_budget)?;
     let listen_fd = listener.as_raw_fd() as u32;
