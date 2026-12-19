@@ -706,9 +706,16 @@ the 46,100 differential replies.
 
 The [experimental segmented queue](../results/verified-blocks.md)
 models its two ends and full interior blocks as one list. Its separate
-build applies the same storage contracts as the release. Run
-`python3 tests/proofs.py --blocks` to check the nine invalid mutations
-of its operations and index arithmetic.
+build applies the same storage contracts as the release. The
+[hybrid variant](../results/hybrid-lists.md) stores either a boxed
+deque or a boxed segmented queue in the list value. Moving a full
+deque into the middle preserves its logical sequence, including a
+wrapped head. For every valid index, the returned deque and offset
+identify a nonempty run. The proof covers every element through the
+end of that deque. Splitting the run into physical slices and writing
+RESP remain in the Rust-dialect handler. Run
+`python3 tests/proofs.py --blocks` to check 13 invalid mutations
+of the two layouts and their index arithmetic.
 
 Run `python3 tests/proofs.py` to check the proofs against deliberate
 implementation mistakes. This builds a temporary Bazel package under
