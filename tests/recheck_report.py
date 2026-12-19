@@ -1,0 +1,80 @@
+"""Verify a recheck run and print Markdown tables for each metric."""
+import argparse
+import json
+from pathlib import Path
+from statistics import median
+
+from owner_bench import schedule
+from recheck import PARSER, REGRESSIONS, requests
+
+
+def validate(report):
+    rows = report["samples"]
+    names = list(report["sha256"])
+    if "redis" in report:
+        names.append("Redis")
+    if not rows or len(names) < 2 or len(names) != len(set(names)):
+        raise ValueError("need samples from distinct modes")
+    cases = PARSER if any(r["pipeline"] == 1 for r in rows) else REGRESSIONS
+    rounds, partial = divmod(len(rows), len(names) * len(cases))
+    if partial or rounds % len(names):
+        raise ValueError("incomplete rotation")
+    counted = "instructions" in rows[0]
+    it = iter(rows)
+    for i in range(rounds):
+        for name, ((case, cores, depth),) in schedule(names, i, True, cases):
+            row = next(it)
+            key = tuple(row[k] for k in ("round", "server", "layout", "cores", "pipeline", "requests"))
+            if key != (i + 1, name, case, cores, depth, requests(case, depth)):
+                raise ValueError(f"unexpected order or workload {key}")
+            threads = len(row["thread_ms"])
+            if threads < cores or (name != "Redis" and threads != cores) or sum(row["thread_ms"]) <= 0:
+                raise ValueError(f"unexpected CPU accounting {key}")
+            if counted:
+                counts = row.get("instructions", [])
+                if len(counts) != threads or min(counts) <= 0:
+                    raise ValueError(f"missing instruction counters {key}")
+            elif ("instructions" in row or len(row["generators"]) != 4 or row["seconds"] <= 0
+                  or len(row["runnable_wait_ms"]) != threads or row["rps"] != row["requests"] / row["seconds"]):
+                raise ValueError(f"inconsistent timing {key}")
+    return names, cases, rounds, counted
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("input", type=Path)
+    report = json.loads(parser.parse_args().input.read_text())
+    names, cases, rounds, counted = validate(report)
+    rows = report["samples"]
+    print(f'Median host CPU utilization was {median(r["host_busy_fraction"] for r in rows):.1%}.')
+    if counted:
+        metrics = [("User instructions per command", lambda r: sum(r["instructions"]) / r["requests"], ",.1f")]
+    else:
+        metrics = [
+            ("Commands per second", lambda r: r["rps"], ",.0f"),
+            ("Server CPU in ns per command", lambda r: sum(r["thread_ms"]) * 1e6 / r["requests"], ",.1f"),
+            ("Main thread runnable wait as a percentage of elapsed time", lambda r: r["runnable_wait_ms"][0] / (10 * r["seconds"]), ".1f"),
+            ("Worst generator p99 in ms", lambda r: max(g["p99_latency_ms"] for g in r["generators"]), ".3f"),
+        ]
+    before, after = names[0], list(report["sha256"])[-1]
+    if before == after:
+        before = "Redis"
+    for title, measure, fmt in metrics:
+        print(f"\n### {title}\n")
+        labels = ["Workload", "CPUs", "Depth", *names, f"{after} vs {before}", "Wins"]
+        print("| " + " | ".join(labels) + " |")
+        print("|---|" + "---:|" * (len(labels) - 1))
+        for case, cores, depth in cases:
+            group = [r for r in rows if (r["layout"], r["cores"], r["pipeline"]) == (case, cores, depth)]
+            series = {n: [measure(r) for r in group if r["server"] == n] for n in names}
+            mid = {n: median(series[n]) for n in names}
+            delta = f"{mid[after] / mid[before] - 1:+.1%}" if mid[before] else "—"
+            higher = title == "Commands per second"
+            wins = sum(b > a if higher else b < a for a, b in zip(series[before], series[after], strict=True))
+            label = f"MSET {case}" if case.islower() else case
+            fields = [label, str(cores), str(depth), *(format(mid[n], fmt) for n in names), delta, f"{wins}/{rounds}"]
+            print("| " + " | ".join(fields) + " |")
+
+
+if __name__ == "__main__":
+    main()

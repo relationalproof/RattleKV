@@ -1,0 +1,78 @@
+"""Rotate builds for specific workload and CPU combinations on a shared machine."""
+import argparse
+import hashlib
+import json
+import os
+import platform
+import subprocess
+from pathlib import Path
+
+from bench import CLIENTS, KEYS, SIZE
+from owner_bench import run, schedule
+from parse_instructions import sample
+from shard_bench import pin_threads
+from support import REDIS, running_server
+
+# Workload, number of server CPUs, pipeline depth.
+REGRESSIONS = [("GET", 1, 16), ("split", 4, 16), ("SINTERCARD", 4, 16)]
+PARSER = [(case, 1, depth) for depth in (1, 16) for case in ("GET", "SET", "hot")] + [
+    ("hot", 4, 16), ("split", 4, 16)]
+
+
+def requests(case, depth):
+    # Random SET must visit all 10,000 keys for verify_writes.
+    if depth == 16:
+        return 640000
+    return 320000 if case == "SET" else 64000
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--server-cpus", type=int, nargs=4, required=True)
+    parser.add_argument("--client-cpus", type=int, nargs=4, required=True)
+    parser.add_argument("--builds", type=Path, nargs="+", required=True)
+    parser.add_argument("--redis", action="store_true")
+    parser.add_argument("--instructions", action="store_true")
+    parser.add_argument("--parser", action="store_true", help="test parser workloads instead of prior regressions")
+    parser.add_argument("--rounds", type=int, default=6)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    cpus = {*args.server_cpus, *args.client_cpus}
+    modes = [(p.name, p) for p in args.builds]
+    if args.redis:
+        modes.append(("Redis", None))
+    if len(cpus) != 8 or not cpus <= os.sched_getaffinity(0):
+        parser.error("choose eight distinct available CPUs")
+    if len(modes) < 2 or args.rounds < 1 or args.rounds % len(modes):
+        parser.error("use complete rotations of at least two modes")
+    if any(p.name == "Redis" for p in args.builds) or len({name for name, _ in modes}) != len(modes):
+        parser.error("use distinct build names other than Redis")
+    if "RATTLEKV_POLL_BUDGET" in os.environ:
+        parser.error("unset RATTLEKV_POLL_BUDGET")
+    cases = PARSER if args.parser else REGRESSIONS
+    hashes = {name: hashlib.sha256(p.read_bytes()).hexdigest() for name, p in modes if p}
+    if len(set(hashes.values())) != len(hashes):
+        parser.error("expected distinct builds")
+    rows = []
+    report = dict(server_cpus=args.server_cpus, client_cpus=args.client_cpus,
+                  kernel=platform.release(), sha256=hashes, clients_per_generator=CLIENTS,
+                  random_keys=KEYS, value_bytes=SIZE, samples=rows)
+    if args.redis:
+        report["redis"] = subprocess.check_output([REDIS / "redis-server", "--version"], text=True).strip()
+    collect = sample if args.instructions else run
+    for i in range(args.rounds):
+        for (name, path), targets in schedule(modes, i, True, cases):
+            (case, cores, depth), = targets
+            cpus = args.server_cpus[:cores]
+            kind = "Baseline" if path else ("Redis" if cores == 1 else "RedisIO4")
+            options = dict(dispatch=4, buffers=2) if path and cores == 4 else {}
+            with running_server(kind, ",".join(map(str, cpus)), path, **options) as (port, pid):
+                pin_threads(pid, cpus, kind)
+                row = collect(port, pid, args.client_cpus, case, depth, requests(case, depth))
+                rows.append(dict(round=i + 1, server=name, cores=cores, **row))
+                print(i + 1, name, case, cores, depth, row.get("instructions", row.get("rps")), flush=True)
+        args.output.write_text(json.dumps(report, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    main()

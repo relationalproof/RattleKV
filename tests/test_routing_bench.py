@@ -12,6 +12,8 @@ from owner_bench import (DISPATCH_CASES, DISPATCH_HOT_CASES, DOUBLE_MODES, DOUBL
                          EXECUTION_CASES, EXECUTION_LONG, EXECUTION_MODES, EXECUTION_PAIR, EXECUTION_SINGLE,
                          LOCK_CASES, LOCK_MODES, PARSE_MODES, PARSE_PAIR, resume, run, schedule)
 from parse_instructions import counters
+from recheck import PARSER, REGRESSIONS, requests
+from recheck_report import validate as validate_recheck
 from shard_bench import pin_threads, thread_ns
 from shard_writes import counter
 from support import bulk
@@ -143,6 +145,46 @@ class BufferComparison(unittest.TestCase):
             rows[-1]["requests"] += 1
             with self.assertRaisesRegex(ValueError, "workload"):
                 validate(report)
+
+
+class Recheck(unittest.TestCase):
+    @staticmethod
+    def report(cases):
+        names = ["old", "new"]
+        rows = []
+        for i in range(2):
+            for name, ((case, cores, depth),) in schedule(names, i, True, cases):
+                rows.append(dict(round=i + 1, layout=case, cores=cores, pipeline=depth, server=name,
+                                 requests=requests(case, depth), instructions=[100] * cores,
+                                 thread_ms=[1] * cores))
+        return dict(sha256={"old": "a", "new": "b"}, samples=rows)
+
+    def test_cpu_budget_and_complete_rotations(self):
+        for cases in (REGRESSIONS, PARSER):
+            report = self.report(cases)
+            self.assertEqual(validate_recheck(report), (["old", "new"], cases, 2, True))
+            report["samples"].pop()
+            with self.assertRaisesRegex(ValueError, "rotation"):
+                validate_recheck(report)
+
+    def test_mislabeled_mode_and_missing_counter(self):
+        for field, value in (("server", "new"), ("cores", 4), ("pipeline", 1), ("instructions", [])):
+            with self.subTest(field=field):
+                report = self.report(REGRESSIONS)
+                report["samples"][0][field] = value
+                with self.assertRaises(ValueError):
+                    validate_recheck(report)
+
+    def test_timed_samples(self):
+        report = self.report(PARSER)
+        for row in report["samples"]:
+            row.pop("instructions")
+            row.update(seconds=2, rps=row["requests"] / 2, generators=[{}] * 4,
+                       runnable_wait_ms=[0] * row["cores"])
+        self.assertFalse(validate_recheck(report)[-1])
+        report["samples"][0]["rps"] += 1
+        with self.assertRaisesRegex(ValueError, "timing"):
+            validate_recheck(report)
 
 
 class Checkpoint(unittest.TestCase):
