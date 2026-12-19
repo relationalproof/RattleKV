@@ -4,7 +4,36 @@ MIN, MAX = b"-9223372036854775808", b"9223372036854775807"
 BAD = [b"+1", b"-0", b"01", b"1\0", b"1.0", b"9223372036854775808", b"-9223372036854775809"]
 
 
+def list_boundaries():
+    key = b"ends:\x00"
+    for push, pop, opposite in ((b"LPUSH", b"LPOP", b"RPOP"), (b"RPUSH", b"RPOP", b"LPOP")):
+        # Cross three 512-element blocks with distinct binary values.
+        for start in range(0, 1537, 29):
+            values = [i.to_bytes(2, "big") for i in range(start, min(start + 29, 1537))]
+            yield (push, key, *values)
+        yield (b"EXPIREAT", key, b"4102444800")
+        for i in (0, 1, 511, 512, 513, 1023, 1024, 1025, 1535, 1536, 1537):
+            for index in (i, -i - 1):
+                yield (b"LINDEX", key, str(index).encode())
+        yield (b"LRANGE", key, b"0", b"-1")
+        # Leave two partial ends, refill from both sides and drain
+        # through a block boundary. Check order and the final deletion.
+        yield (pop, key, b"2")
+        yield (opposite, key, b"511")
+        for i in range(36):
+            values = [bytes([i, j, 0xff]) for j in range(30)]
+            yield (b"RPUSH" if i % 2 else b"LPUSH", key, *values)
+        yield (b"LRANGE", key, b"0", b"-1")
+        for cmd, count in ((opposite, b"512"), (pop, b"513"), (opposite, b"0"), (pop, b"9999")):
+            yield (cmd, key, count)
+            yield (b"LLEN", key)
+            yield (b"EXPIRETIME", key)
+            yield (b"LRANGE", key, b"509", b"515")
+            yield (b"TYPE", key)
+
+
 def list_commands():
+    yield from list_boundaries()
     key = b"list:\x00\xff"
     for cmd, arity in [(b"LPUSH", 3), (b"RPUSH", 3), (b"LLEN", 2), (b"LINDEX", 3), (b"LRANGE", 4)]:
         for n in range(arity - 1):
