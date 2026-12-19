@@ -88,6 +88,54 @@ python3 tests/check.py --workers 4
 python3 tests/shards.py
 ```
 
+## Experimental shard owners
+
+`RATTLEKV_OWNERS=N` starts N epoll loops and N stores, with N between
+1 and 64. Choose either this setting or `RATTLEKV_WORKERS` for the
+standalone binary. The [owner implementation](../src/owners.rt) maps a
+logical shard to `shard % N`. Each store has a preferred loop. The
+owner can hold its write guard across adjacent commands in a single
+input batch. A partition lock still protects remote accesses.
+
+The default migration threshold is four. Set `RATTLEKV_OWNER_STREAK`
+to 1–255 to override it. A threshold of one moves a connection on the
+first eligible remote command.
+
+- GET uses a shared lock on its target. Remote MGET, EXISTS, SINTERCARD,
+  SUNION, SINTER and SDIFF can also use shared snapshots without moving
+  the socket. Cross-owner writes take all participating locks in ascending
+  order. The loop releases its local guard before acquiring any other lock.
+- A command for one remote partition that cannot use a shared snapshot
+  counts toward that destination's streak. Short runs execute directly
+  under its lock. A different destination, a local command, a shared read,
+  a cross-owner command or the end of this dispatch batch resets the run.
+  A batch ends when the supplied input runs out, a frame needs more bytes,
+  a handoff is requested or the reply buffer reaches 64 KiB. TCP can split
+  a client pipeline into several batches.
+- At the threshold, dispatch stops before executing the remote frame.
+  The sender releases its guard, removes the descriptor from its epoll
+  instance and puts the entire client in the target's pending map. It
+  registers the socket for writable events on the target, which wakes
+  even when the client has sent its last byte. The new loop continues
+  parsing from the buffered frame and appends to any earlier replies.
+  A cursor avoids repeatedly shifting a pipeline with many handoffs.
+  Normal write backpressure applies when the output batch is drained.
+- The loop that schedules a timer tracks its partition, including timers
+  scheduled on short remote visits. It keeps the wakeup after the socket
+  has moved or closed. Owner mode shares the bounded expiry collector
+  with the existing worker implementation.
+
+The [handoff tests](../tests/owners.py) use Linux epoll registrations in
+`/proc` to check immediate and four-command migration. They also cover
+half-closed pipelines, reply order, expiration and cross-owner races.
+Concurrent execution and socket transfer are outside the AnTT proofs.
+
+```sh
+python3 tests/check.py --owners 4
+python3 tests/check.py --owners 4 --owner-streak 1
+python3 tests/owners.py
+```
+
 ## One keyspace, four value types
 
 Each top-level key maps to a single [value](../src/kv.rt). A string holds

@@ -60,8 +60,17 @@ RATTLEKV_WORKERS=4 ./bazel-bin/rattlekv 6380
 The experimental mode accepts 1–64 workers sharing 64 key shards. Each
 connection stays on one worker. A multi-key command locks all the shards
 it touches. Integration tests cover locking and scheduling. The AnTT
-proofs cover individual storage operations. Unset `RATTLEKV_WORKERS` for
-the default single store.
+proofs cover individual storage operations.
+
+To try [shard ownership](docs/internals.md#experimental-shard-owners),
+start the server with only `RATTLEKV_OWNERS` set. A connection can move to
+the loop responsible for the keys it repeatedly writes in a pipeline.
+
+```sh
+RATTLEKV_OWNERS=4 ./bazel-bin/rattlekv 6380
+```
+
+Unset both worker and owner counts for the default single store.
 
 ### Try a hash
 
