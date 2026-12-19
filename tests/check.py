@@ -96,6 +96,38 @@ def commands():
         yield (b"GET", key)
 
 
+def string_options():
+    key = b"options\x00"
+    yield (b"GETEX",)
+    common = [(b"EX",), (b"PX", b"0"), (b"PX", b"9223372036854775807"),
+              (b"EX", b"-1"), (b"EX", b"01"), (b"EX", b"bad", b"EX", b"300"),
+              (b"EX", b"10", b"PX", b"20"), (b"EXAT", b"1"),
+              (b"EXAT", b"4102444800"), (b"PXAT", b"4102444800123"),
+              (b"PX", b"60000"), (b"EX", b"60"), (b"EXAT", b"0"), (b"???",)]
+    for prefix, extra in [
+        ((b"GETEX", key), [(), (b"PERSIST",), (b"persist", b"PERSIST"),
+                           (b"PERSIST", b"EX", b"3"), (b"KEEPTTL",), (b"GET",)]),
+        ((b"sEt", key, b"\xff\x00"), [
+            (b"nx", b"get", b"ex", b"30"), (b"xx", b"px", b"60000", b"GET"),
+            (b"KEEPTTL", b"GET", b"XX"), (b"get", b"get"), (b"GET", b"PX", b"0"),
+            (b"GET", b"NX", b"XX"), (b"NX", b"EX", b"bad"), (b"EX", b"1", b"KEEPTTL"),
+            (b"KEEPTTL", b"px", b"2"), (b"NX\x00abc", b"GET"), (b"PERSIST",)])]:
+        for opts in common + extra:
+            for existing in (False, True):
+                yield (b"DEL", key)
+                if existing:
+                    yield (b"SET", key, b"old", b"EX", b"120")
+                yield prefix + opts
+                yield (b"GET", key)
+                # Use exact absolute queries only for non-relative deadlines.
+                if b"EXAT" in opts or b"PXAT" in opts:
+                    if opts[-1] != b"0":
+                        yield (b"PEXPIRETIME", key)
+                else:
+                    yield (b"TTL", key)
+    yield (b"DEL", key)
+
+
 def deadline_commands():
     key = b"timer\0\xff"
     for cmd in (b"PTTL", b"EXPIRETIME", b"PEXPIRETIME", b"PERSIST"):
@@ -416,7 +448,8 @@ def conditional_race(port):
 
 
 def main():
-    requests = list(commands()) + list(deadline_commands()) + list(mixed_commands())
+    requests = (list(commands()) + list(deadline_commands()) + list(string_options())
+                + list(mixed_commands()))
     with server("Redis") as ref, running_server("RattleKV") as (port, pid):
         for i, (expected, actual) in enumerate(zip(check_stream(ref, requests),
                                                   check_stream(port, requests), strict=True)):

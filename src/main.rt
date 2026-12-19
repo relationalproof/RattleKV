@@ -6,6 +6,7 @@ mod expiry;
 mod integer;
 mod kv;
 mod resp;
+mod strings;
 
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
@@ -56,22 +57,12 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         get(db, args[1], out);
     } else if cmd.eq_ignore_ascii_case(b"SET") {
         if n < 3 { return wrong(out, "set"); }
-        if n > 3 {
-            let nx = args[3].eq_ignore_ascii_case(b"NX");
-            if !nx && !args[3].eq_ignore_ascii_case(b"XX") {
-                return out.extend_from_slice(b"-ERR syntax error\r\n");
-            }
-            for i in 4..n {
-                if !args[i].eq_ignore_ascii_case(args[3]) {
-                    return out.extend_from_slice(b"-ERR syntax error\r\n");
-                }
-            }
-            if !bounds::may_set(nx, kv::exists(&db.rows, args[1])) {
-                return out.extend_from_slice(b"$-1\r\n");
-            }
-        }
+        if n > 3 { return strings::extended(db, args, now, true, out); }
         db.put(args[1], args[2]);
         out.extend_from_slice(b"+OK\r\n");
+    } else if cmd.eq_ignore_ascii_case(b"GETEX") {
+        if n < 2 { return wrong(out, "getex"); }
+        strings::extended(db, args, now, false, out);
     } else if cmd.eq_ignore_ascii_case(b"MGET") {
         if n < 2 { return wrong(out, "mget"); }
         write!(out, "*{}\r\n", n - 1).unwrap();

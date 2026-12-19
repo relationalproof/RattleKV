@@ -1,0 +1,95 @@
+use crate::{bounds, expiry, integer, kv, Store, Time};
+use std::io::Write;
+
+struct Options<'a> {
+    nx: bool,
+    xx: bool,
+    get: bool,
+    keep: bool,
+    persist: bool,
+    expiry: Option<(Time, &'a [u8])>,
+}
+
+// Redis parses the entire option list first. With repeated options of
+// the same unit, only the last duration is converted to an integer.
+fn parse<'a>(args: &[&'a [u8]], set: bool) -> Option<Options<'a>> {
+    let mut opts = Options {
+        nx: false, xx: false, get: false, keep: false, persist: false, expiry: None,
+    };
+    let mut i = 0;
+    while i < args.len() {
+        let token = args[i].split(|b| *b == 0).next()?;
+        i += 1;
+        if set && token.eq_ignore_ascii_case(b"NX") && !opts.xx {
+            opts.nx = true;
+        } else if set && token.eq_ignore_ascii_case(b"XX") && !opts.nx {
+            opts.xx = true;
+        } else if set && token.eq_ignore_ascii_case(b"GET") {
+            opts.get = true;
+        } else if set && token.eq_ignore_ascii_case(b"KEEPTTL") && opts.expiry.is_none() {
+            opts.keep = true;
+        } else if !set && token.eq_ignore_ascii_case(b"PERSIST") && opts.expiry.is_none() {
+            opts.persist = true;
+        } else {
+            if opts.keep || opts.persist || i == args.len() { return None; }
+            let unit = if token.eq_ignore_ascii_case(b"EX") { Time::Seconds }
+                else if token.eq_ignore_ascii_case(b"PX") { Time::Millis }
+                else if token.eq_ignore_ascii_case(b"EXAT") { Time::UnixSeconds }
+                else if token.eq_ignore_ascii_case(b"PXAT") { Time::UnixMillis }
+                else { return None; };
+            if let Some((prior, _)) = opts.expiry {
+                if unit != prior { return None; }
+            }
+            opts.expiry = Some((unit, args[i]));
+            i += 1;
+        }
+    }
+    Some(opts)
+}
+
+pub fn extended(db: &mut Store, args: &[&[u8]], now: i64, set: bool, out: &mut Vec<u8>) {
+    let key = args[1];
+    let start = if set { 3 } else { 2 };
+    let opts = match parse(&args[start..], set) {
+        Some(opts) => opts,
+        None => return out.extend_from_slice(b"-ERR syntax error\r\n"),
+    };
+    let present = kv::exists(&db.rows, key);
+    // GETEX checks key existence before validating the numeric argument.
+    if !set && !present { return out.extend_from_slice(b"$-1\r\n"); }
+    let mut deadline = None;
+    let mut base = now;
+    if let Some((unit, bytes)) = opts.expiry {
+        let value = match integer::parse(bytes) {
+            Some(n) => n,
+            None => return out.extend_from_slice(integer::INVALID),
+        };
+        if base == 0 { base = expiry::now_ms(); }
+        deadline = match unit.deadline(value, base) {
+            Some(t) if value > 0 => Some(t),
+            _ => {
+                let name = if set { "set" } else { "getex" };
+                return write!(out, "-ERR invalid expire time in '{}' command\r\n", name).unwrap();
+            }
+        };
+    }
+    if !set || opts.get { crate::get(db, key, out); }
+    if set {
+        if (opts.nx || opts.xx) && !bounds::may_set(opts.nx, present) {
+            if !opts.get { out.extend_from_slice(b"$-1\r\n"); }
+            return;
+        }
+        if !opts.get { out.extend_from_slice(b"+OK\r\n"); }
+        if opts.keep || deadline.is_some() {
+            kv::put(&mut db.rows, key, args[2]);
+        } else {
+            db.put(key, args[2]);
+        }
+    }
+    if let Some(when) = deadline {
+        if !set && when <= base { db.remove(key); }
+        else { db.schedule(key, when); }
+    } else if opts.persist {
+        db.persist(key);
+    }
+}
