@@ -78,6 +78,7 @@ def main():
     parser.add_argument("--server-cpus", type=int, nargs=4, required=True)
     parser.add_argument("--client-cpus", type=int, nargs=4, required=True)
     parser.add_argument("--rounds", type=int, default=len(MODES))
+    parser.add_argument("--sintercard-only", action="store_true", help="repeat the controlled hot-set workload")
     parser.add_argument("--output", type=Path, default=Path("build/shards.json"))
     args = parser.parse_args()
     cpus = {*args.server_cpus, *args.client_cpus}
@@ -85,6 +86,7 @@ def main():
         parser.error("choose eight distinct available CPUs and at least one round")
     if "RATTLEKV_POLL_BUDGET" in os.environ:
         parser.error("unset RATTLEKV_POLL_BUDGET")
+    cases = [case for case in CASES if not args.sintercard_only or case[0] == "SINTERCARD"]
     samples = []
     info = Path("/proc/cpuinfo").read_text().splitlines()
     report = dict(cpu=next(line.split(":")[1].strip() for line in info if line.startswith("model name")),
@@ -103,7 +105,7 @@ def main():
                 populate(port)
                 items, hits, _ = limit_bench.configure(port, 2, stop_at_21=True)
                 limit_bench.check(port, items, hits)
-                for cmd, depth, count in CASES if i % 2 == 0 else reversed(CASES):
+                for cmd, depth, count in cases if i % 2 == 0 else reversed(cases):
                     if cmd != "SINTERCARD":
                         preload(port)
                     measure(port, pid, args.client_cpus, cmd, depth, count // 10)
@@ -119,7 +121,7 @@ def main():
                     samples.append(dict(round=i + 1, server=name, **row))
                     print(i + 1, name, cmd, depth, round(row["rps"]), flush=True)
             args.output.write_text(json.dumps(report, indent=2) + "\n")
-    for cmd, depth, _ in CASES:
+    for cmd, depth, _ in cases:
         print(cmd, depth, {name: round(statistics.median(
             s["rps"] for s in samples if s["server"] == name and s["command"] == cmd
             and s["pipeline"] == depth)) for name, *_ in MODES})
