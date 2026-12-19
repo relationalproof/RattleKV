@@ -1,0 +1,94 @@
+--- a/src/dispatch.rt
++++ b/src/dispatch.rt
+@@ -55,6 +55,8 @@
+     Double,
+     Rolling,
+     Adaptive,
++    Whole,
++    Gather,
+ }
+
+ struct Batch {
+@@ -117,18 +119,29 @@
+     loop {
+         // A missing spare means one batch is still with the owner.
+         // Check for more ready sockets once, without sleeping on epoll.
+-        let count = poll.wait(if spare.is_some() { u32::MAX } else { 0 })?;
+-        // Split a single ready list. Never wait for another socket to fill
+-        // the second buffer. Small turns keep the single handoff.
+-        let split = if mode != Buffers::Single && spare.is_some() && count >= 8 {
++        let mut count = poll.wait(if spare.is_some() { u32::MAX } else { 0 })?;
++        let whole = mode == Buffers::Whole || mode == Buffers::Gather;
++        let split = if !whole && mode != Buffers::Single && spare.is_some() && count >= 8 {
+             count / 2
+-        } else { count };
+-        for i in 0..count {
++        } else { usize::MAX };
++        let mut gather = mode == Buffers::Gather;
++        let mut i = 0usize;
++        loop {
++            if i == count {
++                // Never wait for more work or gather from an empty turn.
++                // Clients in the first list are still absent from slots.
++                if !gather || batch.clients.is_empty() || batch.clients.len() >= 8 { break; }
++                gather = false;
++                count = poll.more()?;
++                if count == 0 { break; }
++                i = 0;
++            }
+             if i == split && !batch.clients.is_empty() {
+                 assert!(submit.send(batch).is_ok());
+                 batch = spare.take().unwrap();
+             }
+             let fd = poll.socket(i);
++            i += 1;
+             if fd == listen_fd {
+                 if let Some(table) = &placement {
+                     if let Some(client) = accept_socket(&listener)? { table.assign(client)?; }
+@@ -167,7 +180,7 @@
+         if !batch.clients.is_empty() {
+             let adaptive = mode == Buffers::Adaptive && batch.substantial();
+             assert!(submit.send(batch).is_ok());
+-            if mode == Buffers::Rolling || adaptive {
++            if whole || mode == Buffers::Rolling || adaptive {
+                 batch = match spare.take() {
+                     Some(free) => free,
+                     None => complete(&replies, &poll, &mut clients, &placement),
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -517,6 +517,8 @@
+             Some("2") => dispatch::Buffers::Double,
+             Some("rolling") => dispatch::Buffers::Rolling,
+             Some("adaptive") => dispatch::Buffers::Adaptive,
++            Some("whole") => dispatch::Buffers::Whole,
++            Some("gather") => dispatch::Buffers::Gather,
+             _ => panic!("expected RATTLEKV_DISPATCH_BUFFERS=1, 2, rolling or adaptive"),
+         };
+         let parse_io = match parser.as_deref() {
+--- a/src/epoll.rt
++++ b/src/epoll.rt
+@@ -9,6 +9,7 @@
+ const WRITE: u8 = 4;
+ const EVENT_SIZE: usize = 12;
+ const BATCH: usize = 128;
++const MORE: usize = BATCH - 8;
+
+ #[derive(Clone, Copy)]
+ pub enum Budget {
+@@ -99,6 +100,16 @@
+         }
+     }
+
++    // Reserve eight slots for the first pass. The syscall requires
++    // exactly twelve bytes per requested event, including on a retry.
++    pub fn more(&mut self) -> io::Result<usize> {
++        loop {
++            let count = linux::epoll_wait(self.fd.as_raw_fd() as u32,
++                &mut self.events[..MORE * EVENT_SIZE], MORE as u32, 0);
++            if count != -4 { return check(count); }
++        }
++    }
++
+     pub fn socket(&self, index: usize) -> u32 {
+         let i = index * EVENT_SIZE + 4;
+         u32::from_le_bytes([self.events[i], self.events[i + 1], self.events[i + 2], self.events[i + 3]])

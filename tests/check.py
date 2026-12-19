@@ -998,8 +998,8 @@ def main():
     routing.add_argument("--balance", action="store_true", help="limit handoffs to busy hybrid loops")
     parser.add_argument("--accept", choices=["shared", "balanced"], help="dispatch connection placement")
     parser.add_argument("--parse", choices=["owner", "io"], help="RESP parser placement for dispatch")
-    parser.add_argument("--buffers", choices=["1", "2", "rolling", "adaptive", "threshold", "deferred"],
-                        help="dispatch buffering policy (threshold and deferred require the reply probe build)")
+    parser.add_argument("--buffers", choices=["1", "2", "rolling", "adaptive", "threshold", "deferred", "whole", "gather"],
+                        help="dispatch buffering policy (experimental modes require a probe build)")
     modes.add_argument("--dispatch", type=int, help="use one store owner plus I/O threads (total count)")
     modes.add_argument("--hybrid", type=int, help="exercise adaptive socket handoff across shared shards")
     modes.add_argument("--owners", type=int, help="exercise owner routing and socket handoff")
@@ -1008,8 +1008,8 @@ def main():
     args = parser.parse_args()
     if args.baseline is not None:
         args.server = "Baseline"
-    if args.buffers in ("threshold", "deferred") and args.baseline is None:
-        parser.error("threshold and deferred require --baseline")
+    if args.buffers in ("threshold", "deferred", "whole", "gather") and args.baseline is None:
+        parser.error("experimental buffers require --baseline")
     if args.accept is not None and args.dispatch is None:
         parser.error("--accept requires --dispatch")
     if args.parse is not None and args.dispatch is None:
