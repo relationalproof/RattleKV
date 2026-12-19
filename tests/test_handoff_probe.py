@@ -1,7 +1,7 @@
 """Validate accounting for partial overlap with reply-channel waits."""
 import unittest
 
-from handoff_probe import HANDOFF_CASES, before_receive, schedule, summarize, validate
+from handoff_probe import HANDOFF_CASES, before_receive, decisions, schedule, summarize, validate
 
 
 class HandoffProbe(unittest.TestCase):
@@ -18,14 +18,32 @@ class HandoffProbe(unittest.TestCase):
                          dict(batches=30, entries=60, queued=600, execution=1500,
                               queue_wait=150, execution_wait=700, reply_wait=250, wait=1100))
 
+    def test_choices(self):
+        data = b"choice drain\nhandoff 1\nchoice poll\nchoice poll\n"
+        self.assertEqual(decisions(data), dict(drain=1, ready=0, poll=2))
+        for invalid in (b"", data + b"choice skip\n"):
+            with self.assertRaises(ValueError):
+                decisions(invalid)
+
     def test_schedule_and_totals(self):
-        for modes in ([1, 2], [2, "rolling"]):
+        for modes in ([1, 2], [2, "rolling"], [2, "rolling", "adaptive"]):
             rows = [dict(round=i+1, layout=case, buffers=b, pipeline=depth, requests=count,
                          batches=30, entries=40, queued=10, execution=20, queue_wait=5,
                          execution_wait=15, reply_wait=5, wait=25)
-                    for i in range(2) for b, ((case, depth, count),) in schedule(modes, i, True, HANDOFF_CASES)]
+                    for i in range(len(modes)) for b, ((case, depth, count),) in schedule(modes, i, True, HANDOFF_CASES)]
             data = dict(interval=31, samples=rows)
+            for row in rows:
+                if row["buffers"] == "adaptive":
+                    row["decisions"] = dict(drain=9, ready=1, poll=12)
             self.assertEqual(validate(data), modes)
+            if "adaptive" in modes:
+                row = next(r for r in rows if r["buffers"] == "adaptive")
+                counts = row["decisions"]
+                for bad in ({}, dict.fromkeys(counts, 0), dict(counts, ready=-1), dict(counts, poll=1.5)):
+                    row["decisions"] = bad
+                    with self.assertRaisesRegex(ValueError, "decisions"):
+                        validate(data)
+                row["decisions"] = counts
             rows[0]["wait"] = 30
             with self.assertRaisesRegex(ValueError, "totals"):
                 validate(data)
