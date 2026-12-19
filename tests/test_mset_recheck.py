@@ -54,9 +54,14 @@ class MsetRecheck(unittest.TestCase):
         data = dict(workload="spread", random_keys=262144, counters="cache", samples=rows,
                     sha256={"old": "a", "new": "b"})
         self.assertEqual(validate(data), (names, SPREAD, 2, True))
+        self.assertEqual(validate(dict(data, value_bytes=64)), (names, SPREAD, 2, True))
+        with self.assertRaises(ValueError):
+            validate(dict(data, value_bytes=16))
         mem = dict(data, memory="anonymous_kib", value_bytes=16,
                    samples=[dict(row, start_kib=12, final_kib=2048) for row in rows])
         self.assertEqual(validate(mem), (names, SPREAD, 2, True))
+        with self.assertRaises(ValueError):
+            validate(dict(data, value_bytes=64, samples=mem["samples"]))
         for key in ("memory", "value_bytes"):
             with self.assertRaises(ValueError):
                 validate({k: v for k, v in mem.items() if k != key})
@@ -83,6 +88,8 @@ class MsetRecheck(unittest.TestCase):
         report = dict(workload="mset", sha256=builds, samples=rows)
         for workload in ("mset", "mset-ttl"):
             self.assertEqual(validate(dict(report, workload=workload)), (list(builds), MSET, 2, True))
+            self.assertEqual(validate(dict(report, workload=workload, value_bytes=64)),
+                             (list(builds), MSET, 2, True))
         self.assertEqual({(r["layout"], r["cores"]) for r in rows},
                          {("hot", 1), ("split", 1), ("hot", 4), ("split", 4)})
         split = [dict(r, requests=3200000) for r in rows if r["layout"] == "split" and r["cores"] == 4]

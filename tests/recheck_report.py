@@ -35,10 +35,15 @@ def validate(report):
         cases = ROLLING if "buffers" in report else INTERSECTION
     else:
         cases = PARSER if any(r["pipeline"] == 1 for r in rows) else REGRESSIONS
-    if "memory" in report or "value_bytes" in report:
-        width = report.get("value_bytes")
+    # Every recheck records the default value size, including runs
+    # predating memory sampling. Only custom widths require that mode.
+    width = report.get("value_bytes", SIZE)
+    if type(width) is not int or not 1 <= width <= SIZE:
+        raise ValueError("unexpected value width")
+    if ("memory" in report or width != SIZE
+            or any("start_kib" in row or "final_kib" in row for row in rows)):
         if (cases != SPREAD or report.get("memory") != "anonymous_kib"
-                or type(width) is not int or not 1 <= width <= SIZE):
+                or "value_bytes" not in report):
             raise ValueError("unexpected memory comparison")
         for row in rows:
             if any(type(row.get(k)) is not int or row[k] <= 0 for k in ("start_kib", "final_kib")):
