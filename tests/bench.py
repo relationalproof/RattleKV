@@ -11,13 +11,13 @@ import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from support import REDIS, bulk, connect, frame, receive, running_server
+from support import REDIS, ROOT, bulk, connect, frame, receive, running_server
 
 KEYS = 10000
 SIZE = 64
 CLIENTS = 16
 CASES = [(1, 400000), (16, 2000000)]
-DEEP = [(32, 2560000), (64, 2560000), (128, 2560000)]
+DEEP = [(depth, 2560000) for depth in (32, 64, 128, 256, 512)]
 
 
 def preload(port):
@@ -93,7 +93,10 @@ def main():
     parser.add_argument("--client-cpu", type=int, default=12)
     parser.add_argument("--extra-client-cpu", type=int, help="use two benchmark threads on distinct client CPUs")
     parser.add_argument("--split-clients", action="store_true", help="run two independent benchmark processes")
-    parser.add_argument("--deep", action="store_true", help="also measure pipeline depths 32, 64 and 128")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--deep", action="store_true", help="also measure pipeline depths 32 through 512")
+    selection.add_argument("--pipelines", nargs="+", type=int, choices=list(dict(CASES + DEEP)),
+                           help="measure only the listed pipeline depths")
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--baseline", type=Path, help="include an older RattleKV binary")
     parser.add_argument("--output", type=Path, default=Path("build/bench.json"))
@@ -103,6 +106,10 @@ def main():
     if len({args.server_cpu, args.client_cpu, args.extra_client_cpu}) < 3 or args.rounds < 1:
         parser.error("choose distinct CPUs and at least one round")
     cases = CASES + DEEP if args.deep else CASES
+    if args.pipelines:
+        if len(set(args.pipelines)) != len(args.pipelines):
+            parser.error("choose each pipeline depth only once")
+        cases = [(depth, dict(CASES + DEEP)[depth]) for depth in args.pipelines]
     servers = ["Redis", "RattleKV"]
     if args.baseline:
         servers.append("Baseline")
@@ -113,6 +120,7 @@ def main():
                   client_cpu=args.client_cpu, clients=CLIENTS, keys=KEYS, value_bytes=SIZE,
                   redis=subprocess.check_output([REDIS / "redis-server", "--version"], text=True).strip(),
                   samples=samples)
+    report["rattlekv_sha256"] = hashlib.sha256((ROOT / "bazel-bin/rattlekv").read_bytes()).hexdigest()
     report["verified_keys_after_each_case"] = KEYS
     report["extra_client_cpu"] = args.extra_client_cpu
     report["poll_budget_override"] = os.environ.get("RATTLEKV_POLL_BUDGET")

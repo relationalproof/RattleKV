@@ -118,7 +118,8 @@ Pass `--baseline PATH` to include an earlier binary. The optional
 keeps the server on its original single CPU. Add `--split-clients` to
 use two independent client processes with eight connections each. This
 avoids the Redis 7.2.4 threaded client's 250 ms timer during shutdown.
-Use `--deep` to add pipeline depths 32, 64 and 128. After every case the
+Use `--deep` to add pipeline depths 32, 64, 128, 256 and 512, or select a
+subset with `--pipelines 1 128 256 512`. After every case the
 harness reads back all 10,000 keys and checks the Redis 7.2.4 benchmark
 payload outside the timed interval. The benchmark also reports server CPU
 time per command and the number of rounds won against Redis.
