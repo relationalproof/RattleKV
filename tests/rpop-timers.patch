@@ -39,8 +39,8 @@
 
      // Only read when no response is queued. A slow reader must never stall
      // unrelated sockets or cause the server to buffer unlimited output.
--    fn ready(&mut self, db: &mut Store, chunk: &mut [u8], poll: &epoll::Poll) -> io::Result<bool> {
-+    fn ready(&mut self, db: &mut Store, chunk: &mut [u8], poll: &epoll::Poll, sample: bool) -> io::Result<bool> {
+-    fn ready<D: Database>(&mut self, db: &mut D, chunk: &mut [u8], poll: &epoll::Poll) -> io::Result<bool> {
++    fn ready<D: Database>(&mut self, db: &mut D, chunk: &mut [u8], poll: &epoll::Poll, sample: bool) -> io::Result<bool> {
 +        let start = if sample { Some(Instant::now()) } else { None };
          let read = if self.writing {
              if !self.flush()? { return Ok(true); }

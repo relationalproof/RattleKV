@@ -251,6 +251,22 @@ struct Client {
     writing: bool,
 }
 
+// Keep the single-store path statically dispatched, including the io_uring bridge.
+trait Database {
+    fn command(&mut self, args: &[&[u8]], out: &mut Vec<u8>);
+    fn timeout(&mut self) -> u32;
+}
+
+impl Database for Store {
+    fn command(&mut self, args: &[&[u8]], out: &mut Vec<u8>) {
+        execute(self, args, out);
+    }
+
+    fn timeout(&mut self) -> u32 {
+        Store::timeout(self)
+    }
+}
+
 impl Client {
     fn new(stream: TcpStream) -> io::Result<Client> {
         stream.set_nonblocking(true)?;
@@ -263,27 +279,27 @@ impl Client {
 
     // Keep the 32-slot initialization out of the common small request path.
     #[inline(never)]
-    fn many(db: &mut Store, input: &[u8], count: usize, pos: usize, out: &mut Vec<u8>) -> Result<usize, resp::Failure> {
+    fn many<D: Database>(db: &mut D, input: &[u8], count: usize, pos: usize, out: &mut Vec<u8>) -> Result<usize, resp::Failure> {
         let empty: &[u8] = b"";
         let mut args = [empty; resp::MAX_ARGS];
         let used = resp::items(input, pos, &mut args[..count])?;
-        execute(db, &args[..count], out);
+        db.command(&args[..count], out);
         Ok(used)
     }
 
-    fn one(db: &mut Store, input: &[u8], out: &mut Vec<u8>) -> Result<usize, resp::Failure> {
+    fn one<D: Database>(db: &mut D, input: &[u8], out: &mut Vec<u8>) -> Result<usize, resp::Failure> {
         let (count, pos) = resp::array(input)?;
         let empty: &[u8] = b"";
         let mut args = [empty; 3];
         if count > args.len() { return Client::many(db, input, count, pos, out); }
         let used = resp::items(input, pos, &mut args[..count])?;
-        execute(db, &args[..count], out);
+        db.command(&args[..count], out);
         Ok(used)
     }
 
     // Borrow complete frames straight from the read buffer. Stop before
     // the next frame when a reply has filled the current output batch.
-    fn dispatch(db: &mut Store, input: &[u8], out: &mut Vec<u8>) -> Result<usize, ()> {
+    fn dispatch<D: Database>(db: &mut D, input: &[u8], out: &mut Vec<u8>) -> Result<usize, ()> {
         let mut pos = 0;
         while pos < input.len() && out.len() < 65536 {
             match Client::one(db, &input[pos..], out) {
@@ -298,7 +314,7 @@ impl Client {
         Ok(pos)
     }
 
-    fn consume(&mut self, db: &mut Store, bytes: &[u8]) -> bool {
+    fn consume<D: Database>(&mut self, db: &mut D, bytes: &[u8]) -> bool {
         // Only fragmented requests and unprocessed pipeline tails need
         // per-connection storage across epoll turns.
         let direct = self.input.is_empty();
@@ -343,7 +359,7 @@ impl Client {
 
     // Only read when no response is queued. A slow reader must never stall
     // unrelated sockets or cause the server to buffer unlimited output.
-    fn ready(&mut self, db: &mut Store, chunk: &mut [u8], poll: &epoll::Poll) -> io::Result<bool> {
+    fn ready<D: Database>(&mut self, db: &mut D, chunk: &mut [u8], poll: &epoll::Poll) -> io::Result<bool> {
         let read = if self.writing {
             if !self.flush()? { return Ok(true); }
             if self.closing { return Ok(false); }
@@ -384,12 +400,15 @@ fn main() -> io::Result<()> {
 }
 
 fn serve_epoll(listener: TcpListener, poll_budget: epoll::Budget) -> io::Result<()> {
+    worker_loop(listener, poll_budget, Store::new())
+}
+
+fn worker_loop<D: Database>(listener: TcpListener, poll_budget: epoll::Budget, mut db: D) -> io::Result<()> {
     listener.set_nonblocking(true)?;
     let mut poll = epoll::Poll::new(poll_budget)?;
     let listen_fd = listener.as_raw_fd() as u32;
     poll.add(listen_fd)?;
     println!("RattleKV listening on {}", listener.local_addr()?);
-    let mut db = Store::new();
     // Linux assigns the lowest free descriptor on accept. Keep one slot
     // per descriptor so an epoll notification needs no hash lookup.
     let mut clients: Vec<Option<Client>> = Vec::new();
