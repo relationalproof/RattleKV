@@ -53,7 +53,7 @@ deadline. MGET then returns `running` and `1`. If you need a client, run
 | Connection | `PING`, `ECHO` | Optional message for PING |
 | Strings | `GET`, `SET`, `GETEX` | SET supports NX, XX, GET, KEEPTTL and the four expiry options. GETEX can set a deadline or clear it with PERSIST. |
 | Multiple keys | `MGET`, `MSET` | Up to 31 reads or 15 key-value pairs. MSET validates all pairs before writing. The last duplicate wins. |
-| Counters | `INCR`, `DECR` | Signed 64-bit decimal values. A missing counter starts at zero. |
+| Counters | `INCR`, `DECR`, `INCRBY`, `DECRBY` | Signed 64-bit decimal values. A missing counter starts at zero. |
 | Keys | `EXISTS`, `DEL` | EXISTS counts duplicate arguments. DEL counts actual removals. |
 | Expiry | `EXPIRE`, `PEXPIRE`, `EXPIREAT`, `PEXPIREAT`, `PERSIST` | Relative or absolute deadlines in seconds or milliseconds. The four expiry setters accept NX, XX, GT and LT conditions. |
 | Time queries | `TTL`, `PTTL`, `EXPIRETIME`, `PEXPIRETIME` | Remaining time or an absolute timestamp. Missing keys return `-2` and persistent keys return `-1`. |

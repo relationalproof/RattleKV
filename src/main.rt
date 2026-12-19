@@ -112,6 +112,10 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
     } else if cmd.eq_ignore_ascii_case(b"DECR") {
         if n != 2 { return wrong(out, "decr"); }
         integer::change(&mut db.rows, args[1], -1, out);
+    } else if cmd.eq_ignore_ascii_case(b"INCRBY") || cmd.eq_ignore_ascii_case(b"DECRBY") {
+        let subtract = cmd.eq_ignore_ascii_case(b"DECRBY");
+        if n != 3 { return wrong(out, if subtract { "decrby" } else { "incrby" }); }
+        integer::change_by(&mut db.rows, args[1], args[2], subtract, out);
     } else if cmd.eq_ignore_ascii_case(b"EXISTS") {
         if n < 2 { return wrong(out, "exists"); }
         let mut present = 0;

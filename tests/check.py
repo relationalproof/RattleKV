@@ -80,6 +80,19 @@ def commands():
             yield (b"SET", b"counter", value)
             yield (command, b"counter")
             yield (b"GET", b"counter")
+    for cmd in (b"incrby", b"DECRBY"):
+        key = b"counter-by"
+        yield (cmd, key)
+        yield (cmd, key, b"0", b"extra")
+        for initial in (None, b"-1", b"1", b"bad", b"-9223372036854775808", b"9223372036854775807"):
+            for step in (b"-9223372036854775808", b"9223372036854775807", b"9223372036854775808",
+                         b"bad", b"-0", b"01", b"0", b"2", b"-2"):
+                yield (b"DEL", key)
+                if initial is not None:
+                    yield (b"SET", key, initial, b"EXAT", b"4102444800")
+                yield (cmd, key, step)
+                yield (b"GET", key)
+                yield (b"EXPIRETIME", key)
     # Check every supported argument count, including the odd tails.
     for n in range(32):
         yield (b"MSET", *[str(i).encode() for i in range(n)])

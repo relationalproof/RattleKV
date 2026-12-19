@@ -29,3 +29,15 @@ pub fn change(db: &mut Rows, key: &[u8], delta: i64, out: &mut Vec<u8>) {
         None => out.extend_from_slice(b"-ERR increment or decrement would overflow\r\n"),
     }
 }
+
+pub fn change_by(db: &mut Rows, key: &[u8], amount: &[u8], subtract: bool, out: &mut Vec<u8>) {
+    let delta = match parse(amount) {
+        None => return out.extend_from_slice(INVALID),
+        Some(n) if subtract => match n.checked_neg() {
+            Some(negated) => negated,
+            None => return out.extend_from_slice(b"-ERR decrement would overflow\r\n"),
+        },
+        Some(n) => n,
+    };
+    change(db, key, delta, out);
+}
