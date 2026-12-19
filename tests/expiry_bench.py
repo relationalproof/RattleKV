@@ -10,7 +10,7 @@ import time
 from support import bulk, connect, frame, receive, running_server
 
 
-def backlog(port, pid, count, *, check_strings=False):
+def backlog(port, pid, count, *, check_strings=False, check_sets=False):
     # Only the dedicated child created by running_server is stopped. Queue
     # work during the pause so the first reply includes any synchronous sweep.
     keys = [b"wave:%08d" % i for i in range(count)]
@@ -37,6 +37,14 @@ def backlog(port, pid, count, *, check_strings=False):
             j, k, l, m = keys[-13:-9]
             commands.extend([(b"MSETNX", j, b"x", k, b"y"), (b"MGET", j, k),
                              (b"GETDEL", l), (b"APPEND", m, b"x"), (b"GET", m)])
+        if check_sets:
+            # A still-indexed expired string in a later source position
+            # must behave like an empty set, never a WRONGTYPE error.
+            live = b"wave:live"
+            commands.extend([(b"SADD", live, b"x"), (b"SUNION", live, keys[-14]),
+                             (b"SINTER", live, keys[-15]), (b"SDIFF", live, keys[-16]),
+                             (b"SUNIONSTORE", keys[-17], live, keys[-18]),
+                             (b"SMEMBERS", keys[-17])])
         try:
             os.kill(pid, signal.SIGSTOP)
             _, status = os.waitpid(pid, os.WUNTRACED)
@@ -51,6 +59,9 @@ def backlog(port, pid, count, *, check_strings=False):
         expected = b"*2\r\n$-1\r\n$-1\r\n:0\r\n:0\r\n:1\r\n+OK\r\n$-1\r\n"
         if check_strings:
             expected += b":1\r\n*2\r\n" + bulk(b"x") + bulk(b"y") + b"$-1\r\n:1\r\n" + bulk(b"x")
+        if check_sets:
+            one = b"*1\r\n" + bulk(b"x")
+            expected += b":1\r\n" + one + b"*0\r\n" + one + b":1\r\n" + one
         assert receive(s, len(expected)) == expected
         # Recreated values must survive collection of the old timers.
         s.sendall(frame(b"MGET", g, h, i))

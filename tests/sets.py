@@ -1,7 +1,8 @@
 """Redis comparisons for unordered set replies and shared key semantics."""
 from support import bulk_array
 
-UNORDERED = {b"SMEMBERS"}
+ALGEBRA = (b"SINTER", b"SUNION", b"SDIFF")
+UNORDERED = {b"SMEMBERS", *ALGEBRA}
 
 
 def member_set(reply):
@@ -66,3 +67,39 @@ def set_commands():
     yield (b"SMISMEMBER", key, *[str(j).encode() for j in range(590, 620)])
     yield (b"SMEMBERS", key)
     yield (b"DEL", key)
+
+
+def algebra_commands():
+    a, b, c, dest = b"set:a", b"set:b", b"set:c", b"set:out"
+    missing, bad = b"missing:set", b"set:bad"
+    for op in ALGEBRA:
+        store = op + b"STORE"
+        yield (op,)
+        yield (store,)
+        yield (store, dest)
+        yield (b"DEL", a, b, c, dest, bad)
+        yield (b"SET", bad, b"invalid")
+        yield (b"SADD", a, b"", b"1", b"01", b"x", b"\xff")
+        yield (b"SADD", b, b"x", b"1", b"\0")
+        yield (b"SADD", c, b"x", b"\r\n")
+        for keys in [(a,), (missing,), (a, b, c), (a, c, b, a), (a, a), (b, a),
+                     (a, missing), (missing, a), (missing, bad), (a, bad, b), (b,) * 31]:
+            yield (op.lower(), *keys)
+        yield (b"HSET", dest, b"old", b"value")
+        yield (b"EXPIREAT", dest, b"4102444800")
+        yield (store, dest, missing, bad)
+        yield (b"HGET", dest, b"old")
+        yield (b"EXPIRETIME", dest)
+        yield (store.lower(), dest, a, b)
+        yield (b"SMEMBERS", dest)
+        yield (b"TTL", dest)
+        yield (b"EXPIREAT", dest, b"4102444800")
+        yield (store, dest, missing)
+        yield (b"TYPE", dest)
+        yield (b"TTL", dest)
+        for target, sources in [(b, (a, b)), (a, (a, c, b)), (c, (c,) * 30)]:
+            yield (b"EXPIREAT", target, b"4102444800")
+            yield (store, target, *sources)
+            yield (b"SMEMBERS", target)
+            yield (b"TTL", target)
+    yield (b"DEL", a, b, c, dest, bad)

@@ -51,6 +51,79 @@ fn emit(members: &Members, out: &mut Vec<u8>) {
     for (name, _) in members.iter() { bulk(out, name); }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Operation {
+    Union,
+    Intersection,
+    Difference,
+}
+
+// Resolve and type-check every source before computing a result, even
+// when the first key is missing. A destination may also be a source.
+fn combine(db: &Store, keys: &[&[u8]], op: Operation) -> Result<Members, ()> {
+    let empty = Members::new();
+    let mut inputs = Vec::with_capacity(keys.len());
+    for key in keys {
+        inputs.push(lookup(db, key)?.unwrap_or(&empty));
+    }
+    let mut result = Members::new();
+    if op == Operation::Union {
+        for input in inputs {
+            for (member, _) in input.iter() { kv::add_member(&mut result, member); }
+        }
+        return Ok(result);
+    }
+
+    // Difference must start with the first input. Intersection can use
+    // the smallest input, including an empty set for a missing key.
+    let intersection = op == Operation::Intersection;
+    let mut base = 0;
+    if intersection {
+        for i in 1..inputs.len() {
+            if inputs[i].len() < inputs[base].len() { base = i; }
+        }
+    }
+    for (member, _) in inputs[base].iter() {
+        let mut keep = true;
+        for i in 0..inputs.len() {
+            if i != base && kv::exists(inputs[i], member) != intersection {
+                keep = false;
+                break;
+            }
+        }
+        if keep { kv::add_member(&mut result, member); }
+    }
+    Ok(result)
+}
+
+fn algebra(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
+    let cmd = args[0];
+    let (op, store, name) = if cmd.eq_ignore_ascii_case(b"SUNION") { (Operation::Union, false, "sunion") }
+        else if cmd.eq_ignore_ascii_case(b"SINTER") { (Operation::Intersection, false, "sinter") }
+        else if cmd.eq_ignore_ascii_case(b"SDIFF") { (Operation::Difference, false, "sdiff") }
+        else if cmd.eq_ignore_ascii_case(b"SUNIONSTORE") { (Operation::Union, true, "sunionstore") }
+        else if cmd.eq_ignore_ascii_case(b"SINTERSTORE") { (Operation::Intersection, true, "sinterstore") }
+        else if cmd.eq_ignore_ascii_case(b"SDIFFSTORE") { (Operation::Difference, true, "sdiffstore") }
+        else { return out.extend_from_slice(b"-ERR unknown command\r\n"); };
+    let first = if store { 2 } else { 1 };
+    if args.len() <= first { return wrong(out, name); }
+    let result = match combine(db, &args[first..], op) {
+        Ok(set) => set,
+        Err(()) => return out.extend_from_slice(WRONG_TYPE),
+    };
+    if !store { return emit(&result, out); }
+
+    let count = result.len();
+    let dest = args[1];
+    if count == 0 {
+        db.remove(dest);
+    } else {
+        db.persist(dest);
+        kv::put_set(&mut db.rows, dest, result);
+    }
+    write!(out, ":{}\r\n", count).unwrap();
+}
+
 pub fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
     let cmd = args[0];
     let n = args.len();
@@ -68,7 +141,7 @@ pub fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
         else if cmd.eq_ignore_ascii_case(b"SMISMEMBER") { ("smismember", 3) }
         else if cmd.eq_ignore_ascii_case(b"SMEMBERS") { ("smembers", 2) }
         else if cmd.eq_ignore_ascii_case(b"SCARD") { ("scard", 2) }
-        else { return out.extend_from_slice(b"-ERR unknown command\r\n"); };
+        else { return algebra(db, args, out); };
     if n < arity || (name != "smismember" && n > arity) { return wrong(out, name); }
     let members = match lookup(db, args[1]) {
         Ok(value) => value,

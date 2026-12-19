@@ -9,7 +9,7 @@ from pathlib import Path
 from threading import Barrier
 from expiry_bench import backlog
 from hashes import hash_commands, hash_pairs, mixed_hashes
-from sets import UNORDERED, member_set, set_commands
+from sets import UNORDERED, algebra_commands, member_set, set_commands
 from support import REDIS, bulk, connect, frame, receive, running_server, server
 
 
@@ -690,7 +690,8 @@ def mixed_frames(port):
 def main():
     requests = (list(commands()) + list(deadline_commands()) + list(string_options())
                 + list(byte_ranges()) + list(mixed_commands()) + list(mixed_strings())
-                + list(hash_commands()) + list(mixed_hashes()) + list(set_commands()))
+                + list(hash_commands()) + list(mixed_hashes()) + list(set_commands())
+                + list(algebra_commands()))
     with server("Redis") as ref, running_server("RattleKV") as (port, pid):
         for i, (expected, actual) in enumerate(zip(check_stream(ref, requests),
                                                   check_stream(port, requests), strict=True)):
@@ -732,7 +733,7 @@ def main():
             millisecond_deadline(target)
         expiration(ref, port, pid)
         print("PASS idle expiry, renewal, cancellation and TTL preservation")
-        backlog(port, pid, 4096, check_strings=True)
+        backlog(port, pid, 4096, check_strings=True, check_sets=True)
         print("PASS reads and conditional writes while 4,096 keys expire")
         boundaries(port)
         print("PASS 1 MiB frame limit and failed SET NX leaves data intact")
