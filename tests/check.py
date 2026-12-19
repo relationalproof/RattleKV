@@ -118,6 +118,21 @@ def commands():
 
 
 def byte_ranges():
+    key = b"grow\xff"
+    yield (b"APPEND", key)
+    yield (b"SETRANGE", key, b"0")
+    for initial in (None, b"", b"1234", b"a\x00\xff"):
+        for offset in (b"-1", b"-0", b"1", b"0", b"5", b"01", b"9223372036854775807"):
+            for suffix in (b"", b"\x00\xff", b"abc"):
+                yield (b"DEL", key)
+                if initial is not None:
+                    yield (b"SET", key, initial, b"EXAT", b"4102444800")
+                yield (b"setrange", key, offset, suffix)
+                yield (b"GET", key)
+                yield (b"append", key, suffix)
+                yield (b"GET", key)
+                yield (b"EXPIRETIME", key)
+
     key = b"range"
     yield (b"STRLEN",)
     yield (b"STRLEN", key, b"x")
@@ -387,6 +402,13 @@ def deep_pipeline(port, depth):
 
 
 def boundaries(port):
+    key = b"max-value"
+    limit = b"-ERR string exceeds maximum allowed size (proto-max-bulk-len)\r\n"
+    commands = [(b"SETRANGE", key, b"1048575", b"z"), (b"APPEND", key, b"x"),
+                (b"SETRANGE", key, b"1048575", b"xy"), (b"STRLEN", key),
+                (b"GETRANGE", key, b"-2", b"-1"), (b"DEL", key)]
+    assert list(check_stream(port, commands)) == [
+        b":1048576\r\n", limit, limit, b":1048576\r\n", bulk(b"\0z"), b":1\r\n"]
     # A frame ending exactly at the byte limit must not consume the next one.
     size = 1048576 - len(b"*2\r\n$4\r\nECHO\r\n$0000000\r\n\r\n")
     data = b"x" * size

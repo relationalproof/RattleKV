@@ -14,6 +14,7 @@ MUTATIONS = [
     ("bounds", "bulk_end", "size > available - start - 2", "size > available - start - 1"),
     ("bounds", "mset_pairs", "argc < 3 || argc % 2 == 0", "argc < 3"),
     ("bounds", "may_set", "if nx { !present }", "if nx { present }"),
+    ("bounds", "write_end", "size > 1048576 - offset", "size >= 1048576 - offset"),
     ("kv", "overwrite", "data.clone_into(value);", "value.clear();"),
 ]
 

@@ -45,3 +45,14 @@ pub fn may_set(nx: bool, present: bool) -> bool
 {
     if nx { !present } else { present }
 }
+
+// Stored values can grow across multiple frames. Check before adding
+// an untrusted offset, even if it is much larger than the frame limit.
+#[total]
+pub fn write_end(offset: usize, size: usize) -> Option<usize>
+    ensures valid { (end : ℕ) → result ≡ Some end → (end ≡ offset + size) × (end ≤ 1048576) }
+    ensures complete { offset + size ≤ 1048576 → result ≡ Some (offset + size) }
+{
+    if offset > 1048576 || size > 1048576 - offset { return None; }
+    Some(offset + size)
+}

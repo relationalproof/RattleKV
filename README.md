@@ -53,6 +53,7 @@ deadline. MGET then returns `running` and `1`. If you need a client, run
 | Connection | `PING`, `ECHO` | Optional message for PING |
 | Strings | `GET`, `SET`, `GETEX` | SET supports NX, XX, GET, KEEPTTL and the four expiry options. GETEX can set a deadline or clear it with PERSIST. |
 | Byte reads | `STRLEN`, `GETRANGE`, `SUBSTR` | Ranges include both endpoints. Negative offsets count from the end. |
+| Byte writes | `APPEND`, `SETRANGE` | Preserve the deadline. SETRANGE fills gaps with zero bytes. |
 | Read and modify | `GETDEL`, `GETSET` | Return the previous value and delete or replace it in one command. |
 | Timed writes | `SETEX`, `PSETEX` | Set a value with a positive lifetime in seconds or milliseconds. |
 | Conditional writes | `SETNX`, `MSETNX` | All keys must be absent. A single conflict prevents every write. |
@@ -69,6 +70,7 @@ counter changes preserve them.
 The [RESP2 parser](src/resp.rt) accepts arrays of bulk strings, including
 binary keys and values, fragmented requests and pipelines. Each encoded
 request is limited to 1 MiB and 32 arguments including the command.
+Stored strings also have a 1 MiB limit, including after APPEND or SETRANGE.
 Invalid frames close the connection. Error text can differ from Redis.
 
 Only `CONFIG GET save` and `CONFIG GET appendonly` are implemented for
@@ -81,7 +83,7 @@ replication and clustering are outside the current scope.
   removal against Rattle's standard library map model. Updating or removing
   one key preserves the values of all other keys.
 - [Bounds and command contracts](src/bounds.rt) cover decimal length parsing,
-  bulk payload endpoints, MSET pair counts and the NX/XX decision.
+  bulk payload endpoints, string growth, MSET pair counts and the NX/XX decision.
 - [Differential and integration tests](tests/check.py) exercise the full server.
   The suite compares 12,270 RESP2 replies with Redis and checks concurrent
   writes, backpressure, expiration and pipelines up to depth 512.
@@ -94,7 +96,7 @@ memory behavior and polling controls.
 ### Run the checks
 
 After building RattleKV, the following commands build the pinned Redis
-reference locally, run both servers on temporary ports and check four
+reference locally, run both servers on temporary ports and check five
 deliberately broken implementations against their expected proof failures.
 You need Python 3.10+, curl, tar, sha256sum, GNU make and a C toolchain.
 
