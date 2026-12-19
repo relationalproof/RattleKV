@@ -1,7 +1,7 @@
 """Validate accounting for partial overlap with reply-channel waits."""
 import unittest
 
-from handoff_probe import HANDOFF_CASES, schedule, summarize, validate
+from handoff_probe import HANDOFF_CASES, before_receive, schedule, summarize, validate
 
 
 class HandoffProbe(unittest.TestCase):
@@ -12,7 +12,9 @@ class HandoffProbe(unittest.TestCase):
                 b"handoff 3 20 50 0 20 10 30\n"
                 b"handoff 2 20 50 0 0 5 5\n") * 10
         edge = b"handoff 9 10 11 9 11 0 20\n"
-        self.assertEqual(summarize(edge + data + edge),
+        row = summarize(edge + data + edge)
+        self.assertAlmostEqual(before_receive(row), 1 - 850 / 2100)
+        self.assertEqual(row,
                          dict(batches=30, entries=60, queued=600, execution=1500,
                               queue_wait=150, execution_wait=700, reply_wait=250, wait=1100))
 

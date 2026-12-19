@@ -73,15 +73,23 @@ def validate(data):
     return modes
 
 
+def before_receive(row):
+    total = row["queued"] + row["execution"]
+    # Wall time from submission through execution that elapsed before
+    # recv. The I/O loop can be working on other clients or descheduled.
+    return 1 - (row["queue_wait"] + row["execution_wait"]) / total if total else 0
+
+
 def report(data):
     modes = validate(data)
-    print("depth case buffers entries/batch queue_ns run_ns reply_ns wait_ns (per entry)")
+    print("depth case buffers entries/batch queue_ns run_ns reply_ns wait_ns (per entry) before_recv")
     for case, depth, _ in HANDOFF_CASES:
         for buffers in modes:
             group = [r for r in data["samples"] if (r["layout"], r["pipeline"], r["buffers"]) ==
                      (case, depth, buffers)]
             print(depth, case, buffers, round(median(r["entries"] / r["batches"] for r in group), 2),
-                  *(round(median(r[f] / r["entries"] for r in group)) for f in FIELDS[3:]))
+                  *(round(median(r[f] / r["entries"] for r in group)) for f in FIELDS[3:]),
+                  f"{median(before_receive(r) for r in group):.1%}")
 
 
 def main():
