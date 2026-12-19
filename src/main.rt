@@ -289,10 +289,12 @@ fn execute(db: &mut Store, args: &[&[u8]], out: &mut Vec<u8>) {
 struct Client {
     stream: TcpStream,
     input: Vec<u8>,
+    cursor: usize,
     out: Vec<u8>,
     sent: usize,
     closing: bool,
     writing: bool,
+    resuming: bool,
     affinity: owners::Affinity,
 }
 
@@ -324,8 +326,9 @@ impl Client {
         stream.set_nonblocking(true)?;
         stream.set_nodelay(true)?;
         Ok(Client {
-            stream, input: Vec::new(), out: Vec::new(),
-            sent: 0, closing: false, writing: false, affinity: owners::Affinity::new(),
+            stream, input: Vec::new(), cursor: 0, out: Vec::new(),
+            sent: 0, closing: false, writing: false, resuming: false,
+            affinity: owners::Affinity::new(),
         })
     }
 
@@ -374,7 +377,7 @@ impl Client {
         // per-connection storage across epoll turns.
         let direct = self.input.is_empty();
         if !direct { self.input.extend_from_slice(bytes); }
-        let input = if direct { bytes } else { self.input.as_slice() };
+        let input = if direct { bytes } else { &self.input[self.cursor..] };
         let used = match Client::dispatch(db, input, &mut self.out) {
             Ok(n) => n,
             Err(_) => {
@@ -384,9 +387,17 @@ impl Client {
         };
         if direct {
             if used < bytes.len() { self.input.extend_from_slice(&bytes[used..]); }
-        } else if used > 0 {
-            self.input.copy_within(used.., 0);
-            self.input.truncate(self.input.len() - used);
+        } else if db.moving() {
+            // Repeated handoffs must not copy the whole remaining pipeline
+            // after every frame. Compact once before the next socket read.
+            self.cursor += used;
+        } else {
+            let consumed = self.cursor + used;
+            self.cursor = 0;
+            if consumed > 0 {
+                self.input.copy_within(consumed.., 0);
+                self.input.truncate(self.input.len() - consumed);
+            }
         }
         !self.input.is_empty() && self.out.len() >= 65536
     }
@@ -415,7 +426,12 @@ impl Client {
     // Only read when no response is queued. A slow reader must never stall
     // unrelated sockets or cause the server to buffer unlimited output.
     fn ready<D: Database>(&mut self, db: &mut D, chunk: &mut [u8], poll: &epoll::Poll) -> io::Result<Action> {
-        let read = if self.writing {
+        let read = if self.resuming {
+            // Previous replies are still in order and below the batch limit.
+            // Finish the buffered pipeline before attempting a socket write.
+            self.resuming = false;
+            0
+        } else if self.writing {
             if !self.flush()? { return Ok(Action::Keep); }
             if self.closing { return Ok(Action::Close); }
             0

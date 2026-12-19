@@ -45,6 +45,7 @@ impl Transport {
         // socket before adding it to the destination, which may wake at once.
         let target = &self.inboxes[dest];
         client.writing = true;
+        client.resuming = true;
         let old = target.pending.lock().unwrap().insert(fd, client);
         assert!(old.is_none());
         epoll::Poll::resume(&target.poll, fd)

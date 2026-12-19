@@ -35,17 +35,17 @@
  use std::net::{TcpListener, TcpStream};
  use std::os::fd::AsRawFd;
 
-@@ -414,7 +415,8 @@
+@@ -425,7 +426,8 @@
 
      // Only read when no response is queued. A slow reader must never stall
      // unrelated sockets or cause the server to buffer unlimited output.
 -    fn ready<D: Database>(&mut self, db: &mut D, chunk: &mut [u8], poll: &epoll::Poll) -> io::Result<Action> {
 +    fn ready<D: Database>(&mut self, db: &mut D, chunk: &mut [u8], poll: &epoll::Poll, sample: bool) -> io::Result<Action> {
 +        let start = if sample { Some(Instant::now()) } else { None };
-         let read = if self.writing {
-             if !self.flush()? { return Ok(Action::Keep); }
-             if self.closing { return Ok(Action::Close); }
-@@ -427,10 +429,18 @@
+         let read = if self.resuming {
+             // Previous replies are still in order and below the batch limit.
+             // Finish the buffered pipeline before attempting a socket write.
+@@ -443,10 +445,18 @@
                  Err(e) => return Err(e),
              }
          };
@@ -64,7 +64,7 @@
          if self.closing && !writing { return Ok(Action::Close); }
          if self.writing != writing {
              poll.set_writing(self.stream.as_raw_fd() as u32, writing)?;
-@@ -484,9 +494,15 @@
+@@ -500,9 +510,15 @@
      // Linux assigns the lowest free descriptor on accept. Keep one slot
      // per descriptor so an epoll notification needs no hash lookup.
      let mut clients: Vec<Option<Client>> = Vec::new();
@@ -80,7 +80,7 @@
          for i in 0..count {
              let fd = poll.socket(i);
              if fd == listen_fd {
-@@ -512,7 +528,7 @@
+@@ -528,7 +544,7 @@
                      }
                  }
                  if let Some(Some(client)) = clients.get_mut(index) {
@@ -89,7 +89,7 @@
                          Action::Keep => {}
                          Action::Close => clients[index] = None,
                          Action::Move(dest) => {
-@@ -524,5 +540,12 @@
+@@ -540,5 +556,12 @@
                  }
              }
          }
