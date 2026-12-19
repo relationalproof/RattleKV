@@ -2,9 +2,10 @@
 
 RattleKV is an experimental in-memory key-value server written in
 [Rattle](https://github.com/anthropics/rattle). It supports strings, hashes,
-sets and lists over a subset of Redis's RESP2 protocol and runs on a
-single Linux event loop. The project combines AnTT proofs of storage
-operations with differential tests against Redis OSS 7.2.4.
+sets and lists over a subset of Redis's RESP2 protocol. It defaults to
+one Linux event loop and has an experimental multi-core mode. The project
+combines AnTT proofs of storage operations with differential tests against
+Redis OSS 7.2.4.
 
 [Run locally](#run-locally) · [Commands](#supported-commands) · [Verification](#what-is-verified) · [Benchmarks](#performance)
 
@@ -45,6 +46,22 @@ redis-cli -2 -p 6380 MGET job attempts
 On an empty server, the second SET returns `pending` and keeps the original
 deadline. MGET then returns `running` and `1`. If you need a client, run
 `./build-redis.sh` and use `build/redis-7.2.4/src/redis-cli`.
+
+### Try multiple workers
+
+To try [sharded epoll](docs/internals.md#experimental-epoll-workers),
+stop the first server and start a fresh process. Use multiple connections
+to exercise more than one worker.
+
+```sh
+RATTLEKV_WORKERS=4 ./bazel-bin/rattlekv 6380
+```
+
+The experimental mode accepts 1–64 workers sharing 64 key shards. Each
+connection stays on one worker. A multi-key command locks all the shards
+it touches. Integration tests cover locking and scheduling. The AnTT
+proofs cover individual storage operations. Unset `RATTLEKV_WORKERS` for
+the default single store.
 
 ### Try a hash
 
