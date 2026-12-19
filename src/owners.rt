@@ -1,5 +1,5 @@
 // A partition has a preferred loop. Move an entire connection only when
-// its write traffic shows locality. Brief visits use the partition lock.
+// a single input batch shows locality. Brief visits use the partition lock.
 use crate::{Client, Database, Store, epoll, event_loop, execute, shards};
 use std::collections::HashMap;
 use std::io;
@@ -7,27 +7,6 @@ use std::net::TcpListener;
 use std::os::fd::OwnedFd;
 use std::sync::{Arc, Mutex, RwLock, RwLockWriteGuard};
 use std::thread;
-
-#[derive(Clone, Copy)]
-pub struct Affinity {
-    target: u8,
-    run: u8,
-}
-
-impl Affinity {
-    pub fn new() -> Affinity { Affinity { target: 0, run: 0 } }
-
-    fn visit(&mut self, dest: usize, threshold: u8) -> bool {
-        if self.target != dest as u8 {
-            self.target = dest as u8;
-            self.run = 0;
-        }
-        self.run += 1;
-        if self.run < threshold { return false; }
-        self.run = 0;
-        true
-    }
-}
 
 struct Inbox {
     poll: Arc<OwnedFd>,
@@ -62,18 +41,18 @@ struct Owner<'a> {
     local: Option<RwLockWriteGuard<'a, Store>>,
     dest: Option<usize>,
     armed: u64,
-    affinity: Affinity,
+    candidate: usize,
+    streak: u8,
     threshold: u8,
 }
 
 impl Database for Owner<'_> {
-    fn begin(&mut self, hint: Affinity) { self.affinity = hint; }
-
     fn command(&mut self, args: &[&[u8]], out: &mut Vec<u8>) {
         let cmd = args[0];
         // Shared readers can follow a changing key without moving the
         // connection. Drop the local guard before taking any read lock.
         if args.len() == 2 && crate::matches_three(cmd, b"get") {
+            self.streak = 0;
             self.release();
             let dest = shards::index(args[1], self.stores.len());
             return shards::get(&self.stores[dest], args[1], out);
@@ -84,10 +63,18 @@ impl Database for Owner<'_> {
         if mask != 0 && mask != (1u64 << self.id) {
             // Never enter ordered locking while holding an out-of-order guard.
             self.release();
-            if shards::read(self.stores, mask, args, out) { return; }
+            if shards::read(self.stores, mask, args, out) {
+                self.streak = 0;
+                return;
+            }
             if mask.is_power_of_two() {
                 let dest = mask.trailing_zeros() as usize;
-                if self.affinity.visit(dest, self.threshold) {
+                if dest != self.candidate {
+                    self.candidate = dest;
+                    self.streak = 0;
+                }
+                self.streak += 1;
+                if self.streak == self.threshold {
                     self.dest = Some(dest);
                 } else {
                     let mut store = self.stores[dest].write().unwrap();
@@ -95,12 +82,12 @@ impl Database for Owner<'_> {
                     if store.has_timers() { self.armed |= mask; }
                 }
             } else {
-                self.affinity.run = 0;
+                self.streak = 0;
                 shards::write_many(self.stores, mask, args, out);
             }
             return;
         }
-        self.affinity.run = 0;
+        self.streak = 0;
         if self.local.is_none() {
             self.local = Some(self.stores[self.id].write().unwrap());
         }
@@ -109,8 +96,10 @@ impl Database for Owner<'_> {
 
     fn moving(&self) -> bool { self.dest.is_some() }
 
-    fn finish(&mut self, hint: &mut Affinity) -> Option<usize> {
-        *hint = self.affinity;
+    fn finish(&mut self) -> Option<usize> {
+        // No benefit from local batching when the client waits for each
+        // reply. Do not accumulate visits across socket reads or clients.
+        self.streak = 0;
         self.release();
         self.dest.take()
     }
@@ -130,7 +119,7 @@ impl Owner<'_> {
 
 fn run(socket: TcpListener, poll: epoll::Poll, link: Transport, stores: &[RwLock<Store>], threshold: u8) -> io::Result<()> {
     let owner = Owner { id: link.id, stores, local: None, dest: None, armed: 0,
-                        affinity: Affinity::new(), threshold };
+                        candidate: 0, streak: 0, threshold };
     event_loop(socket, poll, owner, Some(link))
 }
 

@@ -35,7 +35,7 @@
  use std::net::{TcpListener, TcpStream};
  use std::os::fd::AsRawFd;
 
-@@ -425,7 +426,8 @@
+@@ -422,7 +423,8 @@
 
      // Only read when no response is queued. A slow reader must never stall
      // unrelated sockets or cause the server to buffer unlimited output.
@@ -45,14 +45,13 @@
          let read = if self.resuming {
              // Previous replies are still in order and below the batch limit.
              // Finish the buffered pipeline before attempting a socket write.
-@@ -443,10 +445,18 @@
+@@ -440,9 +442,17 @@
                  Err(e) => return Err(e),
              }
          };
 +        let received = if sample { Some(Instant::now()) } else { None };
-         db.begin(self.affinity);
          let more = self.consume(db, &chunk[..read]);
-         if let Some(id) = db.finish(&mut self.affinity) { return Ok(Action::Move(id)); }
+         if let Some(id) = db.finish() { return Ok(Action::Move(id)); }
 +        let consumed = if sample { Some(Instant::now()) } else { None };
          let writing = !self.flush()? || more;
 +        if let (Some(t0), Some(t1), Some(t2)) = (start, received, consumed) {
@@ -64,7 +63,7 @@
          if self.closing && !writing { return Ok(Action::Close); }
          if self.writing != writing {
              poll.set_writing(self.stream.as_raw_fd() as u32, writing)?;
-@@ -500,9 +510,15 @@
+@@ -496,9 +506,15 @@
      // Linux assigns the lowest free descriptor on accept. Keep one slot
      // per descriptor so an epoll notification needs no hash lookup.
      let mut clients: Vec<Option<Client>> = Vec::new();
@@ -80,7 +79,7 @@
          for i in 0..count {
              let fd = poll.socket(i);
              if fd == listen_fd {
-@@ -528,7 +544,7 @@
+@@ -524,7 +540,7 @@
                      }
                  }
                  if let Some(Some(client)) = clients.get_mut(index) {
@@ -89,7 +88,7 @@
                          Action::Keep => {}
                          Action::Close => clients[index] = None,
                          Action::Move(dest) => {
-@@ -540,5 +556,12 @@
+@@ -536,5 +552,12 @@
                  }
              }
          }

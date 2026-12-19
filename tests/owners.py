@@ -38,11 +38,16 @@ def handoffs(port, pid, threshold):
             target = turn % 4
             key = binary_key(target, b"location")
             before = current(pid)
-            for i in range(threshold):
-                expected = (turn // 4) * threshold + i + 1
-                assert request(s, b"INCR", key) == b":%d\r\n" % expected
-                if i + 1 < threshold:
+            count = (turn // 4) * (2 * threshold if threshold > 1 else 1)
+            if threshold > 1:
+                # Four separate round trips cannot trigger a burst handoff.
+                for _ in range(threshold):
+                    count += 1
+                    assert request(s, b"INCR", key) == b":%d\r\n" % count
                     assert current(pid) == before
+            s.sendall(frame(b"INCR", key) * threshold)
+            replies = b"".join(b":%d\r\n" % (count + i + 1) for i in range(threshold))
+            assert receive(s, len(replies)) == replies
             after = current(pid)
             if turn:
                 assert after != before
@@ -82,12 +87,12 @@ def expiry(port):
     # belongs to the scheduling loop, and overwriting must cancel the timer.
     a, b, c = [binary_key(i, b"expiry") for i in range(3)]
     with connect(port) as s:
-        for _ in range(4):
-            assert request(s, b"SET", a, b"a") == b"+OK\r\n"
+        s.sendall(frame(b"SET", a, b"a") * 4)
+        assert receive(s, 20) == b"+OK\r\n" * 4
         assert request(s, b"SET", b, b"b", b"PX", b"150") == b"+OK\r\n"
         assert request(s, b"SET", a, b"v", b"PX", b"150") == b"+OK\r\n"
-        for _ in range(4):
-            assert request(s, b"SET", c, b"c") == b"+OK\r\n"
+        s.sendall(frame(b"SET", c, b"c") * 4)
+        assert receive(s, 20) == b"+OK\r\n" * 4
         assert request(s, b"MSET", a, b"new", c, b"ok") == b"+OK\r\n"
     time.sleep(0.25)
     with connect(port) as s:

@@ -295,7 +295,6 @@ struct Client {
     closing: bool,
     writing: bool,
     resuming: bool,
-    affinity: owners::Affinity,
 }
 
 // Keep the single-store path statically dispatched, including the io_uring bridge.
@@ -304,9 +303,8 @@ trait Database {
     fn timeout(&mut self) -> u32;
     // A routed command stays in the input buffer until the destination
     // executes it. Release any batch guard before socket I/O or handoff.
-    fn begin(&mut self, _hint: owners::Affinity) {}
     fn moving(&self) -> bool { false }
-    fn finish(&mut self, _hint: &mut owners::Affinity) -> Option<usize> { None }
+    fn finish(&mut self) -> Option<usize> { None }
 }
 
 impl Database for Store {
@@ -328,7 +326,6 @@ impl Client {
         Ok(Client {
             stream, input: Vec::new(), cursor: 0, out: Vec::new(),
             sent: 0, closing: false, writing: false, resuming: false,
-            affinity: owners::Affinity::new(),
         })
     }
 
@@ -443,9 +440,8 @@ impl Client {
                 Err(e) => return Err(e),
             }
         };
-        db.begin(self.affinity);
         let more = self.consume(db, &chunk[..read]);
-        if let Some(id) = db.finish(&mut self.affinity) { return Ok(Action::Move(id)); }
+        if let Some(id) = db.finish() { return Ok(Action::Move(id)); }
         let writing = !self.flush()? || more;
         if self.closing && !writing { return Ok(Action::Close); }
         if self.writing != writing {
