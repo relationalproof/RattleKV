@@ -1,0 +1,27 @@
+#![dialect(Rattle)]
+
+// One step of decimal RESP length decoding. Reject anything over 1 MiB
+// before the next multiply, even for a header longer than a machine word.
+#[total]
+pub fn decimal(n: usize, byte: u8) -> Option<usize>
+    ensures valid { (v : ℕ) → result ≡ Some v → (48 ≤ byte) × (byte ≤ 57) × (v + 48 ≡ n * 10 + byte) × (v ≤ 1048576) }
+    ensures complete { 48 ≤ byte → byte ≤ 57 → n * 10 + byte ≤ 1048624 → result ≡ Some (n * 10 + byte - 48) }
+{
+    if n > 104857 || byte < 48 || byte > 57 {
+        return None;
+    }
+    let value = n * 10 + (byte - 48) as usize;
+    if value > 1048576 { None } else { Some(value) }
+}
+
+// A complete bulk string includes two bytes after the payload for CRLF.
+#[total]
+pub fn bulk_end(start: usize, size: usize, available: usize) -> Option<usize>
+    ensures valid { (end : ℕ) → result ≡ Some end → (end ≡ start + size) × (end + 2 ≤ available) }
+    ensures complete { start + size + 2 ≤ available → result ≡ Some (start + size) }
+{
+    if start > available || available - start < 2 || size > available - start - 2 {
+        return None;
+    }
+    Some(start + size)
+}

@@ -1,0 +1,75 @@
+"""Run isolated, disposable loopback servers for compatibility and timing."""
+import contextlib
+import socket
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+REDIS = ROOT / "build/redis-7.2.4/src"
+HOST = "127.0.0.1"
+
+
+def bulk(data):
+    return b"$%d\r\n" % len(data) + data + b"\r\n"
+
+
+def frame(*args):
+    return b"*%d\r\n" % len(args) + b"".join(map(bulk, args))
+
+
+def connect(port):
+    return socket.create_connection((HOST, port), timeout=5)
+
+
+def receive(sock, n):
+    data = bytearray()
+    while len(data) < n:
+        part = sock.recv(n - len(data))
+        if not part:
+            raise EOFError(f"connection closed after {len(data)} of {n} bytes")
+        data.extend(part)
+    return bytes(data)
+
+
+@contextlib.contextmanager
+def server(name, cpu=None):
+    with socket.socket() as s:
+        s.bind((HOST, 0))
+        port = s.getsockname()[1]
+    if name == "Redis":
+        cmd = [REDIS / "redis-server", "--port", str(port), "--bind", HOST,
+               "--save", "", "--appendonly", "no"]
+    elif name == "RattleKV":
+        cmd = [ROOT / "bazel-bin/rattlekv", str(port)]
+    else:
+        raise ValueError(name)
+    if cpu is not None:
+        cmd = ["taskset", "-c", str(cpu), *cmd]
+    with tempfile.TemporaryDirectory() as cwd:
+        proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.DEVNULL)
+        try:
+            for _ in range(200):
+                if proc.poll() is not None:
+                    raise RuntimeError(f"{name} exited with {proc.returncode}")
+                try:
+                    with connect(port) as client:
+                        client.sendall(frame(b"PING"))
+                        if receive(client, 7) != b"+PONG\r\n":
+                            raise RuntimeError("unexpected PING response")
+                    break
+                except ConnectionRefusedError:
+                    time.sleep(0.01)
+            else:
+                raise TimeoutError(name)
+            yield port
+            if proc.poll() is not None:
+                raise RuntimeError(f"{name} exited with {proc.returncode}")
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()

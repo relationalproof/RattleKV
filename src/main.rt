@@ -1,0 +1,120 @@
+#![dialect(Rust)]
+
+mod bounds;
+mod resp;
+
+use std::collections::HashMap;
+use std::io::{self, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+type Store = Mutex<HashMap<Vec<u8>, Vec<u8>>>;
+
+fn bulk(out: &mut Vec<u8>, value: &[u8]) {
+    out.push(b'$');
+    write!(out, "{}\r\n", value.len()).unwrap();
+    out.extend_from_slice(value);
+    out.extend_from_slice(b"\r\n");
+}
+
+fn wrong(out: &mut Vec<u8>, name: &str) {
+    write!(out, "-ERR wrong number of arguments for '{}' command\r\n", name).unwrap();
+}
+
+fn execute(db: &Store, args: &[&[u8]], out: &mut Vec<u8>) {
+    let cmd = args[0];
+    let n = args.len();
+    if cmd.eq_ignore_ascii_case(b"GET") {
+        if n != 2 { return wrong(out, "get"); }
+        let rows = db.lock().unwrap();
+        match rows.get(args[1]) {
+            Some(value) => bulk(out, value),
+            None => out.extend_from_slice(b"$-1\r\n"),
+        }
+    } else if cmd.eq_ignore_ascii_case(b"SET") {
+        if n != 3 { return wrong(out, "set"); }
+        db.lock().unwrap().insert(args[1].to_vec(), args[2].to_vec());
+        out.extend_from_slice(b"+OK\r\n");
+    } else if cmd.eq_ignore_ascii_case(b"DEL") {
+        if n < 2 { return wrong(out, "del"); }
+        let mut rows = db.lock().unwrap();
+        let mut deleted = 0;
+        for i in 1..n {
+            if rows.remove(args[i]).is_some() { deleted += 1; }
+        }
+        write!(out, ":{}\r\n", deleted).unwrap();
+    } else if cmd.eq_ignore_ascii_case(b"PING") {
+        if n == 1 { out.extend_from_slice(b"+PONG\r\n"); }
+        else if n == 2 { bulk(out, args[1]); }
+        else { wrong(out, "ping"); }
+    } else if cmd.eq_ignore_ascii_case(b"ECHO") {
+        if n != 2 { return wrong(out, "echo"); }
+        bulk(out, args[1]);
+    } else if cmd.eq_ignore_ascii_case(b"CONFIG") && n == 3 && args[1].eq_ignore_ascii_case(b"GET") {
+        // redis-benchmark queries these two persistence settings on startup.
+        if args[2].eq_ignore_ascii_case(b"save") {
+            out.extend_from_slice(b"*2\r\n$4\r\nsave\r\n$0\r\n\r\n");
+        } else if args[2].eq_ignore_ascii_case(b"appendonly") {
+            out.extend_from_slice(b"*2\r\n$10\r\nappendonly\r\n$2\r\nno\r\n");
+        } else {
+            out.extend_from_slice(b"-ERR unsupported config parameter\r\n");
+        }
+    } else {
+        out.extend_from_slice(b"-ERR unknown command\r\n");
+    }
+}
+
+fn serve(mut client: TcpStream, db: &Store) -> io::Result<()> {
+    client.set_nodelay(true)?;
+    let mut chunk = [0u8; 16384];
+    let mut input = Vec::new();
+    let mut out = Vec::new();
+    loop {
+        let read = client.read(&mut chunk)?;
+        if read == 0 { return Ok(()); }
+        input.extend_from_slice(&chunk[..read]);
+        let mut pos = 0;
+        while pos < input.len() {
+            let empty: &[u8] = b"";
+            let mut args = [empty; resp::MAX_ARGS];
+            match resp::parse(&input[pos..], &mut args) {
+                Ok((count, used)) => {
+                    execute(db, &args[..count], &mut out);
+                    pos += used;
+                }
+                Err(resp::Failure::Incomplete) if input.len() - pos < resp::LIMIT => break,
+                Err(_) => {
+                    out.extend_from_slice(b"-ERR Protocol error\r\n");
+                    return client.write_all(&out);
+                }
+            }
+            if out.len() >= 65536 {
+                client.write_all(&out)?;
+                out.clear();
+            }
+        }
+        if !out.is_empty() {
+            client.write_all(&out)?;
+            out.clear();
+        }
+        if pos > 0 {
+            input.copy_within(pos.., 0);
+            input.truncate(input.len() - pos);
+        }
+    }
+}
+
+fn main() -> io::Result<()> {
+    let port = std::env::args().nth(1).unwrap_or_else(|| "6380".to_string());
+    let listener = TcpListener::bind(("127.0.0.1", port.parse::<u16>().expect("invalid port")))?;
+    println!("RattleKV listening on {}", listener.local_addr()?);
+    let db = Arc::new(Mutex::new(HashMap::new()));
+    loop {
+        let (client, _) = listener.accept()?;
+        let shared = db.clone();
+        thread::spawn(move || {
+            let _ = serve(client, &shared);
+        });
+    }
+}

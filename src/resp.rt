@@ -1,0 +1,48 @@
+use crate::bounds;
+
+pub enum Failure {
+    Incomplete,
+    Invalid,
+}
+
+// Consume the header only when the whole decimal and CRLF are present.
+fn header(input: &[u8], pos: &mut usize, marker: u8) -> Result<usize, Failure> {
+    if *pos == input.len() { return Err(Failure::Incomplete); }
+    if input[*pos] != marker { return Err(Failure::Invalid); }
+    *pos += 1;
+    let first = *pos;
+    let mut n = 0;
+    while *pos < input.len() {
+        let byte = input[*pos];
+        if byte == b'\r' {
+            if *pos == first { return Err(Failure::Invalid); }
+            if *pos + 1 == input.len() { return Err(Failure::Incomplete); }
+            if input[*pos + 1] != b'\n' { return Err(Failure::Invalid); }
+            *pos += 2;
+            return Ok(n);
+        }
+        if *pos > first && input[first] == b'0' { return Err(Failure::Invalid); }
+        n = bounds::decimal(n, byte).ok_or(Failure::Invalid)?;
+        *pos += 1;
+    }
+    Err(Failure::Incomplete)
+}
+
+pub const LIMIT: usize = 1048576;
+pub const MAX_ARGS: usize = 32;
+
+// Borrow payloads until dispatch. No UTF-8 conversion, including for keys.
+pub fn parse<'a>(input: &'a [u8], args: &mut [&'a [u8]]) -> Result<(usize, usize), Failure> {
+    let mut pos = 0;
+    let count = header(input, &mut pos, b'*')?;
+    if count == 0 || count > args.len() { return Err(Failure::Invalid); }
+    for i in 0..count {
+        let size = header(input, &mut pos, b'$')?;
+        if pos + size + 2 > LIMIT { return Err(Failure::Invalid); }
+        let end = bounds::bulk_end(pos, size, input.len()).ok_or(Failure::Incomplete)?;
+        if input[end] != b'\r' || input[end + 1] != b'\n' { return Err(Failure::Invalid); }
+        args[i] = &input[pos..end];
+        pos = end + 2;
+    }
+    Ok((count, pos))
+}
