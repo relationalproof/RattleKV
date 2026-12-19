@@ -162,11 +162,49 @@ which shards prefer it by computing `shard % N`. Data stays in place.
 The [hybrid tests](../tests/hybrid.py) inspect epoll registrations while
 two clients compete on the second shard of a write. They also test
 changes of mask, reversed key order, snapshots, expiry and half-close.
-Concurrency and routing remain outside the AnTT proofs.
+Concurrency and the socket handoff protocol remain outside the AnTT proofs.
 
 ```sh
 python3 tests/check.py --hybrid 4
 python3 tests/hybrid.py
+```
+
+### Load-aware handoff
+
+Set `RATTLEKV_HYBRID_BALANCE=1` together with `RATTLEKV_HYBRID=N` to
+limit incoming handoffs according to the number of open clients. This
+option leaves the initial accept policy and shard placement unchanged.
+
+The [admission function](../src/bounds.rt) takes the destination count
+and the mean client count rounded down across N loops. It allows a move
+when the destination has fewer than `max(4, mean + floor(mean / 2))`
+clients. With 64 connections and four loops, a destination with 23 clients
+can accept one more handoff. The floor of four lets small groups move.
+
+- For writes to multiple shards on one preferred loop, the source checks
+  the destination on the first write. For one shard it waits for a second
+  matching write to skip the extra work on random keys.
+- At the normal four- or eight-command threshold the source checks again
+  and reserves a slot by atomic compare-and-exchange. On success the
+  source decrements its count before the receiver can resume the socket.
+  An in-flight socket belongs to the destination. Only opening and closing
+  sockets change the total.
+- A full destination or a lost reservation race leaves the client on its
+  current loop. The loop reuses ordered guards for the rest of the run
+  within the usual 16-command limit. A later run can try again.
+- This threshold governs migration decisions. Accepts can exceed it, the
+  mean can change during a reservation, and idle sockets count as load.
+  A loop that is already overloaded does not proactively shed clients.
+
+AnTT proves the admission comparison for its input values. The relaxed
+atomic counters guide scheduling only. The shard locks still protect the
+data. The [placement tests](../tests/balance.py) exercise simultaneous
+reservations, closure, expiry and a return to distributed writes on the
+same connections.
+
+```sh
+python3 tests/check.py --hybrid 4 --balance
+python3 tests/balance.py
 ```
 
 ## One keyspace, four value types

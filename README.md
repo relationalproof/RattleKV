@@ -80,6 +80,14 @@ RATTLEKV_HYBRID=4 ./bazel-bin/rattlekv 6380
 
 Choose one mode at a time. Unset all three counts for the default single store.
 
+To limit handoffs to loops that already have many clients, enable
+[load-aware handoff](docs/internals.md#load-aware-handoff) with Hybrid.
+The experiment counts open sockets, including idle clients.
+
+```sh
+RATTLEKV_HYBRID=4 RATTLEKV_HYBRID_BALANCE=1 ./bazel-bin/rattlekv 6380
+```
+
 ### Try a hash
 
 Store related fields under one key. On a fresh key HSET returns `2`.
@@ -186,8 +194,9 @@ Redis data types, scripting, replication and clustering are outside the current 
   whether the member was previously absent. List contracts cover installing
   a deque and the element order and length after a single push or pop.
 - [Bounds and command contracts](src/bounds.rt) cover decimal length parsing,
-  bulk payload endpoints, string growth, MSET pair counts, the NX/XX decision
-  and the bounds and update rules for both adaptive polling modes.
+  bulk payload endpoints, string growth, MSET pair counts, the NX/XX decision,
+  the bounds and update rules for both adaptive polling modes, and the
+  admission threshold for hybrid handoffs.
 - [Differential and integration tests](tests/check.py) exercise the full server.
   The suite compares 44,099 RESP2 replies with Redis. For unordered replies,
   it validates framing and compares hash pairs or set members. Tests cover
