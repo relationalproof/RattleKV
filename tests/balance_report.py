@@ -8,7 +8,7 @@ from owner_bench import (BALANCE_CASES, DISPATCH_CASES, DISPATCH_HOT_CASES, DISP
                          DOUBLE_MODES, DOUBLE_PAIR, EXECUTION_CASES, EXECUTION_MODES, EXECUTION_PAIR,
                          EXECUTION_LONG, EXECUTION_SINGLE, LOCK_CASES, LOCK_GET_CASES, LOCK_GET_MODES, LOCK_MODES,
                          PARSE_MODES, PARSE_PAIR, PLACEMENT_CASES, PLACEMENT_MODES,
-                         HANDOFF_CASES, ROLLING_MODES, ROLLING_PAIR, schedule)
+                         ADAPTIVE_MODES, HANDOFF_CASES, ROLLING_MODES, ROLLING_PAIR, schedule)
 
 
 def validate(report):
@@ -22,7 +22,7 @@ def validate(report):
         workloads = DISPATCH_CASES
     elif modes in ([list(m) for m in DOUBLE_PAIR], [list(m) for m in PARSE_PAIR]):
         workloads = DISPATCH_HOT_CASES
-    elif modes in ([list(m) for m in ROLLING_MODES], [list(m) for m in ROLLING_PAIR]):
+    elif modes in ([list(m) for m in group] for group in (ROLLING_MODES, ROLLING_PAIR, ADAPTIVE_MODES)):
         workloads = HANDOFF_CASES
     elif modes == [list(m) for m in PLACEMENT_MODES]:
         workloads = PLACEMENT_CASES
@@ -124,7 +124,7 @@ def main():
         for case, _, _ in workloads:
             n, least, faster, lower = paired_wait([s for s in rows if s["layout"] == case])
             print(f"| {case} | {n} | {least} | {faster} | {lower} |")
-    for mode in ("Dispatch", "OldDouble", "Double", "Parsed", "Least", "Rolling"):
+    for mode in ("Dispatch", "OldDouble", "Double", "Parsed", "Least", "Rolling", "Adaptive"):
         if mode not in names:
             continue
         print(f"\n### Store owner time in {mode}\n")
@@ -140,7 +140,9 @@ def main():
     for title, measure, fmt, higher in metrics:
         print(f"\n### {title}\n")
         baselines = ["Hybrid", "Balanced"] if "Locks" in names and "Balanced" in names else ["Hybrid"]
-        if "Rolling" in names:
+        if "Adaptive" in names:
+            baselines = ["Double", "Rolling"]
+        elif "Rolling" in names:
             baselines = [n for n in ("OldDouble", "Double") if n in names]
         elif "OldDouble" in names:
             baselines = ["OldDouble"]
