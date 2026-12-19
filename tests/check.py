@@ -907,6 +907,30 @@ def write_names(port, *, strict_length=True):
             assert got == want, (req, want, got)
 
 
+def index_names(port, *, strict_length=True):
+    verb = b"LINDEX"
+    key = b"index:sentinel"
+    requests = [(b"RPUSH", key, b"head", b"tail")]
+    for mask in range(64):
+        cmd = bytes(c + 32 if mask & (1 << i) else c for i, c in enumerate(verb))
+        requests.append((cmd, key, b"-1"))
+    invalid = [verb[:-1], b" " + verb, verb + b" "]
+    if strict_length:
+        invalid.append(verb + b"\0")
+    for i in range(len(verb)):
+        for byte in range(256):
+            cmd = verb[:i] + bytes([byte]) + verb[i + 1:]
+            if cmd.upper() != verb:
+                invalid.append(cmd)
+    requests.extend((cmd, key, b"0") for cmd in invalid)
+    requests.append((b"LRANGE", key, b"0", b"-1"))
+    replies = list(check_stream(port, requests))
+    assert replies[:65] == [b":2\r\n"] + [bulk(b"tail")] * 64
+    for req, reply in zip(requests[65:-1], replies[65:-1], strict=True):
+        assert reply.startswith(b"-ERR unknown command"), (req, reply)
+    assert replies[-1] == b"*2\r\n" + bulk(b"head") + bulk(b"tail")
+
+
 def pop_names(port, *, strict_length=True):
     key = b"pop:sentinel"
     invalid = set()
@@ -1297,6 +1321,7 @@ def main():
                 counter_digits(target)
                 command_names(target, strict_length=name != "Redis")
                 write_names(target, strict_length=name != "Redis")
+                index_names(target, strict_length=name != "Redis")
                 pop_names(target, strict_length=name != "Redis")
             except AssertionError as error:
                 raise AssertionError(f"{name} targeted compatibility check failed: {error}") from error
@@ -1304,7 +1329,7 @@ def main():
         print("PASS string and hash overwrites across equal and changing lengths")
         print("PASS decimal counter replies and stored values across signed 64-bit widths")
         print("PASS all INCR/DECR/MSET casings and single-byte lookalikes")
-        print("PASS all LPOP/RPOP casings and single-byte lookalikes preserve list semantics")
+        print("PASS all LINDEX/LPOP/RPOP casings and single-byte lookalikes preserve list semantics")
         print("PASS binary GET/SET lookalikes are rejected and preserve the stored value")
         if args.server in ("Uring", "Multishot"):
             ring_capacity(port, pid)

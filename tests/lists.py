@@ -61,7 +61,28 @@ def list_promotion():
         yield (b"EXPIRETIME", key)
 
 
+def list_reply_sizes():
+    # Cover every one- and two-digit bulk header, the generic fallback
+    # and both physical ends of a promoted queue.
+    key = b"reply:sizes"
+    sizes = [*range(130), 255, 999, 1000]
+    values = [(b"\xff\0\r\n" * 250)[:size] for size in sizes]
+    for pop in (b"LPOP", b"RPOP"):
+        for repeat in range(4):
+            for start in range(0, len(values), 16):
+                yield (b"RPUSH", key, *values[start:start + 16])
+            if repeat in (0, 3):
+                for i in range(len(values)):
+                    yield (b"LINDEX", key, str(-i - 1).encode())
+        yield (b"LRANGE", key, b"0", b"-1")
+        for _ in values:
+            yield (pop, key)
+        yield (pop, key, b"1000")
+        yield (b"TYPE", key)
+
+
 def list_commands():
+    yield from list_reply_sizes()
     yield from list_promotion()
     yield from list_boundaries()
     key = b"list:\x00\xff"

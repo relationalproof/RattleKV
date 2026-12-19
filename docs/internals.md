@@ -693,16 +693,17 @@ clients share a counter and must collectively receive each integer from
 1 through 4,096 exactly once. Counter tests compare replies and stored
 strings around powers of ten and both signed 64-bit limits. They probe
 all 256 byte values at selected positions in 1, 18 and 19-byte inputs.
-The suite also checks all ASCII casings of GET, SET, INCR, DECR and MSET,
-invalid command names with single-byte substitutions, and 160 clients
-holding partial requests across three waves of reconnects. These
+The suite also checks all ASCII casings of GET, SET, INCR, DECR, MSET,
+LINDEX, LPOP and RPOP. It also checks single-byte substitutions in
+command names and 160 clients holding partial requests across three
+waves of reconnects. These
 checks exercise behavior without measuring line or branch coverage.
 
 Redis 7.2.4 accepted GET with a trailing NUL in one run and rejected it
 in others. The extra length checks for NUL-suffixed GET, SET, INCR, DECR,
-MSET, LPOP and RPOP run against each RattleKV transport independently. They
-require an error and an unchanged value. These cases are separate from
-the 46,100 differential replies.
+MSET, LINDEX, LPOP and RPOP run against each RattleKV transport independently.
+They require an error and an unchanged value. These cases are separate from
+the 46,976 differential replies.
 
 The [experimental segmented queue](../results/verified-blocks.md)
 models its two ends and full interior blocks as one list. Its separate
