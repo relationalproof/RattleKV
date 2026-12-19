@@ -203,6 +203,13 @@ python3 tests/proofs.py
 
 ## Performance
 
+The [shard ownership experiment](results/owners.md) compares two routing
+thresholds with shared workers and Redis. At pipeline depth 16, owner
+routing used less CPU per four-key MSET when all four keys belonged to
+one owner. Throughput varied with host load and request placement.
+For random SET at the same depth, owner routing lost all eight adjacent
+throughput comparisons with shared workers. The mode remains opt-in.
+
 [Cross-shard MSET](results/shard-writes.md) now updates the locked
 stores in place. With four workers and pipeline depth 16, throughput
 rose 80–94% across two runs on split and hot keys. On the same four
