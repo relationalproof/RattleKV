@@ -1,6 +1,6 @@
 --- a/src/lists.rt
 +++ b/src/lists.rt
-@@ -24,6 +24,31 @@
+@@ -24,6 +24,43 @@
      integer::count(out, len);
  }
 
@@ -24,7 +24,19 @@
 +        let n = value.len() as u8;
 +        out.extend_from_slice(&[b'\r', b'\n', b'$', b'0' + n / 10, b'0' + n % 10, b'\r', b'\n']);
 +    } else {
-+        write!(out, "\r\n${}\r\n", value.len()).unwrap();
++        // Two delimiters, the bulk marker and up to 20 decimal digits.
++        let mut header = [0u8; 25];
++        header[23] = b'\r';
++        header[24] = b'\n';
++        let mut i = 23;
++        let mut n = value.len();
++        while n != 0 {
++            i -= 1;
++            header[i] = b'0' + (n % 10) as u8;
++            n /= 10;
++        }
++        header[i - 3..i].copy_from_slice(b"\r\n$");
++        out.extend_from_slice(&header[i - 3..]);
 +    }
 +    out.extend_from_slice(value);
 +}
@@ -32,7 +44,7 @@
  fn pop(db: &mut Store, args: &[&[u8]], left: bool, out: &mut Vec<u8>) {
      if args.len() < 2 || args.len() > 3 {
          return wrong(out, if left { "lpop" } else { "rpop" });
-@@ -43,8 +68,9 @@
+@@ -43,8 +80,9 @@
      };
      if counted {
          let count = requested.min(items.len());
@@ -44,7 +56,7 @@
      } else {
          // Empty lists are removed after the final pop.
          bulk(out, &kv::pop(items, left).unwrap());
-@@ -78,7 +104,7 @@
+@@ -78,7 +116,7 @@
      // the last element before converting the inclusive stop to a count.
      let last = if stop < 0 { len + stop } else { stop.min(len - 1) };
      if last < first { return out.extend_from_slice(b"*0\r\n"); }
@@ -53,7 +65,7 @@
      let mut i = first as usize;
      let end = (last + 1) as usize;
      while i < end {
-@@ -87,12 +113,13 @@
+@@ -87,12 +125,13 @@
          // A logical run can wrap around the deque's physical end.
          let (a, b) = block.as_slices();
          let stop = offset + count;
