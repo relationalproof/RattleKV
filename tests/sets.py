@@ -143,3 +143,28 @@ def cardinality_commands():
             yield (b"SINTERCARD", str(len(keys)).encode(), *keys, b"limit", cap)
     yield (b"SINTERCARD", b"30", *([a] * 30))
     yield (b"DEL", a, b, bad)
+
+
+def mixed_sets():
+    import random
+
+    rng = random.Random(57189)
+    keys = [b"s:mix:" + bytes([i]) for i in range(8)]
+    members = [b"", b"\0", b"\r\n", b"1", b"01", b"\xff", b"42"]
+    for _ in range(2048):
+        key, first, second = rng.choices(keys, k=3)
+        x, y = rng.choices(members, k=2)
+        op = rng.choice(ALGEBRA)
+        yield rng.choice([
+            (b"SADD", key, x, y, x), (b"SADD", key, y), (b"SREM", key, x, y),
+            (b"SMOVE", first, key, x), (op, first, second, key),
+            (op + b"STORE", key, first, second), (op + b"STORE", key, first, key),
+            (b"SINTERCARD", b"3", first, second, key, b"LIMIT", b"1"),
+            (b"SMISMEMBER", key, x, y, x), (b"SET", key, x, b"GET"),
+            (b"SET", key, x), (b"HSET", key, x, y), (b"DEL", key),
+            (b"EXPIREAT", key, b"4102444800"), (b"EXPIRE", key, b"0"),
+        ])
+        yield (b"TYPE", key)
+        yield (b"SMEMBERS", key)
+        yield (b"EXPIRETIME", key)
+    yield (b"DEL", *keys)
