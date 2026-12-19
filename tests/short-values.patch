@@ -26,14 +26,6 @@
  pub fn put(rows: &mut Rows, key: &[u8], data: &[u8])
      ensures stored { lookup rows.new (list_eq eqb key.now) ≡ Some (types.kv-Value.Bytes data.now) }
      ensures others { (q : List ℕ) → list_eq eqb key.now q ≡ false → lookup rows.new (list_eq eqb q) ≡ lookup rows.old (list_eq eqb q) }
-@@ -58,6 +70,7 @@
-     if let Some(value) = rows.get_mut(key) {
-         match value {
-             Value::Bytes(bytes) => overwrite(bytes, data),
-+            Value::Short(_) => *value = Value::Bytes(data.to_vec()),
-             Value::Hash(_) => *value = Value::Bytes(data.to_vec()),
-             Value::Set(_) => *value = Value::Bytes(data.to_vec()),
-             Value::List(_) => *value = Value::Bytes(data.to_vec()),
 --- a/src/expiry.rt
 +++ b/src/expiry.rt
 @@ -97,7 +97,7 @@

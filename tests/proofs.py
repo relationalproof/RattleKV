@@ -22,7 +22,9 @@ MUTATIONS = [
     ("bounds", "poll_window", "previous >= 64", "previous > 65"),
     ("bounds", "poll_credit", "else { remaining - 1 }", "else { remaining }"),
     ("bounds", "poll_credit", "if next > 32", "if next > 33"),
-    ("kv", "put", "Value::Hash(_) => *value = Value::Bytes(data.to_vec())", "Value::Hash(_) => {}"),
+    ("kv", "put", "overwrite(bytes, data);", "bytes.clear();"),
+    ("kv", "put", "*value = Value::Bytes(data.to_vec());",
+     "if let Value::Hash(_) = value { return; } *value = Value::Bytes(data.to_vec());"),
     ("kv", "add_member", "if members.contains_key(name) { return false; }",
      "if members.contains_key(name) { return true; }"),
     ("kv", "put_list", "rows.insert(key.to_vec(), Value::List(Box::new(items)));",
@@ -42,13 +44,15 @@ MUTATIONS = [
 SHORT_MUTATIONS = [
     ("kv", "put_short", "*value = Value::Short(packed);", "*value = Value::Short([0u8; 24]);"),
     ("kv", "put_short", "rows.insert(key.to_vec(), Value::Short(packed));", ""),
-    ("kv", "put", "Value::Short(_) => *value = Value::Bytes(data.to_vec())", "Value::Short(_) => {}"),
+    ("kv", "put", "*value = Value::Bytes(data.to_vec());",
+     "if let Value::Short(_) = value { return; } *value = Value::Bytes(data.to_vec());"),
 ]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--short-values", action="store_true", help="apply the packed-value prototype and test its three write cases")
+    parser.add_argument("--put-only", action="store_true", help="only check mutations of kv.put in the selected layout")
     args = parser.parse_args()
     rattle = (ROOT / os.environ.get("RATTLE_DIR", "../../rattle/rattle")).resolve()
     bazel = Path(os.environ.get("BAZEL", rattle / "build/bazel"))
@@ -68,6 +72,10 @@ def main():
         build = [executable, "build", f"--override_module=rattle={rattle}", target]
         subprocess.run(build, cwd=ROOT, check=True)
         mutations = SHORT_MUTATIONS if args.short_values else MUTATIONS
+        if args.put_only:
+            mutations = [m for m in mutations if m[:2] == ("kv", "put")]
+            if not mutations:
+                raise ValueError("no kv.put mutations")
         for module, function, before, after in mutations:
             path = work / "src" / f"{module}.rt"
             original = path.read_text()

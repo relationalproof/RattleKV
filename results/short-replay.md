@@ -131,7 +131,7 @@ git archive 38fa4a1 BUILD.bazel src proofs | tar -x -C "$pkg"
 git apply --directory "$pkg" tests/mset-probe.patch
 for name in retained packed direct
 do
-    if [[ $name == packed ]]; then git apply --directory "$pkg" tests/short-values.patch; fi
+    if [[ $name == packed ]]; then git show efad22b:tests/short-values.patch | git apply --directory "$pkg"; fi
     if [[ $name == direct ]]; then git show 38fa4a1:src/expiry.rt >"$pkg/src/expiry.rt"; fi
     "$bazel" build --override_module="rattle=$rattle" "//$pkg:rattlekv"
     cp "bazel-bin/$pkg/rattlekv" "$pkg/$name"

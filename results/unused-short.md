@@ -142,7 +142,7 @@ git archive 014eea5 BUILD.bazel src proofs | tar -x -C "$pkg"
 git apply --directory "$pkg" tests/mset-probe.patch
 for name in retained byte word
 do
-    if [[ $name == byte ]]; then git apply --directory "$pkg" tests/unused-short.patch; fi
+    if [[ $name == byte ]]; then git show efad22b:tests/unused-short.patch | git apply --directory "$pkg"; fi
     if [[ $name == word ]]; then sed -i 's/Short(\[u8; 24\])/Short([u64; 3])/' "$pkg/src/kv.rt"; fi
     "$bazel" build --override_module="rattle=$rattle" "//$pkg:rattlekv"
     cp "bazel-bin/$pkg/rattlekv" "$pkg/$name"

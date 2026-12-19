@@ -8,14 +8,6 @@
      Hash(Box<Fields>),
      Set(Box<Members>),
      List(Box<Queue>),
-@@ -58,6 +59,7 @@
-     if let Some(value) = rows.get_mut(key) {
-         match value {
-             Value::Bytes(bytes) => overwrite(bytes, data),
-+            Value::Short(_) => *value = Value::Bytes(data.to_vec()),
-             Value::Hash(_) => *value = Value::Bytes(data.to_vec()),
-             Value::Set(_) => *value = Value::Bytes(data.to_vec()),
-             Value::List(_) => *value = Value::Bytes(data.to_vec()),
 --- a/src/main.rt
 +++ b/src/main.rt
 @@ -246,6 +246,7 @@

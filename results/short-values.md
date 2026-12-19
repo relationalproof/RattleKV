@@ -118,11 +118,12 @@ balanced I/O parsing with adaptive buffers and four sharded workers.
 
 ## Reproduction
 
-Use Bash and the [build prerequisites](../README.md#run-locally).
-Run from this report's revision. The timing comparisons need Linux
-with access to the server's smaps. The cache runs additionally need
-perf permissions and the AMD events described above. Adjust CPU
-IDs to use separate physical cores on the local host.
+Run from revision `efad22b` with Bash and the
+[build prerequisites](../README.md#run-locally) to reproduce the
+original write path. The timing comparisons need Linux with access
+to the server's smaps. The cache runs additionally need perf
+permissions and the AMD events described above. Adjust CPU IDs to
+use separate physical cores on the local host.
 
 ```sh
 set -euo pipefail
