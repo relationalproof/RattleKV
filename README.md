@@ -78,7 +78,15 @@ same shards. Lock contention lowers the handoff threshold.
 RATTLEKV_HYBRID=4 ./bazel-bin/rattlekv 6380
 ```
 
-Choose one mode at a time. Unset all three counts for the default single store.
+[Single-store dispatch](docs/internals.md#experimental-single-store-dispatch)
+keeps sockets on their accepting loops. With four threads, three handle
+network I/O and one executes every command, including reads.
+
+```sh
+RATTLEKV_DISPATCH=4 ./bazel-bin/rattlekv 6380
+```
+
+Choose one mode at a time. Unset all four counts for the default single loop.
 
 To limit handoffs to loops that already have many clients, enable
 [load-aware handoff](docs/internals.md#load-aware-handoff) with Hybrid.

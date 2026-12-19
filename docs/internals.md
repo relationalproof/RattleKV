@@ -35,6 +35,42 @@ builds and the epoll control. The [multishot experiment](../results/multishot.md
 also measures a receive that can deliver multiple buffers before being
 submitted again.
 
+The standalone modes below are mutually exclusive. Set at most one of
+`RATTLEKV_DISPATCH`, `RATTLEKV_WORKERS`, `RATTLEKV_OWNERS` and `RATTLEKV_HYBRID`.
+
+## Experimental single-store dispatch
+
+Set `RATTLEKV_DISPATCH=N` for 2–64 total threads. The main thread owns one
+store and the other N−1 threads run independent epoll loops on the same
+listener. This [experiment](../src/dispatch.rt) separates socket work
+from command execution when every connection writes the same key.
+
+1. Each loop accepts connections and retains their epoll registrations.
+   It reads ready sockets and appends the bytes to each client's input
+   buffer. This adds a copy even for complete frames.
+2. The loop sends one batch of clients to the owner per nonempty read
+   turn and waits for its return. Each loop can have only one outstanding
+   batch of at most 128 clients. The request channel holds N−1 batches
+   and each reply channel has room for one. The owner never needs a
+   socket to become writable to send back a batch.
+3. The owner parses requests, executes all commands in order within
+   each connection and builds replies using the default store. It checks
+   expiry between batches and uses the next deadline to time out an idle
+   receive. No shard locks or socket migrations are involved.
+4. Each originating loop flushes the replies. The usual writable events
+   resume partial writes and remaining pipeline tails before another read.
+
+A slow command delays every client waiting for the owner. Other sockets
+on the same loop also wait for their batch to return. The channel bounds
+limit outstanding work, while total connections and memory use remain
+unbounded. Tests cover the scheduling protocol. The existing storage
+proofs do not establish concurrency or liveness properties.
+
+```sh
+python3 tests/check.py --dispatch 4
+python3 tests/dispatch.py
+```
+
 ## Experimental epoll workers
 
 Set `RATTLEKV_WORKERS` to a count from 1 to 64 on the standalone server.
@@ -137,7 +173,6 @@ python3 tests/owners.py
 
 ## Experimental hybrid sharding
 
-Set only one of `RATTLEKV_HYBRID`, `RATTLEKV_OWNERS` and `RATTLEKV_WORKERS`.
 With `RATTLEKV_HYBRID=N` the standalone server starts 1–64 epoll loops.
 [Hybrid](../src/hybrid.rt) keeps all 64 shared stores. Each loop knows
 which shards prefer it by computing `shard % N`. Data stays in place.
