@@ -1,0 +1,37 @@
+--- a/src/lists.rt
++++ b/src/lists.rt
+@@ -1,6 +1,19 @@
+-use crate::{bulk, integer, kv, wrong, Store, WRONG_TYPE};
++use crate::{integer, kv, wrong, Store, WRONG_TYPE};
+ use crate::kv::{Queue, Value};
+ use std::io::Write;
++
++// Emit short list replies directly, without staging the payload in a frame.
++fn bulk(out: &mut Vec<u8>, value: &[u8]) {
++    if value.len() >= 100 { return crate::bulk(out, value); }
++    let n = value.len() as u8;
++    if n < 10 {
++        out.extend_from_slice(&[b'$', b'0' + n, b'\r', b'\n']);
++    } else {
++        out.extend_from_slice(&[b'$', b'0' + n / 10, b'0' + n % 10, b'\r', b'\n']);
++    }
++    out.extend_from_slice(value);
++    out.extend_from_slice(b"\r\n");
++}
+
+ fn push_all(items: &mut Queue, values: &[&[u8]], left: bool) -> usize {
+     // Applying LPUSH in request order leaves the last argument at the front.
+@@ -90,9 +103,12 @@
+             _ => {}
+         }
+     }
++    if cmd.len() == 6 && crate::matches_three(&cmd[..3], b"lin")
++        && crate::matches_three(&cmd[3..], b"dex") {
++        return index(db, args, out);
++    }
+     if cmd.eq_ignore_ascii_case(b"LPUSH") { return push(db, args, true, out); }
+     if cmd.eq_ignore_ascii_case(b"RPUSH") { return push(db, args, false, out); }
+-    if cmd.eq_ignore_ascii_case(b"LINDEX") { return index(db, args, out); }
+     let bounds = if cmd.eq_ignore_ascii_case(b"LRANGE") {
+         if args.len() != 4 { return wrong(out, "lrange"); }
+         match (integer::parse(args[2]), integer::parse(args[3])) {
