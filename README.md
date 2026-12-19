@@ -238,6 +238,14 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Single-store dispatch](results/dispatch.md) reached 4.89–4.90M INCR/s
+on one counter and 3.50–4.34M MSET/s on four shared keys at pipeline
+depth 16. These medians from two six-round runs were 1.66–2.50× and
+3.59–3.99× the corresponding four-thread Redis 7.2.4 results. The
+default RattleKV loop used less CPU per command and had lower median
+worst-generator p99 on both workloads. Hybrid workers led on random
+GET and SET. The host was shared and CPU availability varied.
+
 In [two six-round comparisons](results/locks.md), lock-aware routing
 beat Hybrid in all 12 rounds of depth-16 MSET for independent shard
 groups that originally preferred one loop. Median throughput rose 66%
