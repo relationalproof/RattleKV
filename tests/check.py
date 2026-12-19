@@ -4,6 +4,7 @@ import socket
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from pathlib import Path
 from threading import Barrier
 from expiry_bench import backlog
@@ -34,6 +35,23 @@ def commands():
     for power in range(7):
         for delta in (-1, 0, 1):
             yield (b"ECHO", b"x" * (10 ** power + delta))
+    for mask in range(8):
+        def mixed(verb):
+            return bytes(c | (32 if mask & (1 << i) else 0) for i, c in enumerate(verb))
+
+        yield (mixed(b"SET"), b"case", bytes([mask]))
+        yield (mixed(b"GET"), b"case")
+    yield (b"DEL", b"case")
+    # Alternate payloads around the short-reply cutoff. Include a preceding
+    # reply in the same array so a bad output offset cannot go unnoticed.
+    for size in (0, 1, 9, 10, 99, 100, 127, 128, 129, 130, 1024, 128, 0):
+        value = (b"\xff\0\r\n" * 256)[:size]
+        yield (b"SET", b"bulk", value)
+        yield (b"gEt", b"bulk")
+        yield (b"MGET", b"missing-bulk", b"bulk", b"bulk")
+        yield (b"HSET", b"bulk-hash", b"f", value)
+        yield (b"HMGET", b"bulk-hash", b"f", b"other", b"f")
+    yield (b"DEL", b"bulk", b"bulk-hash")
     # Exercise both buffer reuse and release on overwrite, plus unrelated keys.
     yield (b"SET", b"neighbor", b"\0\xff")
     for data in (b"x" * 8192, b"\0" * 4096, b"\xff", b"", b"\0\r\n"):
@@ -609,6 +627,28 @@ def hash_race(port):
         bulk(winner), b":1\r\n"]
 
 
+def connection_churn(port):
+    # More clients than one epoll batch. Keep partial frames on some sockets
+    # while others close mid-frame and get replaced by fresh connections.
+    with ExitStack() as stack:
+        sockets = [stack.enter_context(connect(port)) for _ in range(160)]
+        for wave in range(3):
+            tokens = [bytes([wave, i, 0xff, 0]) * 32 for i in range(len(sockets))]
+            for s, token in zip(sockets, tokens):
+                s.sendall(frame(b"PING") + frame(b"ECHO", token)[:-2])
+            for s in sockets:
+                assert read_reply(s) == b"+PONG\r\n"
+            for i in range(wave % 2, len(sockets), 2):
+                sockets[i].close()
+                sockets[i] = stack.enter_context(connect(port))
+                tokens[i] = b"new" + tokens[i]
+                sockets[i].sendall(frame(b"ECHO", tokens[i])[:-2])
+            for s in reversed(sockets):
+                s.sendall(b"\r\n")
+            for s, token in zip(sockets, tokens):
+                assert read_reply(s) == bulk(token)
+
+
 def mixed_frames(port):
     # A reply to the leading PING ensures the server saw the prefix
     # before the rest of the next command arrives.
@@ -639,6 +679,8 @@ def main():
         with ThreadPoolExecutor(max_workers=8) as pool:
             list(pool.map(lambda i: peer(port, i), range(16)))
         print("PASS split writes, large pipelines, concurrent clients and reconnects")
+        connection_churn(port)
+        print("PASS 160 interleaved clients with partial frames and mid-request reconnects")
         backpressure(port)
         print("PASS slow reader, half-close, pending-write disconnect and descriptor reuse")
         multikey(port)
