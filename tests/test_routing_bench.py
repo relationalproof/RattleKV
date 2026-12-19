@@ -11,7 +11,7 @@ from dispatch_probe import summarize
 from owner_bench import (DISPATCH_CASES, DISPATCH_HOT_CASES, DOUBLE_MODES, DOUBLE_PAIR,
                          EXECUTION_CASES, EXECUTION_LONG, EXECUTION_MODES, EXECUTION_PAIR, EXECUTION_SINGLE,
                          LOCK_CASES, LOCK_MODES, PARSE_MODES, PARSE_PAIR, PLACEMENT_CASES, PLACEMENT_MODES,
-                         HANDOFF_CASES, ROLLING_MODES, observe_loops, resume, run, schedule)
+                         HANDOFF_CASES, ROLLING_MODES, ROLLING_PAIR, observe_loops, resume, run, schedule)
 from parse_instructions import counters
 from recheck import INTERSECTION, PARSER, REGRESSIONS, requests
 from recheck_report import validate as validate_recheck
@@ -162,7 +162,7 @@ class BufferComparison(unittest.TestCase):
                              (PARSE_MODES, DISPATCH_CASES), (PARSE_PAIR, DISPATCH_HOT_CASES),
                              (EXECUTION_MODES, EXECUTION_CASES), (EXECUTION_PAIR, DISPATCH_HOT_CASES),
                              (EXECUTION_SINGLE, EXECUTION_LONG), (PLACEMENT_MODES, PLACEMENT_CASES),
-                             (ROLLING_MODES, HANDOFF_CASES)]:
+                             (ROLLING_MODES, HANDOFF_CASES), (ROLLING_PAIR, HANDOFF_CASES)]:
             rounds = len(modes)
             rows = [dict(round=i + 1, server=mode[0], layout=case, pipeline=depth, requests=count,
                          generators=[{}] * 4, thread_ms=[1] * mode[2], rps=count, seconds=1)

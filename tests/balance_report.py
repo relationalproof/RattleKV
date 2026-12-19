@@ -8,7 +8,7 @@ from owner_bench import (BALANCE_CASES, DISPATCH_CASES, DISPATCH_HOT_CASES, DISP
                          DOUBLE_MODES, DOUBLE_PAIR, EXECUTION_CASES, EXECUTION_MODES, EXECUTION_PAIR,
                          EXECUTION_LONG, EXECUTION_SINGLE, LOCK_CASES, LOCK_GET_CASES, LOCK_GET_MODES, LOCK_MODES,
                          PARSE_MODES, PARSE_PAIR, PLACEMENT_CASES, PLACEMENT_MODES,
-                         HANDOFF_CASES, ROLLING_MODES, schedule)
+                         HANDOFF_CASES, ROLLING_MODES, ROLLING_PAIR, schedule)
 
 
 def validate(report):
@@ -22,7 +22,7 @@ def validate(report):
         workloads = DISPATCH_CASES
     elif modes in ([list(m) for m in DOUBLE_PAIR], [list(m) for m in PARSE_PAIR]):
         workloads = DISPATCH_HOT_CASES
-    elif modes == [list(m) for m in ROLLING_MODES]:
+    elif modes in ([list(m) for m in ROLLING_MODES], [list(m) for m in ROLLING_PAIR]):
         workloads = HANDOFF_CASES
     elif modes == [list(m) for m in PLACEMENT_MODES]:
         workloads = PLACEMENT_CASES
@@ -141,7 +141,7 @@ def main():
         print(f"\n### {title}\n")
         baselines = ["Hybrid", "Balanced"] if "Locks" in names and "Balanced" in names else ["Hybrid"]
         if "Rolling" in names:
-            baselines = ["OldDouble", "Double"]
+            baselines = [n for n in ("OldDouble", "Double") if n in names]
         elif "OldDouble" in names:
             baselines = ["OldDouble"]
         elif "OldSingle" in names:
