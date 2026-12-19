@@ -6,7 +6,7 @@ from statistics import median
 
 from owner_bench import schedule
 from parse_instructions import CYCLE_EVENTS
-from recheck import INTERSECTION, PARSER, REGRESSIONS, ROLLING, requests
+from recheck import GET, INTERSECTION, PARSER, REGRESSIONS, ROLLING, requests
 
 
 def validate(report):
@@ -18,7 +18,11 @@ def validate(report):
         raise ValueError("need samples from distinct modes")
     if "buffers" in report and (report["buffers"] != "rolling" or "tenth_match" not in report):
         raise ValueError("unexpected buffer configuration")
-    if "tenth_match" in report:
+    if "workload" in report:
+        if report["workload"] != "long-get" or "tenth_match" in report:
+            raise ValueError("unexpected workload")
+        cases = GET
+    elif "tenth_match" in report:
         if (report["set_sizes"], report["overlap"], report["limit"], report["tenth_match"]) != (
                 [10000, 1000], 500, 10, 21):
             raise ValueError("unexpected intersection setup")
@@ -35,7 +39,7 @@ def validate(report):
         for name, ((case, cores, depth),) in schedule(names, i, True, cases):
             row = next(it)
             key = tuple(row[k] for k in ("round", "server", "layout", "cores", "pipeline", "requests"))
-            if key != (i + 1, name, case, cores, depth, requests(case, depth)):
+            if key != (i + 1, name, case, cores, depth, requests(case, depth, long_get=cases == GET)):
                 raise ValueError(f"unexpected order or workload {key}")
             threads = len(row["thread_ms"])
             if threads < cores or (name != "Redis" and threads != cores) or sum(row["thread_ms"]) <= 0:

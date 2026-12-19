@@ -14,6 +14,7 @@ from shard_bench import pin_threads
 from support import REDIS, running_server
 
 # Workload, number of server CPUs, pipeline depth.
+GET = [("GET", 1, depth) for depth in (1, 16)]
 INTERSECTION = [("SINTERCARD", cores, depth) for depth in (1, 16) for cores in (1, 4)]
 ROLLING = [(case, 4, 16) for case in ("GET", "split", "SINTERCARD")]
 REGRESSIONS = [("GET", 1, 16), ("split", 4, 16), ("SINTERCARD", 4, 16)]
@@ -21,7 +22,9 @@ PARSER = [(case, 1, depth) for depth in (1, 16) for case in ("GET", "SET", "hot"
     ("hot", 4, 16), ("split", 4, 16)]
 
 
-def requests(case, depth):
+def requests(case, depth, *, long_get=False):
+    if long_get:
+        return 320000 if depth == 1 else 1920000
     # Random SET must visit all 10,000 keys for verify_writes.
     if depth == 16:
         return 640000
@@ -38,6 +41,7 @@ def main():
     metrics.add_argument("--instructions", action="store_true")
     metrics.add_argument("--cycles", action="store_true", help="group cycles, instructions and branch counters")
     workloads = parser.add_mutually_exclusive_group()
+    workloads.add_argument("--get", action="store_true", help="longer single-thread GET at depths 1 and 16")
     workloads.add_argument("--rolling", action="store_true", help="recheck GET, split MSET and SINTERCARD on rolling dispatch")
     workloads.add_argument("--intersection", action="store_true", help="control tenth hit on one and four CPUs")
     workloads.add_argument("--parser", action="store_true", help="test parser workloads instead of prior regressions")
@@ -59,6 +63,8 @@ def main():
     cases = INTERSECTION if args.intersection else PARSER if args.parser else REGRESSIONS
     if args.rolling:
         cases = ROLLING
+    if args.get:
+        cases = GET
     hashes = {name: hashlib.sha256(p.read_bytes()).hexdigest() for name, p in modes if p}
     if len(set(hashes.values())) != len(hashes):
         parser.error("expected distinct builds")
@@ -66,6 +72,8 @@ def main():
     report = dict(server_cpus=args.server_cpus, client_cpus=args.client_cpus,
                   kernel=platform.release(), sha256=hashes, clients_per_generator=CLIENTS,
                   random_keys=KEYS, value_bytes=SIZE, samples=rows)
+    if args.get:
+        report["workload"] = "long-get"
     if args.rolling:
         report["buffers"] = "rolling"
     if args.intersection or args.rolling:
@@ -82,7 +90,7 @@ def main():
             options = dict(dispatch=4, buffers=report.get("buffers", 2)) if path and cores == 4 else {}
             with running_server(kind, ",".join(map(str, cpus)), path, **options) as (port, pid):
                 pin_threads(pid, cpus, kind)
-                row = collect(port, pid, args.client_cpus, case, depth, requests(case, depth), **counters)
+                row = collect(port, pid, args.client_cpus, case, depth, requests(case, depth, long_get=args.get), **counters)
                 rows.append(dict(round=i + 1, server=name, cores=cores, **row))
                 print(i + 1, name, case, cores, depth, row.get("instructions", row.get("rps")), flush=True)
         args.output.write_text(json.dumps(report, indent=2) + "\n")
