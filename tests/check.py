@@ -979,6 +979,28 @@ def header_widths(port):
                 assert sock.recv(1) == b""
 
 
+def set_get_frames(ref, port):
+    key = b"set-get:\0"
+    flags = [
+        (b"gEt",), (b"nX", b"GeT"), (b"GET", b"Nx"), (b"Xx", b"get"), (b"get", b"xx"),
+        (b"GET", b"GET"), (b"NX", b"NX", b"GET"), (b"XX", b"GET", b"XX"),
+        (b"NX", b"GET", b"XX"), (b"GET", b"KEEPTTL"), (b"GET", b"PXAT", b"4102444800123"),
+        (b"GET", b"EX", b"bad"), (b"GET\0tail",), (b"NX\0x", b"GET"), (b"GET", b"XX\0"),
+        (b"GET!",), (b"GET", b"NX!"), (b"QX", b"GET"), (b"X\0", b"GET"), (b"GET", b""),
+    ]
+    requests = []
+    for setup in (None, (b"SET", key, b"old\0bytes"), (b"SADD", key, b"member")):
+        for options in flags:
+            requests.append((b"DEL", key))
+            if setup:
+                requests.extend([setup, (b"PEXPIREAT", key, b"4102444800000")])
+            requests.extend([(b"SET", key, b"n\0w", *options), (b"GET", key),
+                             (b"PEXPIRETIME", key), (b"SISMEMBER", key, b"member")])
+    requests.append((b"DEL", key))
+    for req, want, got in zip(requests, check_stream(ref, requests), check_stream(port, requests), strict=True):
+        assert want == got, (req, want, got)
+
+
 def keep_frames(port):
     key = b"keep-only:\0"
     deadline = b"4102444800123"
@@ -1167,6 +1189,8 @@ def main():
             else:
                 assert expected == actual, (i, requests[i], expected, actual)
         print(f"PASS {len(requests)} RESP2 replies matched Redis 7.2.4")
+        set_get_frames(ref, port)
+        print("PASS SET GET option order, conditions, syntax, value and exact deadline against Redis")
         with ThreadPoolExecutor(max_workers=8) as pool:
             list(pool.map(lambda i: peer(port, i), range(16)))
         print("PASS split writes, large pipelines, concurrent clients and reconnects")
