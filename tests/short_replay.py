@@ -1,4 +1,4 @@
-"""Compare three builds on identical 64-byte MSET pipelines without sockets."""
+"""Compare builds on identical 64-byte MSET pipelines without sockets."""
 import argparse
 import hashlib
 from itertools import permutations
@@ -13,19 +13,26 @@ from parse_instructions import CACHE_EVENTS, HITS, L1, L2
 
 BUILDS = ("retained", "packed", "direct")
 TAG_BUILDS = ("retained", "byte", "word")
-GROUPS = {"strings": BUILDS, "tags": TAG_BUILDS}
+WRITE_BUILDS = ("retained", "first", "packed", "packed-first")
+GROUPS = {"strings": BUILDS, "tags": TAG_BUILDS, "writes": WRITE_BUILDS}
 KEYS = (64, 262144)
 EVENTS = (*CACHE_EVENTS, "branch-misses")
 
 
 def schedule(rounds, builds=BUILDS):
-    orders = tuple(permutations(builds))
+    if builds == WRITE_BUILDS:
+        # A four-round Williams design balances positions and adjacent pairs.
+        orders = [tuple(builds[(i + j) % 4] for j in (0, 1, 3, 2)) for i in range(4)]
+        stages = ("full",)
+    else:
+        orders = tuple(permutations(builds))
+        stages = STAGES
     if type(rounds) is not int or rounds <= 0 or rounds % len(orders):
-        raise ValueError("use complete six-round rotations")
+        raise ValueError(f"use complete rotations of {len(orders)} rounds")
     for i in range(rounds):
         for keys in KEYS if i % 2 == 0 else reversed(KEYS):
-            for j in range(len(STAGES)):
-                stage = STAGES[(i + j) % len(STAGES)]
+            for j in range(len(stages)):
+                stage = stages[(i + j) % len(stages)]
                 for build in orders[i % len(orders)]:
                     yield i + 1, keys, stage, build
 
@@ -39,7 +46,7 @@ def validate(data):
         raise ValueError("unknown replay comparison")
     hashes = data["sha256"]
     if set(hashes) != set(builds) or len(set(hashes.values())) != len(builds):
-        raise ValueError("expected three distinct probes")
+        raise ValueError(f"expected {len(builds)} distinct probes")
     for sample, expected in zip(data["samples"], schedule(data["rounds"], builds), strict=True):
         if tuple(sample.get(k) for k in ("round", "keys", "stage", "build")) != expected:
             raise ValueError("missing or out-of-order sample")
@@ -66,7 +73,7 @@ def report(data):
     print("keys stage build instructions cycles branch-misses L1-misses L2-misses cpu-ns wait-ns "
           "paired-cycles-vs-retained wins")
     for keys in KEYS:
-        for stage in STAGES:
+        for stage in (("full",) if builds == WRITE_BUILDS else STAGES):
             rows = [r for r in data["samples"] if r["keys"] == keys and r["stage"] == stage]
             for name in builds:
                 group = [r for r in rows if r["build"] == name]
@@ -79,7 +86,16 @@ def report(data):
                     delta, wins = paired(rows, name, "retained")
                     diff = f"{delta:+.1%} {wins}/{len(group)}"
                 print(keys, stage, name, *(f"{x:.3f}" for x in values), diff)
-    _, trial, base = builds
+    if builds == WRITE_BUILDS:
+        comparisons = [("first", "retained"), ("packed-first", "packed")]
+    else:
+        comparisons = [builds[1:]]
+    for trial, base in comparisons:
+        report_pair(data, trial, base)
+
+
+def report_pair(data, trial, base):
+    calls = data["commands"]
     label = f"{trial}-minus-{base}"
     print("keys full", label, "instructions branch-misses paired-cycles wins")
     for keys in KEYS:
@@ -94,11 +110,12 @@ def report(data):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--probes", type=Path, help="directory containing the three named probes")
+    parser.add_argument("--probes", type=Path, help="directory containing the named probes")
     parser.add_argument("--comparison", choices=GROUPS, help="strings uses retained, packed, direct (default). "
-                        "tags uses retained, byte, word")
+                        "tags uses retained, byte, word. writes compares both write paths "
+                        "in the retained and packed layouts with full dispatch only")
     parser.add_argument("--cpu", type=int)
-    parser.add_argument("--rounds", type=int, default=6)
+    parser.add_argument("--rounds", type=int)
     parser.add_argument("--commands", type=int, default=262144)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -114,11 +131,12 @@ def main():
     builds = GROUPS[comparison]
     paths = {name: (args.probes / name).resolve() for name in builds}
     hashes = {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in paths.items()}
-    data = dict(comparison=comparison, commands=args.commands, rounds=args.rounds, cpu=args.cpu,
+    rounds = args.rounds if args.rounds is not None else (8 if builds == WRITE_BUILDS else 6)
+    data = dict(comparison=comparison, commands=args.commands, rounds=rounds, cpu=args.cpu,
                 sha256=hashes, samples=[])
     if args.commands <= 0 or args.commands % (max(KEYS) // 4) or len(set(hashes.values())) != len(paths):
         parser.error("use distinct probes and a positive multiple of 65536 commands")
-    for i, keys, stage, name in schedule(args.rounds, builds):
+    for i, keys, stage, name in schedule(rounds, builds):
         row = measure(paths[name], args.cpu, stage, keys, args.commands, events=EVENTS, scheduler=True)
         data["samples"].append(dict(round=i, keys=keys, stage=stage, build=name, **row))
         print(i, keys, stage, name, row["cycles"] / args.commands, flush=True)
