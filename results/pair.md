@@ -171,7 +171,7 @@ for rev in 2ed8e1f a25c7b3 8738a6d trial dd4e5e7; do
         dd4e5e7) name=get-copy ;;
     esac
     if [[ "$rev" == trial ]]; then
-        git apply --directory "$pkg" tests/pair-narrow.patch
+        git show 5318201:tests/pair-narrow.patch | git apply --directory "$pkg"
     else
         git archive "$rev" BUILD.bazel src proofs | tar -x -C "$pkg"
     fi
