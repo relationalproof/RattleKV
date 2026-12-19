@@ -255,6 +255,13 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Balancing dispatch connections](results/placement.md) kept all 64 clients
+within one connection of an even split across three I/O loops. Median
+throughput rose 16.7% on disjoint MSET and 21.5% on shared-key MSET.
+Worst-generator p99 rose about 17% on GET and SINTERCARD LIMIT 10.
+The eight-round comparison ran at 96.7% median host CPU utilization.
+Placement remains opt-in.
+
 [GET framing and equal-length writes](results/pair.md) cut server CPU
 per pipelined GET by 4.5% and 8.4% in two comparisons with the previous
 build. GET reached 2.28× and 2.47× Redis on one CPU. Both runs had
