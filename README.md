@@ -315,6 +315,11 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Experimental burst polling](results/burst.md) improved throughput
+by 6.2–14.6% over the default for a single client issuing continuous
+requests. It cost 21–30% more server CPU per request and improved
+p99.9 in 5 of 10 pairs. The default stays unchanged.
+
 [Tracing millisecond replies](results/list-wakeup.md) linked 91.4% of
 2,327 slow loopback replies to runnable threads waiting for CPU time
 on a busy host. With tracing off, the release had lower p99.9 than
