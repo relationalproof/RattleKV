@@ -1,0 +1,48 @@
+--- a/src/bounds.rt
++++ b/src/bounds.rt
+@@ -120,19 +120,19 @@
+ // towards the new observation so sustained hits and misses reach
+ // both endpoints. Preserve the single cold probe from poll_burst.
+ #[total]
+-pub fn poll_rate(score: usize, hit: bool, ready: usize, probes: usize) -> (usize, usize)
+-    ensures bounded { (1 ≤ result.0) × (result.0 ≤ 72) × (result.1 ≤ 32) }
++pub fn poll_rate64(score: usize, hit: bool, ready: usize, probes: usize) -> (usize, usize)
++    ensures bounded { (1 ≤ result.0) × (result.0 ≤ 80) × (result.1 ≤ 32) }
+     ensures timer { ready ≡ 0 → result ≡ (1, 0) }
+     ensures hit_score { 1 ≤ ready → hit ≡ true → result.1 ≡ (min 32 score * 7 + 39) / 8 }
+     ensures miss_score { 1 ≤ ready → hit ≡ false → result.1 ≡ min 32 score * 7 / 8 }
+     ensures cold { probes ≤ 1 → result.0 ≡ 1 }
+-    ensures warm { 1 ≤ ready → 2 ≤ probes → result.0 ≡ 40 + result.1 }
++    ensures warm { 1 ≤ ready → 2 ≤ probes → result.0 ≡ 64 + result.1 / 2 }
+ {
+     if ready == 0 { return (1, 0); }
+     let old = if score > 32 { 32 } else { score };
+     let next = if hit { (old * 7 + 39) / 8 } else { old * 7 / 8 };
+     if probes <= 1 { return (1, next); }
+-    (40 + next, next)
++    (64 + next / 2, next)
+ }
+
+ // Allow small groups to follow their owner. For larger groups, leave
+--- a/src/epoll.rt
++++ b/src/epoll.rt
+@@ -103,7 +103,7 @@
+                     Budget::Rate => {
+                         let hit = remaining > 0;
+                         let (probes, misses) = crate::bounds::poll_burst(self.misses, hit, count);
+-                        let (next, score) = crate::bounds::poll_rate(self.score, hit, count, probes);
++                        let (next, score) = crate::bounds::poll_rate64(self.score, hit, count, probes);
+                         self.misses = misses;
+                         self.score = score;
+                         next
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -507,7 +507,7 @@
+     let port = std::env::args().nth(1).unwrap_or_else(|| "6380".to_string());
+     let listener = TcpListener::bind(("127.0.0.1", port.parse::<u16>().expect("invalid port")))?;
+     let poll_budget = match std::env::var("RATTLEKV_POLL_BUDGET") {
+-        Ok(value) if value == "rate" => epoll::Budget::Rate,
++        Ok(value) if value == "rate64" => epoll::Budget::Rate,
+         Ok(value) if value == "burst" => epoll::Budget::Burst,
+         Ok(value) if value == "auto" => epoll::Budget::Auto,
+         Ok(value) if value == "credit" => epoll::Budget::Credit,

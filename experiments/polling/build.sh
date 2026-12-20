@@ -5,15 +5,19 @@ cd "$(dirname "$0")/../.."
 case "$*" in
     "") name=rattlekv-burst ;;
     --rate) name=rattlekv-rate ;;
-    *) echo "Usage: $0 [--rate]" >&2; exit 2 ;;
+    --rate64) name=rattlekv-rate64 ;;
+    *) echo "Usage: $0 [--rate|--rate64]" >&2; exit 2 ;;
 esac
 mkdir -p build
 pkg=$(mktemp -d build/polling_XXXXXXXX)
 trap 'rm -rf -- "$pkg"' EXIT
 cp -R BUILD.bazel src proofs "$pkg/"
 git apply --directory "$pkg" experiments/polling/burst.patch
-if [[ $name == rattlekv-rate ]]; then
+if [[ $name != rattlekv-burst ]]; then
     git apply --directory "$pkg" experiments/polling/rate.patch
+fi
+if [[ $name == rattlekv-rate64 ]]; then
+    git apply --directory "$pkg" experiments/polling/rate64.patch
 fi
 ./build.sh "//$pkg:rattlekv"
 cp "bazel-bin/$pkg/rattlekv" "$pkg/$name"
