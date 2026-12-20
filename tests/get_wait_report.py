@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 from statistics import mean, median
 
-from get_wait import CLIENTS, KEYS, SERVERS, SIZE, order
+from get_wait import CLIENTS, KEYS, POLICIES, SERVERS, SIZE, order
 
 
 def checked_times(row, duration):
@@ -74,12 +74,21 @@ def groups(data):
         raise ValueError("invalid counts, CPUs or builds")
     sampled = data.get("sample_epoll", False)
     result = {}
-    for expected, row in zip(order(data["rounds"], sampled), data["samples"], strict=True):
+    sweep = "policies" in data
+    if sweep and data["policies"] != POLICIES:
+        raise ValueError("unexpected polling policies")
+    for expected, row in zip(order(data["rounds"], sampled, sweep), data["samples"], strict=True):
         if (row["round"], row["generators"], row["name"]) != expected:
             raise ValueError("unexpected rotation")
         if any([k for k in ("GET", "SISMEMBER") if k in c] != [command] for c in row["clients"]):
             raise ValueError("unexpected benchmark command")
-        result.setdefault(expected[1:], []).append(metrics(row, count, sampled, command=command))
+        item = metrics(row, count, sampled, command=command)
+        if sweep:
+            csv = row["clients"][0][command]
+            if not 0 <= csv["p50_latency_ms"] <= csv["p99_latency_ms"] <= csv["max_latency_ms"]:
+                raise ValueError("invalid latency percentiles")
+            item.update(p99=1000 * csv["p99_latency_ms"], internal=csv)
+        result.setdefault(expected[1:], []).append(item)
     return result
 
 
@@ -111,7 +120,20 @@ def report(data):
         for stat in (mean, median):
             print(stat.__name__, "change",
                   *(f"{stat(x[k]-y[k] for x, y in zip(a, b, strict=True)):+.1f}" for k in fields))
-    if not data.get("sample_epoll"):
+    if "policies" in data:
+        for name in POLICIES:
+            rows = series[1, name]
+            print(name, "median server ns/op", round(median(r["cpu"] for r in rows)),
+                  "median p99 µs", median(r["p99"] for r in rows))
+            if name in SERVERS:
+                continue
+            for base in SERVERS:
+                ref = series[1, base]
+                print(name, "vs", base, paired(rows, ref),
+                      "internal", paired([r["internal"] for r in rows], [r["internal"] for r in ref]),
+                      "median paired CPU change",
+                      f"{median(a['cpu']/b['cpu'] for a, b in zip(rows, ref, strict=True))-1:+.1%}")
+    elif not data.get("sample_epoll"):
         for name in SERVERS:
             print(name, "two vs one", paired(series[2, name], series[1, name]))
 

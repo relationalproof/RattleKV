@@ -91,10 +91,19 @@ def capture(pid, commands, sample_epoll=False, *, command="GET"):
                     host_busy_fraction=(busy_end - busy) / (ticks_end - ticks), **extra)
 
 
-def order(rounds, sample_epoll=False):
+POLICIES = {"Redis": None, "RattleKV": None, "Auto": "auto", "Credit": "credit"}
+
+
+def order(rounds, sample_epoll=False, compare_poll=False):
     if rounds <= 0 or rounds % 4:
         raise ValueError("use complete four-round rotations")
     for i in range(rounds):
+        if compare_poll:
+            # A Williams design balances position and previous policy per block.
+            names = tuple(POLICIES)
+            for offset in (0, 1, 3, 2):
+                yield i + 1, 1, names[(i + offset) % len(names)]
+            continue
         for generators in ((1, 2) if (i // 2) % 2 == 0 else (2, 1)):
             if sample_epoll and generators != 1:
                 continue
@@ -114,7 +123,8 @@ def preload_members(port):
 
 def sample(args, generators, name):
     cpus = args.client_cpus[:generators]
-    with running_server(name, args.server_cpu) as (port, pid):
+    kind = name if name in SERVERS else "RattleKV"
+    with running_server(kind, args.server_cpu, poll_budget=POLICIES[name]) as (port, pid):
         if args.command == "GET":
             preload(port)
         else:
@@ -139,6 +149,8 @@ def main():
     parser.add_argument("--client-cpus", nargs=2, type=int, required=True)
     parser.add_argument("--rounds", type=int, default=8)
     parser.add_argument("--requests", type=int, default=400000)
+    parser.add_argument("--compare-poll", action="store_true",
+                        help="compare default, Auto and Credit against Redis with one generator")
     parser.add_argument("--sample-epoll", action="store_true",
                         help="sample both wait channels in a separate one-generator run")
     parser.add_argument("--output", type=Path, required=True)
@@ -168,7 +180,9 @@ def main():
                         for name, path in {**SERVERS, "client": REDIS / "redis-benchmark"}.items()})
     if args.sample_epoll:
         data["sample_epoll"] = True
-    for i, generators, name in order(args.rounds, args.sample_epoll):
+    if args.compare_poll:
+        data["policies"] = POLICIES
+    for i, generators, name in order(args.rounds, args.sample_epoll, args.compare_poll):
         row = sample(args, generators, name)
         samples.append(dict(round=i, generators=generators, name=name, **row))
         print(i, generators, name, round(args.requests * 1e9 / row["wall_ns"]), flush=True)

@@ -3,19 +3,23 @@ import os
 import subprocess
 import sys
 import unittest
+from collections import Counter
+from itertools import pairwise, permutations
 from contextlib import redirect_stdout
 from io import StringIO
 
-from get_wait import capture, order
+from get_wait import POLICIES, capture, order
 from get_wait_report import groups, metrics, report
 
 
-def dataset(sampled=False):
+def dataset(sampled=False, sweep=False):
     rows = []
-    for i, n, name in order(4, sampled):
+    for i, n, name in order(4, sampled, sweep):
         wall = 800 if name == "RattleKV" else 1000
         task = dict(cpu_ns=320, queue_ns=80, voluntary_ctxt_switches=3, nonvoluntary_ctxt_switches=1)
         clients = [dict(task, start_ns=0, end_ns=wall, GET={"rps": 500})]
+        if sweep:
+            clients[0]["GET"].update(p50_latency_ms=0.01, p99_latency_ms=0.02, max_latency_ms=0.03)
         if n == 2:
             clients.append(dict(task, start_ns=20, end_ns=wall - 100, GET={"rps": 500}))
         row = dict(round=i, generators=n, name=name, wall_ns=wall, host_busy_fraction=0.5,
@@ -62,6 +66,26 @@ class GetWait(unittest.TestCase):
                 groups(dict(data, command="SCARD"))
             with self.assertRaises(ValueError):
                 groups(dict(data, command="GET"))
+
+    def test_polling_order_and_results(self):
+        blocks = [[name for i, n, name in order(4, compare_poll=True) if i == j and n == 1]
+                  for j in range(1, 5)]
+        for pos in zip(*blocks, strict=True):
+            self.assertCountEqual(pos, POLICIES)
+        self.assertEqual(Counter(pair for block in blocks for pair in pairwise(block)),
+                         Counter(permutations(POLICIES, 2)))
+        for sampled in (True, False):
+            data = dict(dataset(sampled, True), policies=POLICIES)
+            with redirect_stdout(StringIO()) as out:
+                report(data)
+            self.assertIn("Credit vs RattleKV -20.0% (0/4)", out.getvalue())
+            self.assertIn("Auto vs Redis +0.0% (0/4)", out.getvalue())
+            self.assertIn("median p99 µs 20.0", out.getvalue())
+            with self.assertRaises(ValueError):
+                groups(dict(data, policies=dict(POLICIES, Auto="credit")))
+            data["samples"][0]["clients"][0]["GET"]["p99_latency_ms"] = 1
+            with self.assertRaises(ValueError):
+                groups(data)
 
     def test_bad_samples(self):
         data = dataset()
