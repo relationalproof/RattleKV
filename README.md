@@ -315,6 +315,13 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Client event registration](results/get-immediate.md) changed the GET
+comparison at pipeline depth 1. With 16 connections on a busy host,
+RattleKV trailed Redis 7.2.4 by 4.4–5.0% using stock redis-benchmark.
+An experimental client that kept read events registered gave
+RattleKV a 29.2–31.5% lead. Both servers used the same client in
+each comparison. The server code stayed unchanged.
+
 [GET packet timestamps](results/get-stamps.md) showed 6.51–12.10 µs
 shorter mean loopback turnaround than Redis with one generator and
 16 connections. The generator then took 6.71–13.09 µs longer to read
