@@ -44,7 +44,9 @@ def compare(series, label, mode):
                 change=paired(a, b), internal=paired([r["internal"] for r in a], [r["internal"] for r in b]),
                 server_cpu=[median(r["cpu"] for r in rows)/1000 for rows in (a, b)],
                 client_cpu=[median(r["client_cpu"] for r in rows)/1000 for rows in (a, b)],
-                p99=[median(r["p99"] for r in rows) for rows in (a, b)])
+                p99=[median(r["p99"] for r in rows) for rows in (a, b)],
+                p99_delta=median(x["p99"] - y["p99"] for x, y in zip(a, b, strict=True)),
+                p99_slower=sum(x["p99"] > y["p99"] for x, y in zip(a, b, strict=True)))
 
 
 def combine(runs):
@@ -72,11 +74,12 @@ def combine(runs):
 def report(series):
     print("Each pair lists RattleKV then Redis. Rate changes use same-round ratios.")
     for mode in MODES:
-        print(mode, "rates, paired change, internal change, server and client CPU µs, p99 µs")
+        print(mode, "rates, paired change, internal change, server and client CPU µs, p99 µs, paired Δ and slower count")
         for label in COMMANDS:
             row = compare(series, label, mode)
             print(label, *row["rates"], row["change"], row["internal"],
-                  *(f"{v:.3f}" for k in ("server_cpu", "client_cpu") for v in row[k]), *row["p99"])
+                  *(f"{v:.3f}" for k in ("server_cpu", "client_cpu") for v in row[k]), *row["p99"],
+                  f"{row['p99_delta']:+g}", row["p99_slower"])
     print("Reuse vs stock, RattleKV then Redis")
     for label in COMMANDS:
         print(label, *(paired(series[label, "reuse", name], series[label, "stock", name])

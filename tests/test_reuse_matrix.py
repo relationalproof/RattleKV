@@ -79,6 +79,8 @@ class Matrix(unittest.TestCase):
                 summary = compare(s, label, mode)
                 self.assertEqual(summary["change"], "+25.0% (4/4)")
                 self.assertEqual(summary["internal"], summary["change"])
+                self.assertEqual(summary["p99_delta"], 0)
+                self.assertEqual(summary["p99_slower"], 0)
         for change in (dict(pipeline=2), dict(limit_rank=20), dict(mset_pairs=10),
                        dict(samples=data["samples"][:-1]), dict(client_cpu=1)):
             with self.assertRaises(ValueError):
