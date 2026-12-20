@@ -42,14 +42,14 @@ def observe(poll, server, client):
     i = 0
     while not poll.select(rng.uniform(0.0005, 0.0025)):
         if monotonic_ns() >= deadline:
-            raise TimeoutError("GET generator did not exit")
+            raise TimeoutError("benchmark generator did not exit")
         for index in ((0, 1) if i % 2 == 0 else (1, 0)):
             counts[index][paths[index].read_text().strip()] += 1
         i += 1
     return dict(server=dict(counts[0]), client=dict(counts[1]))
 
 
-def capture(pid, commands, sample_epoll=False):
+def capture(pid, commands, sample_epoll=False, *, command="GET"):
     # pidfds signal exit without reaping. The final client schedstat remains
     # readable until wait(), even if both clients finish before we wake up.
     with ExitStack() as stack:
@@ -73,7 +73,7 @@ def capture(pid, commands, sample_epoll=False):
         while poll.get_map():
             ready = poll.select(60)
             if not ready:
-                raise TimeoutError("GET generator did not exit")
+                raise TimeoutError("benchmark generator did not exit")
             end = monotonic_ns() - start
             for key, _ in ready:
                 clients[key.data]["end_ns"] = end
@@ -85,7 +85,7 @@ def capture(pid, commands, sample_epoll=False):
             if proc.wait():
                 raise subprocess.CalledProcessError(proc.returncode, proc.args)
             log.seek(0)
-            client["GET"] = client_results(log.read(), ["GET"])["GET"]
+            client[command] = client_results(log.read(), [command])[command]
         return dict(wall_ns=end, server=server, clients=clients,
                     host_busy_fraction=(busy_end - busy) / (ticks_end - ticks), **extra)
 

@@ -131,15 +131,20 @@ def run_client(port, pipeline, count, cpu, clients, commands, extra_cpu=None, *,
     return client_results(text, commands)
 
 
-def client_command(port, pipeline, count, cpu, clients, commands, extra_cpu=None):
+def client_command(port, pipeline, count, cpu, clients, commands, extra_cpu=None, *,
+                   arguments=None, binary=REDIS / "redis-benchmark", seed=None):
     command = ["taskset", "-c", str(cpu) if extra_cpu is None else f"{cpu},{extra_cpu}",
-               REDIS / "redis-benchmark", "--csv",
+               binary, "--csv",
                "-p", str(port), "-c", str(clients), "-d", str(SIZE),
                "-r", str(KEYS), "-P", str(pipeline), "-n", str(count)]
+    if seed is not None:
+        command.extend(["--seed", str(seed)])
     if extra_cpu is not None:
         command.extend(["--threads", "2"])
     custom = OPTION_COMMANDS.get(commands[0])
-    if custom:
+    if arguments is not None:
+        command.extend(arguments)
+    elif custom:
         command.extend(custom)
     elif commands[0] in ("SADD", "SISMEMBER"):
         command.extend([commands[0], SET_KEY.decode(), MEMBER_PREFIX.decode() + "__rand_int__"])

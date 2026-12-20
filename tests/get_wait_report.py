@@ -24,7 +24,7 @@ def epoll_share(counts):
     return counts.get("ep_poll", 0) / sum(counts.values())
 
 
-def metrics(row, count, sampled):
+def metrics(row, count, sampled, *, command="GET"):
     wall = row["wall_ns"]
     clients = row["clients"]
     if (len(clients) != row["generators"] or type(wall) is not int or wall <= 0
@@ -37,7 +37,7 @@ def metrics(row, count, sampled):
                   switches=row["server"]["voluntary_ctxt_switches"] * 1000 / count)
     for client in clients:
         start, end = client["start_ns"], client["end_ns"]
-        rate = client["GET"]["rps"]
+        rate = client[command]["rps"]
         if (type(start) is not int or type(end) is not int or not 0 <= start < end <= wall
                 or not math.isfinite(rate) or rate <= 0):
             raise ValueError("invalid generator interval or rate")
