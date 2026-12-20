@@ -315,6 +315,13 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Eight P1 workloads with two clients](results/reuse-matrix.md) compared
+RattleKV and Redis 7.2.4 over 16 loopback connections. With stock
+redis-benchmark, SET, GET and SISMEMBER lagged on both CPU placements.
+With the experimental Reuse client, RattleKV led on all eight workloads
+by 13.7–75.7% in the pooled comparisons. SINTERCARD LIMIT 10 led by
+1.9% with Stock and 23.9% with Reuse. The host was heavily loaded.
+
 [Client event registration](results/get-immediate.md) changed the GET
 comparison at pipeline depth 1. With 16 connections on a busy host,
 RattleKV trailed Redis 7.2.4 by 4.4–5.0% using stock redis-benchmark.
