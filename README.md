@@ -315,6 +315,11 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Tracing millisecond replies](results/list-wakeup.md) linked 91.4% of
+2,327 slow loopback replies to runnable threads waiting for CPU time
+on a busy host. With tracing off, the release had lower p99.9 than
+Redis 7.2.4 in 11 of 12 comparisons across PING and three list commands.
+
 [Complete list reply latency](results/list-tail.md) compares p99 and
 p99.9 at pipeline depths 1 and 16. With a pause between requests,
 Joined had lower p99.9 than Redis in 17 of 20 pairs and lower p99.9
