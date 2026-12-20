@@ -1,0 +1,117 @@
+"""Validate GET scheduler samples and compare paired P1 throughput."""
+import argparse
+import json
+import math
+from pathlib import Path
+from statistics import mean, median
+
+from get_wait import CLIENTS, KEYS, SERVERS, SIZE, order
+
+
+def checked_times(row, duration):
+    keys = ("cpu_ns", "queue_ns", "voluntary_ctxt_switches", "nonvoluntary_ctxt_switches")
+    if any(type(row.get(k)) is not int or row[k] < 0 for k in keys):
+        raise ValueError("invalid scheduler counter")
+    cpu, queue = row["cpu_ns"], row["queue_ns"]
+    if not cpu or cpu + queue > duration:
+        raise ValueError("impossible scheduler interval")
+    return cpu, queue, duration - cpu - queue
+
+
+def epoll_share(counts):
+    if not counts or any(type(n) is not int or n <= 0 for n in counts.values()):
+        raise ValueError("invalid wait-channel samples")
+    return counts.get("ep_poll", 0) / sum(counts.values())
+
+
+def metrics(row, count, sampled):
+    wall = row["wall_ns"]
+    clients = row["clients"]
+    if (len(clients) != row["generators"] or type(wall) is not int or wall <= 0
+            or not 0 <= row["host_busy_fraction"] <= 1
+            or max(c["end_ns"] for c in clients) != wall):
+        raise ValueError("invalid generator count or measurement window")
+    cpu, queue, other = checked_times(row["server"], wall)
+    result = dict(rps=count * 1e9 / wall, elapsed=wall / count, cpu=cpu / count,
+                  queue=queue / count, other=other / count,
+                  switches=row["server"]["voluntary_ctxt_switches"] * 1000 / count)
+    for client in clients:
+        start, end = client["start_ns"], client["end_ns"]
+        rate = client["GET"]["rps"]
+        if (type(start) is not int or type(end) is not int or not 0 <= start < end <= wall
+                or not math.isfinite(rate) or rate <= 0):
+            raise ValueError("invalid generator interval or rate")
+        checked_times(client, end - start)
+    # Compare the mean client timeline to the same wall interval as the
+    # server. Separate startup offsets and the tail after each client exits.
+    gap = mean(c["start_ns"] + wall - c["end_ns"] for c in clients)
+    client_cpu = mean(c["cpu_ns"] for c in clients)
+    client_queue = mean(c["queue_ns"] for c in clients)
+    result.update(client_switches=sum(c["voluntary_ctxt_switches"] for c in clients) * 1000 / count,
+                  client_cpu=client_cpu / count, client_queue=client_queue / count,
+                  client_other=(wall - gap - client_cpu - client_queue) / count,
+                  gap=gap / count, total_client_cpu=client_cpu * len(clients) / count)
+    if sampled != ("wchan" in row):
+        raise ValueError("unexpected wait-channel mode")
+    if sampled:
+        server, client = row["wchan"]["server"], row["wchan"]["client"]
+        result.update(server_epoll=epoll_share(server), client_epoll=epoll_share(client))
+        if sum(server.values()) != sum(client.values()):
+            raise ValueError("unpaired wait-channel samples")
+    return result
+
+
+def groups(data):
+    if (data["connections"], data["keys"], data["value_bytes"]) != (CLIENTS, KEYS, SIZE):
+        raise ValueError("unexpected GET workload")
+    count = data["requests"]
+    cpus = data["client_cpus"]
+    if (count <= 0 or count % (CLIENTS * 5) or len(cpus) != 2 or len({data["server_cpu"], *cpus}) != 3
+            or set(data["sha256"]) != {*SERVERS, "client"} or len(set(data["sha256"].values())) != 3):
+        raise ValueError("invalid counts, CPUs or builds")
+    sampled = data.get("sample_epoll", False)
+    result = {}
+    for expected, row in zip(order(data["rounds"], sampled), data["samples"], strict=True):
+        if (row["round"], row["generators"], row["name"]) != expected:
+            raise ValueError("unexpected GET rotation")
+        result.setdefault(expected[1:], []).append(metrics(row, count, sampled))
+    return result
+
+
+def paired(a, b):
+    ratios = [x["rps"] / y["rps"] for x, y in zip(a, b, strict=True)]
+    return f"{median(ratios)-1:+.1%} ({sum(r > 1 for r in ratios)}/{len(ratios)})"
+
+
+def report(data):
+    series = groups(data)
+    print("server CPU", data["server_cpu"], "host busy",
+          f"{median(r['host_busy_fraction'] for r in data['samples']):.1%}")
+    print("generators server median GET/s and voluntary switches/1k, mean ns/GET")
+    fields = ("elapsed", "cpu", "queue", "other", "client_cpu", "client_queue",
+              "client_other", "gap", "total_client_cpu")
+    print("generators server rps switches client_switches", *fields)
+    for (n, name), rows in sorted(series.items()):
+        print(n, name, round(median(r["rps"] for r in rows)),
+              f"{median(r['switches'] for r in rows):.1f}",
+              f"{median(r['client_switches'] for r in rows):.1f}",
+              *(f"{mean(r[k] for r in rows):.1f}" for k in fields))
+        if data.get("sample_epoll"):
+            print("median ep_poll shares (server, client)",
+                  *(f"{median(r[k] for r in rows):.1%}" for k in ("server_epoll", "client_epoll")))
+    for n in sorted({n for n, _ in series}):
+        a, b = series[n, "RattleKV"], series[n, "Redis"]
+        print(n, "RattleKV vs Redis", paired(a, b))
+        for stat in (mean, median):
+            print(stat.__name__, "change",
+                  *(f"{stat(x[k]-y[k] for x, y in zip(a, b, strict=True)):+.1f}" for k in fields))
+    if not data.get("sample_epoll"):
+        for name in SERVERS:
+            print(name, "two vs one", paired(series[2, name], series[1, name]))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("files", nargs="+", type=Path)
+    for path in parser.parse_args().files:
+        report(json.loads(path.read_text()))
