@@ -47,10 +47,29 @@ def compare(series, label, mode):
                 p99=[median(r["p99"] for r in rows) for rows in (a, b)])
 
 
-def report(data):
-    series = groups(data)
-    print("CPUs", data["server_cpu"], data["client_cpu"], "median host busy",
-          f"{median(r['host_busy_fraction'] for r in data['samples']):.1%}")
+def combine(runs):
+    """Pool whole, matched rotations without weighting a placement twice."""
+    if not runs:
+        raise ValueError("no archives")
+    series, rotations = {}, {}
+    for data in runs:
+        if data["sha256"] != runs[0]["sha256"]:
+            raise ValueError("mixed client or server builds")
+        placement = data["server_cpu"], data["client_cpu"]
+        seen = rotations.setdefault(placement, set())
+        first = data.get("first_round", 1)
+        block = set(range(first, first + data["rounds"]))
+        if seen & block:
+            raise ValueError("duplicate rounds on a placement")
+        seen.update(block)
+        for key, rows in groups(data).items():
+            series.setdefault(key, []).extend(rows)
+    if any(s != set(range(1, 9)) for s in rotations.values()):
+        raise ValueError("expected all eight rounds on each placement")
+    return series
+
+
+def report(series):
     print("Each pair lists RattleKV then Redis. Rate changes use same-round ratios.")
     for mode in MODES:
         print(mode, "rates, paired change, internal change, server and client CPU µs, p99 µs")
@@ -66,6 +85,14 @@ def report(data):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--combine", action="store_true", help="require all eight rounds on each CPU pair")
     parser.add_argument("files", type=Path, nargs="+")
-    for path in parser.parse_args().files:
-        report(json.loads(path.read_text()))
+    args = parser.parse_args()
+    runs = [json.loads(path.read_text()) for path in args.files]
+    for data in runs:
+        print("CPUs", data["server_cpu"], data["client_cpu"], "first round", data.get("first_round", 1),
+              "median host busy", f"{median(r['host_busy_fraction'] for r in data['samples']):.1%}")
+        if not args.combine:
+            report(groups(data))
+    if args.combine:
+        report(combine(runs))

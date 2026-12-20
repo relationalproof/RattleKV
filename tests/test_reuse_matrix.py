@@ -3,19 +3,21 @@ import os
 import re
 import subprocess
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from collections import Counter
 from itertools import pairwise, permutations
 
 from reuse_matrix import (BUILDS, CLIENTS, GROUPS, KEYS, LIMIT, MODES, RANK, REQUESTS, SEEDS,
                           SERVERS, SIZE, command, order, setup, verify)
-from reuse_matrix_report import COMMANDS, compare, groups
+from reuse_matrix_report import COMMANDS, combine, compare, groups, report
 from support import REDIS, running_server
 
 
-def dataset():
+def dataset(first=1):
     rows = []
     task = dict(cpu_ns=200, queue_ns=100, voluntary_ctxt_switches=1, nonvoluntary_ctxt_switches=1)
-    for i, group, name, mode in order(4):
+    for i, group, name, mode in order(4, first):
         for label in group:
             wall = 800 if name == "RattleKV" else 1000
             stats = dict(rps=1e9 / wall, p50_latency_ms=0.04, p99_latency_ms=0.05, max_latency_ms=0.06)
@@ -23,7 +25,7 @@ def dataset():
             rows.append(dict(round=i, name=name, mode=mode, command=label, seed=SEEDS[i - 1],
                              generators=1, wall_ns=wall, server=task, clients=[client], host_busy_fraction=0.5))
     return dict(server_cpu=1, client_cpu=2, connections=CLIENTS, requests=REQUESTS, keys=KEYS,
-                size=SIZE, pipeline=1, limit_rank=RANK, mset_pairs=4, rounds=4, samples=rows,
+                first_round=first, size=SIZE, pipeline=1, limit_rank=RANK, mset_pairs=4, rounds=4, samples=rows,
                 sha256={k: k for k in (*SERVERS, *MODES)})
 
 
@@ -56,6 +58,17 @@ class Matrix(unittest.TestCase):
                 self.assertEqual(a[-9:], ["MSET", *(["key:__rand_int__", "y" * 64] * 4)])
             if label == LIMIT:
                 self.assertEqual(a[-6:], [b"SINTERCARD", b"2", b"large", b"small", b"LIMIT", b"10"])
+
+    def test_pool_requires_matched_rotations(self):
+        a, b = dataset(), dataset(5)
+        second = dict(b, server_cpu=4, client_cpu=5)
+        mixed = dict(b, sha256=dict(b["sha256"], Redis="other"))
+        for archives in ([], [a], [a, a], [a, mixed], [a, b, second]):
+            with self.assertRaises(ValueError):
+                combine(archives)
+        with redirect_stdout(StringIO()) as out:
+            report(combine([a, second, b, dict(a, server_cpu=4, client_cpu=5)]))
+        self.assertIn("+25.0% (16/16)", out.getvalue())
 
     def test_validate_summary_and_bad_samples(self):
         data = dataset()
