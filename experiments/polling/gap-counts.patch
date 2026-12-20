@@ -1,0 +1,59 @@
+--- a/src/epoll.rt
++++ b/src/epoll.rt
+@@ -24,6 +24,11 @@
+     poll_budget: Budget,
+     window: usize,
+     misses: usize,
++    calls: usize,
++    observed: usize,
++    blocked: usize,
++    extra: usize,
++    interrupted: usize,
+     events: [u8; EVENT_SIZE * BATCH],
+ }
+
+@@ -45,7 +50,8 @@
+         // The successful epoll_create1 call gives us sole ownership.
+         let owned = unsafe { OwnedFd::from_raw_fd(fd as i32) };
+         let window = match poll_budget { Budget::Fixed(0) => 0, _ => 1 };
+-        Ok(Poll { fd: Arc::new(owned), poll_budget, window, misses: 0, events: [0; EVENT_SIZE * BATCH] })
++        Ok(Poll { fd: Arc::new(owned), poll_budget, window, misses: 0,
++            calls: 0, observed: 0, blocked: 0, extra: 0, interrupted: 0, events: [0; EVENT_SIZE * BATCH] })
+     }
+
+     pub fn add(&self, fd: u32) -> io::Result<()> {
+@@ -85,8 +91,12 @@
+         let mut remaining = if sleep_ms == 0 { 0 } else { self.window };
+         loop {
+             let timeout = if remaining == 0 { sleep_ms } else { 0 };
++            self.calls += 1;
+             let count = linux::epoll_wait(self.fd.as_raw_fd() as u32, &mut self.events, BATCH as u32, timeout);
+-            if count == -4 { continue; } // EINTR
++            if count == -4 {
++                self.interrupted += 1;
++                continue;
++            }
+             if count == 0 && remaining > 0 {
+                 remaining -= 1;
+                 // No delay before the first check or the blocking wait.
+@@ -99,6 +109,20 @@
+                 continue;
+             }
+             let count = check(count)?;
++            if count > 0 {
++                self.observed += 1;
++                self.extra += count - 1;
++                if timeout != 0 { self.blocked += 1; }
++                if self.observed == 16384 {
++                    println!("waits {} {} {} {} {}", self.observed, self.calls,
++                        self.blocked, self.extra, self.interrupted);
++                    self.calls = 0;
++                    self.observed = 0;
++                    self.blocked = 0;
++                    self.extra = 0;
++                    self.interrupted = 0;
++                }
++            }
+             if sleep_ms != 0 {
+                 self.window = match self.poll_budget {
+                     Budget::Fixed(max) => if remaining > 0 || count > 1 { max } else { max.min(1) },

@@ -1,0 +1,79 @@
+--- a/src/bounds.rt
++++ b/src/bounds.rt
+@@ -116,6 +116,21 @@
+     (1, misses + 1)
+ }
+
++// Sample and refill at the same points as Burst. Spend half as
++// many checks on a long window and keep the single cold check.
++#[total]
++pub fn poll_gap(misses: usize, hit: bool, ready: usize) -> (usize, usize)
++    ensures bounded { (1 ≤ result.0) × (result.0 ≤ 48) × (result.1 < 32) }
++    ensures timer { ready ≡ 0 → result ≡ (1, 0) }
++    ensures hot { 1 ≤ ready → hit ≡ true → result ≡ (48, 0) }
++    ensures batch { 2 ≤ ready → result ≡ (48, 0) }
++    ensures sample { ready ≡ 1 → 31 ≤ misses → result ≡ (48, 0) }
++    ensures cold { ready ≡ 1 → hit ≡ false → misses < 31 → result ≡ (1, misses + 1) }
++{
++    let (probes, next) = poll_burst(misses, hit, ready);
++    if probes == 1 { (1, next) } else { (48, next) }
++}
++
+ // Allow small groups to follow their owner. For larger groups, leave
+ // half a mean loop's worth of headroom for uneven connection placement.
+ // Compare the excess to avoid overflowing when computing the ceiling.
+--- a/src/epoll.rt
++++ b/src/epoll.rt
+@@ -16,6 +16,7 @@
+     Auto,
+     Credit,
+     Burst,
++    Gap(bool),
+ }
+
+ pub struct Poll {
+@@ -80,6 +81,7 @@
+     pub fn wait(&mut self, sleep_ms: u32) -> io::Result<usize> {
+         // A zero timeout means the collector still has work. Poll once
+         // and do not interpret timer-driven wakeups as socket bursts.
++        let spaced = match self.poll_budget { Budget::Gap(enabled) => enabled, _ => false };
+         let mut remaining = if sleep_ms == 0 { 0 } else { self.window };
+         loop {
+             let timeout = if remaining == 0 { sleep_ms } else { 0 };
+@@ -87,6 +89,13 @@
+             if count == -4 { continue; } // EINTR
+             if count == 0 && remaining > 0 {
+                 remaining -= 1;
++                // No delay before the first check or the blocking wait.
++                if spaced && remaining > 0 {
++                    std::hint::spin_loop();
++                    std::hint::spin_loop();
++                    std::hint::spin_loop();
++                    std::hint::spin_loop();
++                }
+                 continue;
+             }
+             let count = check(count)?;
+@@ -98,6 +107,11 @@
+                         self.misses = misses;
+                         next
+                     },
++                    Budget::Gap(_) => {
++                        let (next, misses) = crate::bounds::poll_gap(self.misses, remaining > 0, count);
++                        self.misses = misses;
++                        next
++                    },
+                     Budget::Credit => crate::bounds::poll_credit(remaining, count),
+                     Budget::Auto => crate::bounds::poll_window(self.window, remaining > 0, count > 1),
+                 };
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -507,6 +507,8 @@
+     let port = std::env::args().nth(1).unwrap_or_else(|| "6380".to_string());
+     let listener = TcpListener::bind(("127.0.0.1", port.parse::<u16>().expect("invalid port")))?;
+     let poll_budget = match std::env::var("RATTLEKV_POLL_BUDGET") {
++        Ok(value) if value == "gap" => epoll::Budget::Gap(true),
++        Ok(value) if value == "short" => epoll::Budget::Gap(false),
+         Ok(value) if value == "burst" => epoll::Budget::Burst,
+         Ok(value) if value == "auto" => epoll::Budget::Auto,
+         Ok(value) if value == "credit" => epoll::Budget::Credit,
