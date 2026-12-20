@@ -27,6 +27,7 @@ def groups(data):
             raise ValueError("unexpected client rotation")
         i, traced, name, mode = expected
         item = metrics(row, count, False)
+        item["internal"] = row["clients"][0]["GET"]
         if traced:
             trace = row["trace"]
             check_trace(trace, i, 1, count)
@@ -53,6 +54,9 @@ def report(data):
         for mode in ALL_MODES:
             print(mode, "RattleKV vs Redis", paired(series["RattleKV", mode, False],
                                                    series["Redis", mode, False]))
+        print("reuse RattleKV vs Redis using redis-benchmark internal timing",
+              paired([r["internal"] for r in series["RattleKV", "reuse", False]],
+                     [r["internal"] for r in series["Redis", "reuse", False]]))
         return
     print("median GET/s, server and client CPU µs/GET, probe rate vs plain")
     for name, mode in CASES:

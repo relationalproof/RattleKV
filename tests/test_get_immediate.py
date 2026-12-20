@@ -59,6 +59,7 @@ class Rotations(unittest.TestCase):
         with redirect_stdout(StringIO()) as output:
             report(data)
         self.assertIn("RattleKV reuse vs immediate -20.0% (0/12)", output.getvalue())
+        self.assertIn("internal timing +0.0% (0/12)", output.getvalue())
         with self.assertRaises(ValueError):
             list(control_order(16))
         with self.assertRaises(ValueError):
