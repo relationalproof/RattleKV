@@ -87,8 +87,9 @@ def verify(port, label, overlap):
         raise ValueError(label)
 
 
-def sample(server_cpu, client_cpu, i, group, server, mode):
-    with running_server(server, server_cpu) as (port, pid):
+def sample(server_cpu, client_cpu, i, group, server, mode, *, binary=None):
+    kind = "Baseline" if binary is not None else server
+    with running_server(kind, server_cpu, binary) as (port, pid):
         overlap = setup(port, group)
         for label in group:
             seed = SEEDS[i - 1]
