@@ -315,6 +315,12 @@ python3 tests/proofs.py
 
 ## Performance
 
+[SISMEMBER with stock redis-benchmark](results/sismember-wait.md)
+trailed Redis 7.2.4 by 2.9% with one generator (3/16 wins). Splitting
+the same 16 connections over two generator CPUs at pipeline depth 1
+put RattleKV 14.4% ahead (15/16 wins). The second process increased
+total client CPU per request and reduced server context switches.
+
 [Small reply scheduling](results/ready-flush.md) tested two ways to
 defer writes across ready sockets with stock redis-benchmark. At
 pipeline depth 1, only 6.8–7.8% of GET events shared a write phase.
