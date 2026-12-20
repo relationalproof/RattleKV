@@ -1,0 +1,28 @@
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -621,6 +621,9 @@
+     let mut clients: Vec<Option<Client>> = Vec::new();
+     let mut chunk = [0u8; 65536];
+     let mut pending = Vec::new();
++    let mut waits = 0usize;
++    let mut events = 0usize;
++    let mut grouped = [0usize; 4];
+     loop {
+         let count = poll.wait(db.timeout())?;
+         for i in 0..count {
+@@ -651,6 +654,15 @@
+         }
+         // Each descriptor occurs at most once in this wait. Deferred
+         // clients stay registered and cannot move or close until delivery.
++        // Diagnostic only. Count clients, not batches, in each bin.
++        waits += 1;
++        events += count;
++        let size = pending.len();
++        let bin = if size < 2 { 0 } else if size <= 4 { 1 } else if size <= 8 { 2 } else { 3 };
++        grouped[bin] += size;
++        if waits % 1024 == 0 {
++            println!("group {} {} {} {} {} {}", waits, events, grouped[0], grouped[1], grouped[2], grouped[3]);
++        }
+         for &index in pending.iter() {
+             let client = clients[index].as_mut().unwrap();
+             if !matches!(client.deliver(&poll, false), Ok(Action::Keep)) {
