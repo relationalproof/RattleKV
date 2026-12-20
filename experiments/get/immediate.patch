@@ -1,0 +1,13 @@
+--- a/redis-benchmark.c
++++ b/redis-benchmark.c
+@@ -466,6 +466,10 @@
+     }
+     if (config.keepalive) {
+         resetClient(c);
++        /* Keep the usual writable registration for partial writes, but
++         * attempt the next P1 request in this read callback. */
++        if (config.pipeline == 1 && config.num_threads == 0)
++            writeHandler(config.el, c->context->fd, c, AE_WRITABLE);
+     } else {
+         if (config.num_threads) pthread_mutex_lock(&(config.liveclients_mutex));
+         config.liveclients--;
