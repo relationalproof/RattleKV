@@ -1,0 +1,27 @@
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -84,10 +84,23 @@
+     fn store_mut(&mut self, _key: &[u8]) -> &mut Store { self }
+ }
+
++// Emit short GET and GETDEL replies directly, without staging the payload in a frame.
++fn get_bulk(out: &mut Vec<u8>, value: &[u8]) {
++    if value.len() >= 100 { return bulk(out, value); }
++    let n = value.len() as u8;
++    if n < 10 {
++        out.extend_from_slice(&[b'$', b'0' + n, b'\r', b'\n']);
++    } else {
++        out.extend_from_slice(&[b'$', b'0' + n / 10, b'0' + n % 10, b'\r', b'\n']);
++    }
++    out.extend_from_slice(value);
++    out.extend_from_slice(b"\r\n");
++}
++
+ // Return false on a type error so GETDEL leaves the key intact.
+ fn get(value: Option<&Value>, out: &mut Vec<u8>) -> bool {
+     match value {
+-        Some(Value::Bytes(value)) => bulk(out, value),
++        Some(Value::Bytes(value)) => get_bulk(out, value),
+         Some(_) => {
+             out.extend_from_slice(WRONG_TYPE);
+             return false;
