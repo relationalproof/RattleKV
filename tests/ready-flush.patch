@@ -1,0 +1,67 @@
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -345,7 +345,7 @@
+ }
+
+ enum Input { Keep, Close, Bytes(usize) }
+-enum Action { Keep, Close, Move(usize) }
++enum Action { Keep, Close, Move(usize), Deferred }
+
+ impl Client {
+     fn new(stream: TcpStream) -> io::Result<Client> {
+@@ -476,7 +476,8 @@
+         Ok(Input::Bytes(read))
+     }
+
+-    fn ready<D: Database>(&mut self, db: &mut D, chunk: &mut [u8], poll: &epoll::Poll) -> io::Result<Action> {
++    fn ready<D: Database>(&mut self, db: &mut D, chunk: &mut [u8], poll: &epoll::Poll,
++                          defer: bool) -> io::Result<Action> {
+         let read = match self.receive(chunk)? {
+             Input::Keep => return Ok(Action::Keep),
+             Input::Close => return Ok(Action::Close),
+@@ -485,6 +486,11 @@
+         db.begin(self.affinity);
+         let more = self.consume(db, &chunk[..read]);
+         if let Some(id) = db.finish(&mut self.affinity) { return Ok(Action::Move(id)); }
++        // Batch only complete, small replies. Preserve the existing path
++        // for backpressure, pipeline continuations and protocol errors.
++        if defer && !self.writing && !self.closing && !more && !self.out.is_empty() && self.out.len() <= 4096 {
++            return Ok(Action::Deferred);
++        }
+         self.deliver(poll, more)
+     }
+
+@@ -614,6 +620,7 @@
+     // per descriptor so an epoll notification needs no hash lookup.
+     let mut clients: Vec<Option<Client>> = Vec::new();
+     let mut chunk = [0u8; 65536];
++    let mut pending = Vec::new();
+     loop {
+         let count = poll.wait(db.timeout())?;
+         for i in 0..count {
+@@ -629,7 +636,8 @@
+                     }
+                 }
+                 if let Some(Some(client)) = clients.get_mut(index) {
+-                    match client.ready(&mut db, &mut chunk, &poll).unwrap_or(Action::Close) {
++                    match client.ready(&mut db, &mut chunk, &poll, count > 1).unwrap_or(Action::Close) {
++                        Action::Deferred => pending.push(index),
+                         Action::Keep => {}
+                         Action::Close => { db.closed(client.affinity); clients[index] = None; }
+                         Action::Move(dest) => {
+@@ -641,5 +649,15 @@
+                 }
+             }
+         }
++        // Each descriptor occurs at most once in this wait. Deferred
++        // clients stay registered and cannot move or close until delivery.
++        for &index in pending.iter() {
++            let client = clients[index].as_mut().unwrap();
++            if !matches!(client.deliver(&poll, false), Ok(Action::Keep)) {
++                db.closed(client.affinity);
++                clients[index] = None;
++            }
++        }
++        pending.clear();
+     }
+ }
