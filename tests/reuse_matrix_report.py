@@ -20,7 +20,8 @@ def groups(data):
     if (data["server_cpu"] == data["client_cpu"] or set(builds) != {*SERVERS, *MODES}
             or len(set(builds.values())) != len(builds)):
         raise ValueError("invalid CPUs or duplicate binaries")
-    schedule = ((i, label, name, mode) for i, group, name, mode in order(data["rounds"]) for label in group)
+    blocks = order(data["rounds"], data.get("first_round", 1))
+    schedule = ((i, label, name, mode) for i, group, name, mode in blocks for label in group)
     series = {}
     for expected, row in zip(schedule, data["samples"], strict=True):
         i, label, name, mode = expected

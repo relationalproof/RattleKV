@@ -42,6 +42,9 @@ class Matrix(unittest.TestCase):
         entries = list(order(8))
         self.assertEqual(len(entries), 8 * len(GROUPS) * len(BUILDS))
         self.assertEqual(len(set(SEEDS)), 8)
+        self.assertEqual(entries, list(order(4)) + list(order(4, 5)))
+        with self.assertRaises(ValueError):
+            list(order(8, 5))
 
     def test_matching_clients_and_arguments(self):
         for label in COMMANDS:

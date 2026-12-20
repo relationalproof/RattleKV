@@ -26,10 +26,10 @@ SEEDS = (67, 69, 162, 163, 180, 242, 276, 302)
 RANK = 21
 
 
-def order(rounds):
-    if rounds not in (4, 8):
-        raise ValueError("choose four or eight rounds")
-    for i in range(rounds):
+def order(rounds, first=1):
+    if (first, rounds) not in ((1, 4), (1, 8), (5, 4)):
+        raise ValueError("choose complete four-round rotations within rounds 1 through 8")
+    for i in range(first - 1, first - 1 + rounds):
         for j in range(len(GROUPS)):
             index = (j + i) % len(GROUPS)
             for offset in (0, 1, 3, 2):
@@ -107,6 +107,7 @@ def main():
     parser.add_argument("--server-cpu", required=True, type=int)
     parser.add_argument("--client-cpu", required=True, type=int)
     parser.add_argument("--rounds", type=int, choices=(4, 8), default=4)
+    parser.add_argument("--repeat", action="store_true", help="run rounds 5 through 8 separately")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     cpus = {args.server_cpu, args.client_cpu}
@@ -119,7 +120,11 @@ def main():
                 redis=subprocess.check_output([SERVERS["Redis"], "--version"], text=True).strip(),
                 sha256={k: hashlib.sha256(p.read_bytes()).hexdigest()
                         for k, p in {**SERVERS, **MODES}.items()})
-    for entry in order(args.rounds):
+    if args.repeat:
+        if args.rounds != 4:
+            parser.error("--repeat runs only rounds 5 through 8")
+        data["first_round"] = 5
+    for entry in order(args.rounds, data.get("first_round", 1)):
         for row in sample(args.server_cpu, args.client_cpu, *entry):
             rows.append(row)
             print(row["round"], row["command"], row["name"], row["mode"],
