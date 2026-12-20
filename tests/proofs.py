@@ -68,6 +68,14 @@ RATE64_MUTATIONS = [
 ]
 
 
+STAGE_MUTATIONS = [
+    ("bounds", "poll_stage", "if !hit || ready > 1", "if ready > 1"),
+    ("bounds", "poll_stage", "if !hit || ready > 1", "if !hit"),
+    ("bounds", "poll_stage", "80 + next / 4", "80 + next / 2"),
+    ("bounds", "poll_stage", "else { (short, next) }", "else { (96, next) }"),
+]
+
+
 BLOCK_MUTATIONS = [
     ("lib", "from_full", "middle.push_back(items);", "middle.push_back(Block::new());"),
     ("lib", "promote", "Blocks::from_full(items)", "Blocks::new()"),
@@ -91,11 +99,12 @@ def main():
     mode.add_argument("--burst", action="store_true", help="check the sampled polling policy")
     mode.add_argument("--rate", action="store_true", help="check hit-rate scoring and the short window")
     mode.add_argument("--rate64", action="store_true", help="check the longer hit-rate window")
+    mode.add_argument("--stage", action="store_true", help="check sampling, batch and both follow-up budgets")
     mode.add_argument("--blocks", action="store_true", help="test the verified block list library")
     mode.add_argument("--short-values", action="store_true", help="apply the packed-value prototype and test its three write cases")
     parser.add_argument("--put-only", action="store_true", help="only check mutations of kv.put in the selected layout")
     args = parser.parse_args()
-    if (args.blocks or args.burst or args.rate or args.rate64) and args.put_only:
+    if (args.blocks or args.burst or args.rate or args.rate64 or args.stage) and args.put_only:
         parser.error("--put-only expects a kv layout")
     rattle = (ROOT / os.environ.get("RATTLE_DIR", "../../rattle/rattle")).resolve()
     bazel = Path(os.environ.get("BAZEL", rattle / "build/bazel"))
@@ -111,12 +120,11 @@ def main():
             if (source / name).is_dir():
                 shutil.copytree(source / name, work / name)
         patches = ["tests/short-values.patch"] if args.short_values else []
-        if args.burst or args.rate or args.rate64:
-            patches.append("experiments/polling/burst.patch")
-        if args.rate or args.rate64:
-            patches.append("experiments/polling/rate.patch")
-        if args.rate64:
-            patches.append("experiments/polling/rate64.patch")
+        polling = ("burst", "rate", "rate64", "stage")
+        for i, policy in enumerate(polling):
+            if getattr(args, policy):
+                patches.extend(f"experiments/polling/{name}.patch" for name in polling[:i + 1])
+                break
         for patch in patches:
             subprocess.run(["git", "apply", "--directory", work.relative_to(ROOT),
                             ROOT / patch], cwd=ROOT, check=True)
@@ -135,6 +143,8 @@ def main():
             mutations = RATE_MUTATIONS
         elif args.rate64:
             mutations = RATE64_MUTATIONS
+        elif args.stage:
+            mutations = STAGE_MUTATIONS
         if args.put_only:
             mutations = [m for m in mutations if m[:2] == ("kv", "put")]
             if not mutations:
