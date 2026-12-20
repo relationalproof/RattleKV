@@ -51,19 +51,21 @@ def order(rounds):
                     yield i + 1, n, traced, name
 
 
-def sample(args, i, n, traced, name):
+def sample(args, i, n, traced, name, *, client=REDIS / "redis-benchmark", probe=PROBE):
     with running_server(name, args.server_cpu) as (port, pid), tempfile.TemporaryDirectory() as tmp:
         preload(port)
         run_client(port, 1, args.requests // 5, args.client_cpus[0], CLIENTS, ["GET"])
         commands = [client_command(port, 1, args.requests // n, cpu, CLIENTS // n, ["GET"])
                     for cpu in args.client_cpus[:n]]
+        for cmd in commands:
+            if cmd[3] != REDIS / "redis-benchmark":
+                raise ValueError("unexpected redis-benchmark invocation")
+            cmd[3] = client
         path = Path(tmp) / "stamps"
         if traced:
             lane, generator = divmod((i - 1) % CLIENTS, n)
             cmd = commands[generator]
-            if cmd[3] != REDIS / "redis-benchmark":
-                raise ValueError("unexpected redis-benchmark invocation")
-            cmd[3] = PROBE
+            cmd[3] = probe
             commands[generator] = ["env", f"GET_TRACE={path}", f"GET_LANE={lane}", *cmd]
         row = capture(pid, commands)
         if traced:
