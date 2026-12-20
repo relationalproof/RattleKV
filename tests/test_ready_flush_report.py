@@ -46,6 +46,7 @@ class FlushReport(unittest.TestCase):
                 report([data, other])
             wins = 8 if reverse else 12
             self.assertIn(f"Candidate vs Redis +25.0% ({wins}/{wins})", output.getvalue())
+            self.assertIn("server residual ns +0.0 +0.0 +0.0 -250.0 +0.0 -250.0", output.getvalue())
             self.assertEqual("Reverse vs Candidate" in output.getvalue(), reverse)
             with self.assertRaises(ValueError):
                 combine([data, data])

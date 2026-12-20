@@ -69,9 +69,9 @@ def report(runs):
             x, y = series[label, a], series[label, b]
             print(a, "vs", b, paired(x, y), "internal", paired([v["internal"] for v in x],
                                                                [v["internal"] for v in y]),
-                  "median paired Δ server ns, client ns, p99 µs",
+                  "median paired Δ server CPU ns, client CPU ns, p99 µs, wall ns, server queue ns, server residual ns",
                   *(f"{median(u[k]-v[k] for u, v in zip(x, y, strict=True)):+.1f}"
-                    for k in ("cpu", "client_cpu", "p99")))
+                    for k in ("cpu", "client_cpu", "p99", "elapsed", "queue", "other")))
 
 
 if __name__ == "__main__":
