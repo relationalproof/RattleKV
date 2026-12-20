@@ -1,0 +1,67 @@
+--- a/src/bounds.rt
++++ b/src/bounds.rt
+@@ -135,6 +135,28 @@
+     (64 + next / 2, next)
+ }
+
++// Preserve the complete sampling window after a blocking wake.
++// Only a single ready descriptor found during polling uses the
++// shorter follow-up budget. The narrow control uses Rate64 unchanged
++// on these hits, so we can measure the effect of sampling alone.
++#[total]
++pub fn poll_stage(score: usize, hit: bool, ready: usize, probes: usize, wide: bool) -> (usize, usize)
++    ensures bounded { (1 ≤ result.0) × (result.0 ≤ 96) × (result.1 ≤ 32) }
++    ensures timer { ready ≡ 0 → result ≡ (1, 0) }
++    ensures cold { probes ≤ 1 → result.0 ≡ 1 }
++    ensures sample { hit ≡ false → 1 ≤ ready → 2 ≤ probes → result.0 ≡ 96 }
++    ensures batch { 2 ≤ ready → 2 ≤ probes → result.0 ≡ 96 }
++    ensures narrow { hit ≡ true → ready ≡ 1 → 2 ≤ probes → wide ≡ false → result.0 ≡ 64 + result.1 / 2 }
++    ensures follow { hit ≡ true → ready ≡ 1 → 2 ≤ probes → wide ≡ true → result.0 ≡ 80 + result.1 / 4 }
++    ensures hit_score { 1 ≤ ready → hit ≡ true → result.1 ≡ (min 32 score * 7 + 39) / 8 }
++    ensures miss_score { 1 ≤ ready → hit ≡ false → result.1 ≡ min 32 score * 7 / 8 }
++{
++    let (short, next) = poll_rate64(score, hit, ready, probes);
++    if ready == 0 || probes <= 1 { return (1, next); }
++    if !hit || ready > 1 { return (96, next); }
++    if wide { (80 + next / 4, next) } else { (short, next) }
++}
++
+ // Allow small groups to follow their owner. For larger groups, leave
+ // half a mean loop's worth of headroom for uneven connection placement.
+ // Compare the excess to avoid overflowing when computing the ceiling.
+--- a/src/epoll.rt
++++ b/src/epoll.rt
+@@ -17,6 +17,7 @@
+     Credit,
+     Burst,
+     Rate,
++    Stage(bool),
+ }
+
+ pub struct Poll {
+@@ -107,6 +108,14 @@
+                         self.misses = misses;
+                         self.score = score;
+                         next
++                    },
++                    Budget::Stage(wide) => {
++                        let hit = remaining > 0;
++                        let (probes, misses) = crate::bounds::poll_burst(self.misses, hit, count);
++                        let (next, score) = crate::bounds::poll_stage(self.score, hit, count, probes, wide);
++                        self.misses = misses;
++                        self.score = score;
++                        next
+                     },
+                     Budget::Credit => crate::bounds::poll_credit(remaining, count),
+                     Budget::Auto => crate::bounds::poll_window(self.window, remaining > 0, count > 1),
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -507,6 +507,8 @@
+     let port = std::env::args().nth(1).unwrap_or_else(|| "6380".to_string());
+     let listener = TcpListener::bind(("127.0.0.1", port.parse::<u16>().expect("invalid port")))?;
+     let poll_budget = match std::env::var("RATTLEKV_POLL_BUDGET") {
++        Ok(value) if value == "stage" => epoll::Budget::Stage(true),
++        Ok(value) if value == "stage64" => epoll::Budget::Stage(false),
+         Ok(value) if value == "rate64" => epoll::Budget::Rate,
+         Ok(value) if value == "burst" => epoll::Budget::Burst,
+         Ok(value) if value == "auto" => epoll::Budget::Auto,
