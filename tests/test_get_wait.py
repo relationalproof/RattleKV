@@ -1,15 +1,17 @@
-"""Check GET scheduler accounting, paired order and generator exit handling."""
+"""Check GET and SISMEMBER scheduler accounting, paired order and generator exit handling."""
 import copy
 import os
 import subprocess
 import sys
 import unittest
 from collections import Counter
-from itertools import pairwise, permutations
 from contextlib import redirect_stdout
 from io import StringIO
+from itertools import pairwise, permutations
+from types import SimpleNamespace
+from unittest.mock import patch
 
-from get_wait import POLICIES, capture, order
+from get_wait import POLICIES, REDIS, SERVERS, capture, order, sample
 from get_wait_report import groups, metrics, pooled, report
 
 
@@ -51,6 +53,26 @@ class GetWait(unittest.TestCase):
             report(dataset(True))
         self.assertIn("2 RattleKV vs Redis +25.0% (4/4)", out.getvalue())
         self.assertIn("25.0% 0.0%", out.getvalue())
+
+    @unittest.skipUnless(SERVERS["RattleKV"].is_file() and (REDIS / "redis-benchmark").is_file()
+                         and hasattr(os, "sched_getaffinity"), "requires local builds and Linux")
+    def test_stock_membership_streams(self):
+        cpus = sorted(os.sched_getaffinity(0))
+        if len(cpus) < 3:
+            self.skipTest("requires three CPUs")
+        args = SimpleNamespace(client_cpus=cpus[1:3], server_cpu=cpus[0], command="SISMEMBER",
+                               requests=8000, sample_epoll=False)
+        for n in (1, 2):
+            with patch("get_wait.capture", wraps=capture) as measured:
+                result = sample(args, n, "RattleKV")
+            commands = measured.call_args.args[1]
+            self.assertEqual(len(commands), n)
+            for i, (cmd, row) in enumerate(zip(commands, result["clients"], strict=True)):
+                self.assertEqual(cmd[3], REDIS / "redis-benchmark")
+                self.assertEqual(cmd[2], str(args.client_cpus[i]))
+                for flag, value in (("-c", 16 // n), ("-n", 8000 // n), ("-P", 1), ("--seed", i + 1)):
+                    self.assertEqual(cmd[cmd.index(flag, 4) + 1], str(value))
+                self.assertGreater(row["SISMEMBER"]["rps"], 0)
 
     def test_membership_and_archive_labels(self):
         for sampled in (False, True):
