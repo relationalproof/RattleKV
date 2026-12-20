@@ -315,6 +315,12 @@ python3 tests/proofs.py
 
 ## Performance
 
+[GET with one or two load generators](results/get-wait.md) kept 16
+connections at pipeline depth 1. With one generator RattleKV trailed
+Redis 7.2.4 by 4.6–6.1% on a busy host. With two generators on separate
+CPUs it led by 14.5–20.6% and won all 16 pairs. Both servers used
+one logical CPU at a time.
+
 [Profiling GET](results/get-stages.md) found that a 64-byte hit spent
 about 145 instructions on lookup and 137 on encoding the reply in
 replay. Direct writes saved 17 instructions but lost throughput at
