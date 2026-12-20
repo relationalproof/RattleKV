@@ -48,9 +48,9 @@ def parse_windows(text):
     return windows[1:]
 
 
-def measure(server, label):
+def collect_log(server, label, binary, budget):
     with tempfile.TemporaryFile() as log:
-        with running_server("Baseline", server, BINARY, poll_budget="burst", base_pages=True,
+        with running_server("Baseline", server, binary, poll_budget=budget, base_pages=True,
                             stdout=log) as (port, pid):
             if os.sched_getaffinity(pid) != {server}:
                 raise RuntimeError("unexpected server placement")
@@ -72,7 +72,11 @@ def measure(server, label):
             if label == LIMIT:
                 limit_bench.check(port, items, hits)
         log.seek(0)
-        return parse_windows(log.read().decode())
+        return log.read().decode()
+
+
+def measure(server, label):
+    return parse_windows(collect_log(server, label, BINARY, "burst"))
 
 
 def summarize(report):
