@@ -47,6 +47,22 @@ class GetWait(unittest.TestCase):
         self.assertIn("2 RattleKV vs Redis +25.0% (4/4)", out.getvalue())
         self.assertIn("25.0% 0.0%", out.getvalue())
 
+    def test_membership_and_archive_labels(self):
+        for sampled in (False, True):
+            data = dict(dataset(sampled), command="SISMEMBER")
+            with self.assertRaises(ValueError):
+                groups(data)
+            for row in data["samples"]:
+                for client in row["clients"]:
+                    client["SISMEMBER"] = client.pop("GET")
+            with redirect_stdout(StringIO()) as out:
+                report(data)
+            self.assertIn("median SISMEMBER/s", out.getvalue())
+            with self.assertRaises(ValueError):
+                groups(dict(data, command="SCARD"))
+            with self.assertRaises(ValueError):
+                groups(dict(data, command="GET"))
+
     def test_bad_samples(self):
         data = dataset()
         for change in (dict(rounds=3), dict(client_cpus=[1, 3]), dict(requests=81),

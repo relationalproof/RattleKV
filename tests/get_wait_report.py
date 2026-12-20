@@ -1,4 +1,4 @@
-"""Validate GET scheduler samples and compare paired P1 throughput."""
+"""Validate GET and SISMEMBER scheduler samples and compare paired P1 throughput."""
 import argparse
 import json
 import math
@@ -62,8 +62,11 @@ def metrics(row, count, sampled, *, command="GET"):
 
 
 def groups(data):
+    command = data.get("command", "GET")
+    if command not in ("GET", "SISMEMBER"):
+        raise ValueError("unknown workload")
     if (data["connections"], data["keys"], data["value_bytes"]) != (CLIENTS, KEYS, SIZE):
-        raise ValueError("unexpected GET workload")
+        raise ValueError("unexpected workload")
     count = data["requests"]
     cpus = data["client_cpus"]
     if (count <= 0 or count % (CLIENTS * 5) or len(cpus) != 2 or len({data["server_cpu"], *cpus}) != 3
@@ -73,8 +76,10 @@ def groups(data):
     result = {}
     for expected, row in zip(order(data["rounds"], sampled), data["samples"], strict=True):
         if (row["round"], row["generators"], row["name"]) != expected:
-            raise ValueError("unexpected GET rotation")
-        result.setdefault(expected[1:], []).append(metrics(row, count, sampled))
+            raise ValueError("unexpected rotation")
+        if any([k for k in ("GET", "SISMEMBER") if k in c] != [command] for c in row["clients"]):
+            raise ValueError("unexpected benchmark command")
+        result.setdefault(expected[1:], []).append(metrics(row, count, sampled, command=command))
     return result
 
 
@@ -87,7 +92,8 @@ def report(data):
     series = groups(data)
     print("server CPU", data["server_cpu"], "host busy",
           f"{median(r['host_busy_fraction'] for r in data['samples']):.1%}")
-    print("generators server median GET/s and voluntary switches/1k, mean ns/GET")
+    command = data.get("command", "GET")
+    print(f"generators server median {command}/s and voluntary switches/1k, mean ns/{command}")
     fields = ("elapsed", "cpu", "queue", "other", "client_cpu", "client_queue",
               "client_other", "gap", "total_client_cpu")
     print("generators server rps switches client_switches", *fields)

@@ -1,4 +1,4 @@
-"""Account for both sides of unpipelined GET with one or two load generators."""
+"""Account for both sides of unpipelined GET or SISMEMBER with one or two generators."""
 import argparse
 import hashlib
 import json
@@ -13,9 +13,10 @@ from contextlib import ExitStack
 from pathlib import Path
 from time import monotonic_ns, sleep
 
-from bench import CLIENTS, KEYS, SIZE, client_command, client_results, host_ticks, preload, run_client
+from bench import (CLIENTS, KEYS, MEMBER_PREFIX, SET_KEY, SIZE, client_command, client_results,
+                   host_ticks, preload, run_client, set_values)
 from get_bench import switches
-from support import REDIS, ROOT, running_server
+from support import REDIS, ROOT, connect, frame, receive, running_server
 
 SERVERS = {"Redis": REDIS / "redis-server", "RattleKV": ROOT / "bazel-bin/rattlekv"}
 
@@ -101,20 +102,39 @@ def order(rounds, sample_epoll=False):
                 yield i + 1, generators, name
 
 
+def preload_members(port):
+    with connect(port) as sock:
+        for start in range(0, KEYS, 20):
+            members = [MEMBER_PREFIX + b"%012d" % n for n in range(start, start + 20)]
+            sock.sendall(frame(b"SADD", SET_KEY, *members))
+            if receive(sock, 5) != b":20\r\n":
+                raise ValueError("failed set preload")
+    set_values(port, reset=False)
+
+
 def sample(args, generators, name):
     cpus = args.client_cpus[:generators]
     with running_server(name, args.server_cpu) as (port, pid):
-        preload(port)
-        run_client(port, 1, args.requests // 5, cpus[0], CLIENTS, ["GET"])
+        if args.command == "GET":
+            preload(port)
+        else:
+            preload_members(port)
+        run_client(port, 1, args.requests // 5, cpus[0], CLIENTS, [args.command])
         commands = [client_command(port, 1, args.requests // generators, cpu,
-                                   CLIENTS // generators, ["GET"]) for cpu in cpus]
-        result = capture(pid, commands, args.sample_epoll)
-        preload(port, check_only=True)
+                                   CLIENTS // generators, [args.command],
+                                   seed=i + 1 if args.command == "SISMEMBER" else None)
+                    for i, cpu in enumerate(cpus)]
+        result = capture(pid, commands, args.sample_epoll, command=args.command)
+        if args.command == "GET":
+            preload(port, check_only=True)
+        else:
+            set_values(port, reset=False)
         return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--command", choices=("GET", "SISMEMBER"), default="GET")
     parser.add_argument("--server-cpu", type=int, required=True)
     parser.add_argument("--client-cpus", nargs=2, type=int, required=True)
     parser.add_argument("--rounds", type=int, default=8)
@@ -140,7 +160,7 @@ def main():
                     parser.error("cannot read ep_poll for an idle RattleKV server")
                 sleep(0.01)
     samples = []
-    data = dict(server_cpu=args.server_cpu, client_cpus=args.client_cpus, rounds=args.rounds,
+    data = dict(command=args.command, server_cpu=args.server_cpu, client_cpus=args.client_cpus, rounds=args.rounds,
                 requests=args.requests, connections=CLIENTS, keys=KEYS, value_bytes=SIZE,
                 kernel=platform.release(), samples=samples,
                 redis=subprocess.check_output([SERVERS["Redis"], "--version"], text=True).strip(),
