@@ -1,9 +1,11 @@
 """Check the polling comparison, including the original controlled set scan."""
 import unittest
+from contextlib import redirect_stdout
 from copy import deepcopy
+from io import StringIO
 
-from burst_bench import BLOCK, BUDGETS, COMMANDS, LIMIT, prepare, validate
-from burst_report import metrics
+from burst_bench import BLOCK, BUDGETS, COMMANDS, LIMIT, PLANS, prepare, validate
+from burst_report import metrics, summarize
 from list_wakeup import run_case
 from support import frame
 
@@ -25,6 +27,42 @@ class BurstTest(unittest.TestCase):
         validate(self.report)
         self.assertEqual(prepare(None, LIMIT, 2048),
                          (frame(b"SINTERCARD", b"2", b"large", b"small", b"LIMIT", b"10"), b":10\r\n"))
+
+    def rate_report(self, plan):
+        report = deepcopy(self.report)
+        report["budgets"] = PLANS[plan].copy()
+        mode = next(m for m, value in report["budgets"].items() if value == plan)
+        report["sha256"][mode] = report["sha256"].pop("Auto")
+        for case in report["cases"]:
+            case["rows"][1]["server"] = mode
+        return report
+
+    def test_compare_rate_against_same_binary_controls(self):
+        for plan, mode in (("rate", "Rate"), ("rate64", "Rate64")):
+            report = self.rate_report(plan)
+            for case in report["cases"]:
+                candidate = case["rows"][1]
+                candidate["cpu_ns"] //= 2
+                candidate["elapsed_ns"] *= 2
+                candidate["latency_ns"]["p999"] -= 1
+            output = StringIO()
+            with redirect_stdout(output):
+                summarize(report)
+            self.assertIn(f"{mode} vs Burst rps -50.00% cpu -50.00%", output.getvalue())
+            self.assertIn(f"{mode} lower than Fixed {{'p50': 0, 'p99': 0, 'p999': 5}}", output.getvalue())
+            report["sha256"][mode] = report["sha256"]["Redis"]
+            with self.assertRaises(ValueError):
+                validate(report)
+
+    def test_reject_crossed_rate_labels_and_extra_hash(self):
+        report = self.rate_report("rate64")
+        report["budgets"]["Rate64"] = "rate"
+        with self.assertRaises(ValueError):
+            validate(report)
+        report = self.rate_report("rate")
+        report["sha256"]["Auto"] = report["sha256"]["Fixed"]
+        with self.assertRaises(ValueError):
+            validate(report)
 
     def test_rotation_needs_four_modes(self):
         with self.assertRaises(ValueError):

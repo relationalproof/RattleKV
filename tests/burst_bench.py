@@ -13,8 +13,12 @@ from list_wakeup import BLOCK, CASES, run_case, setup
 from list_wakeup_report import validate_row
 from support import REDIS, ROOT, frame, running_server
 
-BINARY = ROOT / "build/rattlekv-burst"
 BUDGETS = {"Fixed": None, "Auto": "auto", "Burst": "burst", "Redis": None}
+PLANS = {
+    "burst": BUDGETS,
+    "rate": {"Fixed": None, "Rate": "rate", "Burst": "burst", "Redis": None},
+    "rate64": {"Fixed": None, "Rate64": "rate64", "Burst": "burst", "Redis": None},
+}
 LIMIT = "SINTERCARD LIMIT 10"
 COMMANDS = (*CASES, LIMIT)
 
@@ -25,15 +29,17 @@ def prepare(sock, label, count):
     return setup(sock, label, count)
 
 
-def collect(server, client, blocks, idle_us):
-    paths = {m: REDIS / "redis-server" if m == "Redis" else BINARY for m in BUDGETS}
+def collect(server, client, blocks, idle_us, *, plan="burst"):
+    budgets = PLANS[plan]
+    binary = ROOT / f"build/rattlekv-{plan}"
+    paths = {m: REDIS / "redis-server" if m == "Redis" else binary for m in budgets}
     report = dict(server_cpu=server, client_cpu=client, blocks=blocks, block_size=BLOCK,
-                  idle_us=idle_us, budgets=BUDGETS, cases=[],
+                  idle_us=idle_us, budgets=budgets, cases=[],
                   sha256={m: hashlib.sha256(p.read_bytes()).hexdigest() for m, p in paths.items()})
     os.sched_setaffinity(0, {client})
     with ExitStack() as stack:
         servers = {}
-        for mode, budget in BUDGETS.items():
+        for mode, budget in budgets.items():
             redis = mode == "Redis"
             servers[mode] = stack.enter_context(running_server(
                 "Redis" if redis else "Baseline", server, paths[mode], poll_budget=budget, base_pages=not redis))
@@ -61,29 +67,38 @@ def validate(report):
     blocks = report["blocks"]
     if blocks < 4 or blocks % 4 or report["block_size"] != BLOCK or report["idle_us"] < 0:
         raise ValueError("invalid sample plan")
-    if report["budgets"] != BUDGETS or report["server_cpu"] == report["client_cpu"]:
+    budgets = next((b for b in PLANS.values() if b == report["budgets"]), None)
+    if budgets is None or report["server_cpu"] == report["client_cpu"]:
         raise ValueError("invalid polling modes or CPU placement")
     hashes = report["sha256"]
-    if not hashes["Fixed"] == hashes["Auto"] == hashes["Burst"] != hashes["Redis"]:
+    modes = tuple(budgets)
+    if set(hashes) != set(modes) or len(set(hashes.values())) != 2 or any(
+            hashes[m] != hashes["Fixed"] for m in modes if m != "Redis"):
         raise ValueError("all polling modes must use one RattleKV binary")
     for label, case in zip(COMMANDS, report["cases"], strict=True):
         if case["case"] != label or not 0 <= case["busy"] <= 1:
             raise ValueError("invalid case")
         if label == LIMIT and case["stop_rank"] != 21:
             raise ValueError("invalid scan length")
-        for mode, row in zip(BUDGETS, case["rows"], strict=True):
+        for mode, row in zip(modes, case["rows"], strict=True):
             if row["server"] != mode or row["case"] != label:
                 raise ValueError("invalid server order")
             for key in ("voluntary_ctxt_switches", "nonvoluntary_ctxt_switches"):
                 if type(row[key]) is not int or row[key] < 0:
                     raise ValueError("invalid context switch count")
             validate_row(row, blocks, control=True)
+    return budgets
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server-cpu", type=int, required=True)
     parser.add_argument("--client-cpu", type=int, required=True)
+    policy = parser.add_mutually_exclusive_group()
+    for name in ("rate", "rate64"):
+        policy.add_argument(f"--{name}", dest="plan", action="store_const", const=name,
+                            help=f"compare {name} with Fixed, Burst and Redis")
+    parser.set_defaults(plan="burst")
     parser.add_argument("--blocks", type=int, default=32)
     parser.add_argument("--idle-us", type=int, default=0)
     parser.add_argument("--output", type=Path, required=True)
@@ -93,7 +108,7 @@ def main():
         parser.error("choose different physical cores")
     if args.blocks < 4 or args.blocks % 4 or args.idle_us < 0 or "RATTLEKV_POLL_BUDGET" in os.environ:
         parser.error("choose whole rotations, nonnegative pacing and unset RATTLEKV_POLL_BUDGET")
-    report = collect(server, client, args.blocks, args.idle_us)
+    report = collect(server, client, args.blocks, args.idle_us, plan=args.plan)
     validate(report)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
 

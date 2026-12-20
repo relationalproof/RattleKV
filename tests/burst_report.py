@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from statistics import median
 
-from burst_bench import BLOCK, BUDGETS, validate
+from burst_bench import BLOCK, validate
 
 
 def metrics(rows, count):
@@ -19,26 +19,33 @@ def metrics(rows, count):
 
 
 def summarize(report):
-    validate(report)
+    budgets = validate(report)
     count = report["blocks"] * BLOCK
     print("Server CPU", report["server_cpu"], "client CPU", report["client_cpu"],
           "idle us", report["idle_us"], "requests per row", count,
           "median busy %", round(100 * median(c["busy"] for c in report["cases"]), 1))
     print("Case / mode / p50 p99 p99.9 us / requests per s / CPU us per op / voluntary per 1k / >=1 ms")
-    groups = {mode: [] for mode in BUDGETS}
+    groups = {mode: [] for mode in budgets}
     for case in report["cases"]:
         for row in case["rows"]:
             mode = row["server"]
             groups[mode].append(row)
             print(case["case"], mode, *(round(v, 3) for v in metrics([row], count).values()))
     print("Across commands, median percentiles, pooled rate and costs, total slow replies")
-    for mode, rows in groups.items():
-        print(mode, *(round(v, 3) for v in metrics(rows, count).values()))
-    for name in ("Fixed", "Auto", "Redis"):
-        paired = list(zip(groups["Burst"], groups[name], strict=True))
+    totals = {mode: metrics(rows, count) for mode, rows in groups.items()}
+    for mode, values in totals.items():
+        print(mode, *(round(v, 3) for v in values.values()))
+    candidate = next((m for m in budgets if m in ("Rate", "Rate64")), "Burst")
+    for name in groups:
+        if name == candidate:
+            continue
+        paired = list(zip(groups[candidate], groups[name], strict=True))
         wins = {key: sum(a["latency_ns"][key] < b["latency_ns"][key] for a, b in paired)
                 for key in ("p50", "p99", "p999")}
-        print("Burst lower than", name, wins)
+        print(candidate, "lower than", name, wins)
+        current, reference = totals[candidate], totals[name]
+        print(candidate, "vs", name, *(f"{k} {current[k] / reference[k] - 1:+.2%}"
+                                       for k in ("rps", "cpu")))
 
 
 if __name__ == "__main__":
