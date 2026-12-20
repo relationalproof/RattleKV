@@ -16,6 +16,8 @@ CLIENTS_BY_MODE = {
     "stock": (REDIS / "redis-benchmark", PROBE),
     "immediate": (ROOT / "build/get-immediate", ROOT / "build/get-immediate-stamps"),
 }
+REUSE = (ROOT / "build/get-reuse", ROOT / "build/get-reuse-stamps")
+ALL_MODES = {**CLIENTS_BY_MODE, "reuse": REUSE}
 CASES = [(name, mode) for name in SERVERS for mode in CLIENTS_BY_MODE]
 
 
@@ -31,7 +33,21 @@ def order(rounds):
                 yield i + 1, traced, name, mode
 
 
-def binaries():
+def control_order(rounds):
+    # Repeat the rate comparison without probes, adding a third client
+    # that keeps its read registration when an immediate write succeeds.
+    cases = [(name, mode) for name in SERVERS for mode in ALL_MODES]
+    if rounds <= 0 or rounds % len(cases):
+        raise ValueError("use six-round rotations for the reuse control")
+    for i in range(rounds):
+        for offset in (0, 1, 5, 2, 4, 3):
+            name, mode = cases[(i + offset) % len(cases)]
+            yield i + 1, False, name, mode
+
+
+def binaries(reuse=False):
+    if reuse:
+        return {**SERVERS, **{mode: pair[0] for mode, pair in ALL_MODES.items()}}
     return {**SERVERS, **{mode + suffix: path for mode, pair in CLIENTS_BY_MODE.items()
                           for suffix, path in zip(("", "-probe"), pair, strict=True)}}
 
@@ -40,7 +56,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server-cpu", type=int, required=True)
     parser.add_argument("--client-cpu", type=int, required=True)
-    parser.add_argument("--rounds", type=int, default=16)
+    parser.add_argument("--rounds", type=int)
+    parser.add_argument("--reuse", action="store_true", help="run the untraced three-client control")
     parser.add_argument("--requests", type=int, default=64000)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -52,14 +69,19 @@ def main():
     if "RATTLEKV_POLL_BUDGET" in os.environ:
         parser.error("unset RATTLEKV_POLL_BUDGET")
     args.client_cpus = [args.client_cpu]
+    if args.rounds is None:
+        args.rounds = 12 if args.reuse else 16
     rows = []
     data = dict(server_cpu=args.server_cpu, client_cpu=args.client_cpu, rounds=args.rounds,
                 requests=args.requests, connections=CLIENTS, keys=KEYS, value_bytes=SIZE,
                 skip=SKIP, kernel=platform.release(), samples=rows,
                 redis=subprocess.check_output([SERVERS["Redis"], "--version"], text=True).strip(),
-                sha256={name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in binaries().items()})
-    for i, traced, name, mode in order(args.rounds):
-        client, probe = CLIENTS_BY_MODE[mode]
+                sha256={name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in binaries(args.reuse).items()})
+    if args.reuse:
+        data["reuse"] = True
+    schedule = control_order if args.reuse else order
+    for i, traced, name, mode in schedule(args.rounds):
+        client, probe = ALL_MODES[mode]
         row = sample(args, i, 1, traced, name, client=client, probe=probe)
         rows.append(dict(round=i, generators=1, name=name, mode=mode, **row))
         print(i, traced, name, mode, round(args.requests * 1e9 / row["wall_ns"]), flush=True)

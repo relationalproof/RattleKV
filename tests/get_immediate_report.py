@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from statistics import mean, median
 
-from get_immediate import CASES, CLIENTS_BY_MODE, binaries, order
+from get_immediate import ALL_MODES, CASES, CLIENTS_BY_MODE, binaries, control_order, order
 from get_stamps import CLIENTS, KEYS, PHASES, SERVERS, SIZE, SKIP
 from get_stamps_report import check_trace
 from get_wait_report import metrics, paired
@@ -14,12 +14,15 @@ def groups(data):
     if (data["connections"], data["keys"], data["value_bytes"], data["skip"]) != (CLIENTS, KEYS, SIZE, SKIP):
         raise ValueError("unexpected GET workload")
     count = data["requests"]
+    reuse = data.get("reuse", False)
+    schedule = control_order if reuse else order
+    builds = binaries(reuse)
     if (data["server_cpu"] == data["client_cpu"] or not 16000 <= count <= 1000000
-            or count % (CLIENTS * 5) or set(data["sha256"]) != set(binaries())
-            or len(set(data["sha256"].values())) != len(binaries())):
+            or count % (CLIENTS * 5) or set(data["sha256"]) != set(builds)
+            or len(set(data["sha256"].values())) != len(builds)):
         raise ValueError("invalid CPUs, request count or builds")
     series = {}
-    for expected, row in zip(order(data["rounds"]), data["samples"], strict=True):
+    for expected, row in zip(schedule(data["rounds"]), data["samples"], strict=True):
         if (row["round"], "trace" in row, row["name"], row["mode"]) != expected or row["generators"] != 1:
             raise ValueError("unexpected client rotation")
         i, traced, name, mode = expected
@@ -38,6 +41,19 @@ def report(data):
     series = groups(data)
     print("server CPU", data["server_cpu"], "median host busy",
           f"{median(r['host_busy_fraction'] for r in data['samples']):.1%}")
+    if data.get("reuse"):
+        print("median GET/s, server and client CPU µs/GET, reuse vs immediate and stock")
+        for name in SERVERS:
+            for mode in ALL_MODES:
+                rows = series[name, mode, False]
+                print(name, mode, round(median(r["rps"] for r in rows)),
+                      *(f"{median(r[k] for r in rows)/1000:.3f}" for k in ("cpu", "client_cpu")))
+            for base in ("immediate", "stock"):
+                print(name, "reuse vs", base, paired(series[name, "reuse", False], series[name, base, False]))
+        for mode in ALL_MODES:
+            print(mode, "RattleKV vs Redis", paired(series["RattleKV", mode, False],
+                                                   series["Redis", mode, False]))
+        return
     print("median GET/s, server and client CPU µs/GET, probe rate vs plain")
     for name, mode in CASES:
         plain = series[name, mode, False]
