@@ -315,6 +315,12 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Profiling GET](results/get-stages.md) found that a 64-byte hit spent
+about 145 instructions on lookup and 137 on encoding the reply in
+replay. Direct writes saved 17 instructions but lost throughput at
+pipeline depth 1 in both trials. On the busy test host the default
+beat Redis 7.2.4 in all 12 rounds at depth 16 and 4 of 12 at depth 1.
+
 [Spacing epoll checks with PAUSE](results/gap.md) cut calls per ready
 return by 45–59% versus Burst in PING and SINTERCARD diagnostics.
 Server CPU per command rose about 1–2% across four continuous trials.
