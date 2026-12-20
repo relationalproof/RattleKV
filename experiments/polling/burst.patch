@@ -1,0 +1,74 @@
+--- a/src/bounds.rt
++++ b/src/bounds.rt
+@@ -99,6 +99,23 @@
+     if next > 32 { 32 } else { next }
+ }
+
++// A single closed-loop client may never arrive within one probe.
++// Sample a longer window every 32 blocking wakes. Keep it only on
++// a polling hit or a batch. A timer alone resets the sample counter.
++#[total]
++pub fn poll_burst(misses: usize, hit: bool, ready: usize) -> (usize, usize)
++    ensures bounded { (1 ≤ result.0) × (result.0 ≤ 96) × (result.1 < 32) }
++    ensures timer { ready ≡ 0 → result ≡ (1, 0) }
++    ensures hot { 1 ≤ ready → hit ≡ true → result ≡ (96, 0) }
++    ensures batch { 2 ≤ ready → result ≡ (96, 0) }
++    ensures sample { ready ≡ 1 → 31 ≤ misses → result ≡ (96, 0) }
++    ensures cold { ready ≡ 1 → hit ≡ false → misses < 31 → result ≡ (1, misses + 1) }
++{
++    if ready == 0 { return (1, 0); }
++    if hit || ready > 1 || misses >= 31 { return (96, 0); }
++    (1, misses + 1)
++}
++
+ // Allow small groups to follow their owner. For larger groups, leave
+ // half a mean loop's worth of headroom for uneven connection placement.
+ // Compare the excess to avoid overflowing when computing the ceiling.
+--- a/src/epoll.rt
++++ b/src/epoll.rt
+@@ -15,12 +15,14 @@
+     Fixed(usize),
+     Auto,
+     Credit,
++    Burst,
+ }
+
+ pub struct Poll {
+     fd: Arc<OwnedFd>,
+     poll_budget: Budget,
+     window: usize,
++    misses: usize,
+     events: [u8; EVENT_SIZE * BATCH],
+ }
+
+@@ -42,7 +44,7 @@
+         // The successful epoll_create1 call gives us sole ownership.
+         let owned = unsafe { OwnedFd::from_raw_fd(fd as i32) };
+         let window = match poll_budget { Budget::Fixed(0) => 0, _ => 1 };
+-        Ok(Poll { fd: Arc::new(owned), poll_budget, window, events: [0; EVENT_SIZE * BATCH] })
++        Ok(Poll { fd: Arc::new(owned), poll_budget, window, misses: 0, events: [0; EVENT_SIZE * BATCH] })
+     }
+
+     pub fn add(&self, fd: u32) -> io::Result<()> {
+@@ -91,6 +93,11 @@
+             if sleep_ms != 0 {
+                 self.window = match self.poll_budget {
+                     Budget::Fixed(max) => if remaining > 0 || count > 1 { max } else { max.min(1) },
++                    Budget::Burst => {
++                        let (next, misses) = crate::bounds::poll_burst(self.misses, remaining > 0, count);
++                        self.misses = misses;
++                        next
++                    },
+                     Budget::Credit => crate::bounds::poll_credit(remaining, count),
+                     Budget::Auto => crate::bounds::poll_window(self.window, remaining > 0, count > 1),
+                 };
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -507,6 +507,7 @@
+     let port = std::env::args().nth(1).unwrap_or_else(|| "6380".to_string());
+     let listener = TcpListener::bind(("127.0.0.1", port.parse::<u16>().expect("invalid port")))?;
+     let poll_budget = match std::env::var("RATTLEKV_POLL_BUDGET") {
++        Ok(value) if value == "burst" => epoll::Budget::Burst,
+         Ok(value) if value == "auto" => epoll::Budget::Auto,
+         Ok(value) if value == "credit" => epoll::Budget::Credit,
+         Ok(value) => epoll::Budget::Fixed(value.parse::<u16>().expect("invalid poll budget") as usize),
