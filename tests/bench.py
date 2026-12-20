@@ -126,6 +126,12 @@ def run_client(port, pipeline, count, cpu, clients, commands, extra_cpu=None, *,
         # Custom redis-benchmark commands run in separate processes.
         return {cmd: run_client(port, pipeline, count, cpu, clients, [cmd], extra_cpu, prefix=prefix)[cmd]
                 for cmd in commands}
+    command = client_command(port, pipeline, count, cpu, clients, commands, extra_cpu)
+    text = subprocess.check_output([*prefix, *command], text=True, timeout=60)
+    return client_results(text, commands)
+
+
+def client_command(port, pipeline, count, cpu, clients, commands, extra_cpu=None):
     command = ["taskset", "-c", str(cpu) if extra_cpu is None else f"{cpu},{extra_cpu}",
                REDIS / "redis-benchmark", "--csv",
                "-p", str(port), "-c", str(clients), "-d", str(SIZE),
@@ -143,7 +149,11 @@ def run_client(port, pipeline, count, cpu, clients, commands, extra_cpu=None, *,
             command.append("y" * SIZE)
     else:
         command.extend(["-t", ",".join(commands)])
-    text = subprocess.check_output([*prefix, *command], text=True, timeout=60)
+    return command
+
+
+def client_results(text, commands):
+    custom = OPTION_COMMANDS.get(commands[0])
     rows = list(csv.DictReader(io.StringIO(text)))
     for row in rows:
         if custom:
