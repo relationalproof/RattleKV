@@ -50,6 +50,13 @@ SHORT_MUTATIONS = [
 
 
 # Each mutation must reach the proof obligation on the named method.
+BURST_MUTATIONS = [
+    ("bounds", "poll_burst", "if hit || ready > 1", "if ready > 1"),
+    ("bounds", "poll_burst", "misses >= 31", "misses >= 30"),
+    ("bounds", "poll_burst", "return (96, 0);", "return (97, 0);"),
+]
+
+
 BLOCK_MUTATIONS = [
     ("lib", "from_full", "middle.push_back(items);", "middle.push_back(Block::new());"),
     ("lib", "promote", "Blocks::from_full(items)", "Blocks::new()"),
@@ -70,11 +77,12 @@ BLOCK_MUTATIONS = [
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--burst", action="store_true", help="check the sampled polling policy")
     mode.add_argument("--blocks", action="store_true", help="test the verified block list library")
     mode.add_argument("--short-values", action="store_true", help="apply the packed-value prototype and test its three write cases")
     parser.add_argument("--put-only", action="store_true", help="only check mutations of kv.put in the selected layout")
     args = parser.parse_args()
-    if args.blocks and args.put_only:
+    if (args.blocks or args.burst) and args.put_only:
         parser.error("--put-only expects a kv layout")
     rattle = (ROOT / os.environ.get("RATTLE_DIR", "../../rattle/rattle")).resolve()
     bazel = Path(os.environ.get("BAZEL", rattle / "build/bazel"))
@@ -89,14 +97,21 @@ def main():
         for name in ["proofs", "src", "specs"]:
             if (source / name).is_dir():
                 shutil.copytree(source / name, work / name)
-        if args.short_values:
+        if args.short_values or args.burst:
+            patch = "experiments/polling/burst.patch" if args.burst else "tests/short-values.patch"
             subprocess.run(["git", "apply", "--directory", work.relative_to(ROOT),
-                            ROOT / "tests/short-values.patch"], cwd=ROOT, check=True)
+                            ROOT / patch], cwd=ROOT, check=True)
         name = "blocklist" if args.blocks else "rattlekv"
         target = f"//build/{work.name}:{name}"
         build = [executable, "build", f"--override_module=rattle={rattle}", target]
         subprocess.run(build, cwd=ROOT, check=True)
-        mutations = BLOCK_MUTATIONS if args.blocks else SHORT_MUTATIONS if args.short_values else MUTATIONS
+        mutations = MUTATIONS
+        if args.blocks:
+            mutations = BLOCK_MUTATIONS
+        elif args.short_values:
+            mutations = SHORT_MUTATIONS
+        elif args.burst:
+            mutations = BURST_MUTATIONS
         if args.put_only:
             mutations = [m for m in mutations if m[:2] == ("kv", "put")]
             if not mutations:
