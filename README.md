@@ -315,6 +315,13 @@ python3 tests/proofs.py
 
 ## Performance
 
+[GET packet timestamps](results/get-stamps.md) showed 6.51–12.10 µs
+shorter mean loopback turnaround than Redis with one generator and
+16 connections. The generator then took 6.71–13.09 µs longer to read
+the reply and send the next request on the sampled connection. In
+stock runs RattleKV trailed by 3.1–5.3% with one generator and led by
+1.6–17.9% with two on a heavily loaded host.
+
 [GET with one or two load generators](results/get-wait.md) kept 16
 connections at pipeline depth 1. With one generator RattleKV trailed
 Redis 7.2.4 by 4.6–6.1% on a busy host. With two generators on separate
