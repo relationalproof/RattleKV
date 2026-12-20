@@ -315,6 +315,11 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Spacing epoll checks with PAUSE](results/gap.md) cut calls per ready
+return by 45–59% versus Burst in PING and SINTERCARD diagnostics.
+Server CPU per command rose about 1–2% across four continuous trials.
+Fixed remains the default.
+
 [Two-stage polling](results/stage.md) kept the first 96 checks and
 shortened follow-up windows to 80–88. Against Burst it saved 8.8–9.4%
 CPU per command and lost 4.2–8.3% throughput in two continuous trials
