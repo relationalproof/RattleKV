@@ -315,6 +315,12 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Two-stage polling](results/stage.md) kept the first 96 checks and
+shortened follow-up windows to 80–88. Against Burst it saved 8.8–9.4%
+CPU per command and lost 4.2–8.3% throughput in two continuous trials
+with Redis. Stage exceeded Redis throughput by 21.8–29.4% in those
+trials. Fixed remains the default.
+
 [Shortening the polling window](results/poll-rate.md) saved 17–22% of
 CPU per command versus Burst under continuous load. Three of four
 trials lost throughput. Only 15–18% of initial sampling windows found
