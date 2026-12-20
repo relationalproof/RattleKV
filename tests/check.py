@@ -1189,6 +1189,17 @@ def overwrite_frames(port):
     assert list(check_stream(port, commands)) == expected
 
 
+def get_replies(port):
+    # Mix header widths, binary data and misses in one pipeline.
+    key = b"get:width"
+    commands, expected = [], []
+    for size in (0, 1, 9, 10, 16, 63, 64, 99, 100, 128, 129, 256):
+        value = (b"\0\xff\r\n$" * 52)[:size]
+        commands.extend([(b"SET", key, value), (b"GET", key), (b"GETDEL", key), (b"GET", key)])
+        expected.extend([b"+OK\r\n", bulk(value), bulk(value), b"$-1\r\n"])
+    assert list(check_stream(port, commands)) == expected
+
+
 def pair_frames(port):
     # Same framing for commands with different effects. The prefix alone
     # must never select an operation or bypass argument and type checks.
@@ -1412,6 +1423,8 @@ def main():
         print("PASS 1 MiB frame limit and failed SET NX leaves data intact")
         header_widths(port)
         print("PASS all argument counts and short RESP header boundaries")
+        get_replies(port)
+        print("PASS pipelined binary GET and GETDEL across reply header widths")
         pair_frames(port)
         print("PASS two-argument frame delimiters, binary keys, command effects and limits")
         two_digit_frames(port)
