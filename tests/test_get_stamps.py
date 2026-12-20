@@ -1,12 +1,18 @@
 """Keep GET timing partition, socket rotation and schedule joins reproducible."""
+import os
+import subprocess
+import tempfile
 import unittest
 from contextlib import redirect_stdout
 from copy import deepcopy
 from io import StringIO
+from pathlib import Path
 
-from get_stamps import CLIENTS, EVENT, SKIP, order, summarize
+from bench import client_command, preload
+from get_stamps import CLIENTS, EVENT, PROBE, SKIP, order, summarize
 from get_stamps_report import check_distribution, check_trace
 from get_switch import REQUESTS, join, order as switch_order, report, switches
+from support import ROOT, running_server
 
 
 def trace():
@@ -97,3 +103,22 @@ class ServerSwitches(unittest.TestCase):
         data["samples"][0]["turnaround"] += 1
         with self.assertRaises(ValueError):
             report(data)
+
+
+@unittest.skipUnless(PROBE.is_file() and (ROOT / "bazel-bin/rattlekv").is_file(),
+                     "build RattleKV and experiments/get for loopback tests")
+class LoopbackProbe(unittest.TestCase):
+    def test_selected_socket_and_bad_reply(self):
+        with running_server("RattleKV") as (port, _), tempfile.TemporaryDirectory() as tmp:
+            cmd = client_command(port, 1, 16000, min(os.sched_getaffinity(0)), CLIENTS, ["GET"])
+            cmd[3] = PROBE
+            path = Path(tmp) / "events"
+            env = dict(os.environ, GET_LANE="15", GET_TRACE=str(path))
+            preload(port)
+            subprocess.run(cmd, env=env, check=True, stdout=subprocess.PIPE, timeout=30)
+            self.assertGreater(summarize(path.read_bytes())["cycles"], 0)
+            preload(port, value=b"y" * 64)
+            env["GET_TRACE"] = str(Path(tmp) / "bad")
+            result = subprocess.run(cmd, env=env, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn(b"GET trace failed at GET value", result.stderr)
