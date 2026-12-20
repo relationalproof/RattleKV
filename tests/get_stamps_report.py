@@ -12,9 +12,22 @@ from list_tail import RANKS
 def check_distribution(values, count):
     ranks = [values[k] for k in RANKS]
     total = values["total"]
-    if (any(type(n) is not int or n < 0 for n in (*ranks, total))
-            or ranks != sorted(ranks) or not ranks[-1] <= total <= count * ranks[-1]):
+    if any(type(n) is not int or n < 0 for n in (*ranks, total)) or ranks != sorted(ranks):
         raise ValueError("invalid duration summary")
+    # Each nearest-rank observation constrains the intervening sorted
+    # durations. Small groups can have several ranks at the same position.
+    previous = position = lower = upper = 0
+    for rank, value in zip(RANKS.values(), ranks, strict=True):
+        end = (count * rank + 999) // 1000
+        if end == position:
+            if value != previous:
+                raise ValueError("conflicting quantiles")
+            continue
+        lower += (end - position - 1) * previous + value
+        upper += (end - position) * value
+        previous, position = value, end
+    if not lower <= total <= upper:
+        raise ValueError("duration sum incompatible with quantiles")
 
 
 def check_trace(trace, i, n, requests):
@@ -50,6 +63,7 @@ def groups(data):
             check_trace(trace, i, n, data["requests"])
             item.update(cycles=trace["cycles"], p99=trace["ns"]["cycle"]["p99"])
             item.update({k: v["total"] / trace["cycles"] for k, v in trace["ns"].items()})
+            item["post_rx"] = item["receive"] + item["reissue"]
         result.setdefault((n, traced, name), []).append(item)
     return result
 
@@ -63,7 +77,7 @@ def report(data):
             a, b = series[n, traced, "RattleKV"], series[n, traced, "Redis"]
             print(n, "probe" if traced else "stock", "RattleKV Redis median GET/s",
                   *(round(median(r["rps"] for r in rows)) for rows in (a, b)), paired(a, b))
-        fields = (*PHASES, "cycle")
+        fields = (*PHASES, "cycle", "post_rx")
         print(n, "probe vs stock, cycles, median p99 and mean phases in µs", *fields)
         for name in SERVERS:
             rows = series[n, True, name]

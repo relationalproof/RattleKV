@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -13,9 +14,9 @@ from statistics import median
 from bench import CLIENTS, client_command, client_results, host_ticks, preload, run_client
 from get_stamps import EVENT, PROBE, SKIP, summarize
 from get_wait import SERVERS
+from get_stamps_report import check_distribution
 from list_tail import distribution
 from support import running_server
-from get_stamps_report import check_distribution
 
 REQUESTS = 32000
 STATES = ("running", "out", "preempt")
@@ -78,7 +79,7 @@ def sample(server_cpu, client_cpu, name, lane):
         preload(port, check_only=True)
         text = subprocess.check_output(["perf", "script", "--show-switch-events", "--ns", "-i", log],
                                        text=True, env=env, timeout=60)
-        return dict(name=name, lane=lane, rps=rate, host_busy_fraction=(end_busy-busy)/(end_total-total),
+        return dict(name=name, lane=lane, rps=rate, host_busy_fraction=(end_busy - busy) / (end_total - total),
                     **join(trace.read_bytes(), text, pid))
 
 
@@ -90,11 +91,14 @@ def order():
 
 def report(data):
     if (data["server_cpu"] == data["client_cpu"] or data["requests"] != REQUESTS
-            or data["connections"] != CLIENTS or data["skip"] != SKIP):
+            or data["connections"] != CLIENTS or data["skip"] != SKIP
+            or set(data["sha256"]) != {*SERVERS, "probe"} or len(set(data["sha256"].values())) != 3):
         raise ValueError("invalid placement or workload")
     rows = data["samples"]
     for expected, row in zip(order(), rows, strict=True):
-        if (row["lane"], row["name"]) != expected or not 0 < row["cycles"] <= REQUESTS - SKIP - 1:
+        if ((row["lane"], row["name"]) != expected or type(row["cycles"]) is not int
+                or not 0 < row["cycles"] <= REQUESTS - SKIP - 1 or not 0 <= row["host_busy_fraction"] <= 1
+                or not math.isfinite(row["rps"]) or row["rps"] <= 0):
             raise ValueError("invalid rotation or cycle count")
         states = row["states"]
         if (not set(states) <= set(STATES) or sum(v["count"] for v in states.values()) != row["cycles"]

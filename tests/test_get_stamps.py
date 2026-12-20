@@ -5,7 +5,7 @@ from copy import deepcopy
 from io import StringIO
 
 from get_stamps import CLIENTS, EVENT, SKIP, order, summarize
-from get_stamps_report import check_trace
+from get_stamps_report import check_distribution, check_trace
 from get_switch import REQUESTS, join, order as switch_order, report, switches
 
 
@@ -48,6 +48,13 @@ class PacketCycles(unittest.TestCase):
             with self.assertRaises(ValueError):
                 summarize(malformed)
 
+    def test_quantile_sum_bounds_and_repeated_ranks(self):
+        row = dict(p50=10, p99=30, p999=30, max=30, total=60)
+        check_distribution(row, 4)
+        for change in (dict(total=49), dict(total=81), dict(p99=25)):
+            with self.assertRaises(ValueError):
+                check_distribution(dict(row, **change), 4)
+
     def test_reject_inconsistent_summaries(self):
         good = dict(summarize(trace()), lane=0, generator=0)
         for k, v in (("lane", 1), ("generator", 1), ("cycles", 0), ("cycles", 16000)):
@@ -81,6 +88,7 @@ class ServerSwitches(unittest.TestCase):
 
     def test_report_rejects_incomplete_accounting(self):
         data = dict(server_cpu=14, client_cpu=13, connections=CLIENTS, requests=REQUESTS, skip=SKIP,
+                    sha256={"probe": "a", "Redis": "b", "RattleKV": "c"},
                     samples=[dict(join(trace(), records(), 42), name=name, lane=i,
                                   rps=100000, host_busy_fraction=0.5) for i, name in switch_order()])
         with redirect_stdout(StringIO()) as output:
