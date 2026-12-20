@@ -1,4 +1,5 @@
 """Check GET scheduler accounting, paired order and generator exit handling."""
+import copy
 import os
 import subprocess
 import sys
@@ -9,7 +10,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 
 from get_wait import POLICIES, capture, order
-from get_wait_report import groups, metrics, report
+from get_wait_report import groups, metrics, pooled, report
 
 
 def dataset(sampled=False, sweep=False):
@@ -86,6 +87,23 @@ class GetWait(unittest.TestCase):
             data["samples"][0]["clients"][0]["GET"]["p99_latency_ms"] = 1
             with self.assertRaises(ValueError):
                 groups(data)
+
+    def test_pool_only_complete_pairs(self):
+        a = dataset()
+        b = dict(copy.deepcopy(a), server_cpu=4)
+        b["samples"][0]["host_busy_fraction"] = 0.6
+        with redirect_stdout(StringIO()) as out:
+            pooled([a, b], 0.5)
+            pooled([a, b], 0.0)
+        self.assertIn("1 RattleKV vs Redis +25.0% (7/7) from 8 pairs", out.getvalue())
+        self.assertIn("2 RattleKV vs Redis +25.0% (8/8) from 8 pairs", out.getvalue())
+        self.assertIn("no pairs", out.getvalue())
+        for wrong in (a, dict(b, sha256=dict(b["sha256"], client="z")), dict(b, requests=160),
+                      dict(b, sample_epoll=True), dict(b, policies=POLICIES)):
+            with self.assertRaises(ValueError):
+                pooled([a, wrong])
+        with self.assertRaises(ValueError):
+            pooled([a], -0.1)
 
     def test_bad_samples(self):
         data = dataset()

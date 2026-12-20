@@ -83,6 +83,7 @@ def groups(data):
         if any([k for k in ("GET", "SISMEMBER") if k in c] != [command] for c in row["clients"]):
             raise ValueError("unexpected benchmark command")
         item = metrics(row, count, sampled, command=command)
+        item["busy"] = row["host_busy_fraction"]
         if sweep:
             csv = row["clients"][0][command]
             if not 0 <= csv["p50_latency_ms"] <= csv["p99_latency_ms"] <= csv["max_latency_ms"]:
@@ -138,8 +139,43 @@ def report(data):
             print(name, "two vs one", paired(series[2, name], series[1, name]))
 
 
+def pooled(runs, max_busy=1.0):
+    """Pool same-round ratios across placements, keeping or dropping complete pairs."""
+    if not runs or not 0 <= max_busy <= 1:
+        raise ValueError("expected runs and a busy fraction between zero and one")
+    fields = ("rounds", "requests", "kernel", "sha256", "policies")
+    placements, series = set(), {}
+    first = runs[0]
+    for run in runs:
+        placement = (run["server_cpu"], *run["client_cpus"])
+        if (placement in placements or any(run.get(k) != first.get(k) for k in fields)
+                or run.get("command", "GET") != first.get("command", "GET")
+                or run.get("sample_epoll", False) != first.get("sample_epoll", False)):
+            raise ValueError("duplicate placement or incompatible measurements")
+        placements.add(placement)
+        for key, rows in groups(run).items():
+            series.setdefault(key, []).extend(rows)
+    for (n, name), rows in sorted(series.items()):
+        if name == "Redis":
+            continue
+        for base in SERVERS:
+            if base == name:
+                continue
+            pairs = [(x, y) for x, y in zip(rows, series[n, base], strict=True)
+                     if max(x["busy"], y["busy"]) <= max_busy]
+            result = paired(*zip(*pairs, strict=True)) if pairs else "no pairs"
+            print(n, name, "vs", base, result, "from", len(rows), "pairs")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", nargs="+", type=Path)
-    for path in parser.parse_args().files:
-        report(json.loads(path.read_text()))
+    parser.add_argument("--pool", action="store_true", help="combine matched placements")
+    parser.add_argument("--max-busy", type=float, help="pool pairs with both host busy fractions at or below this value")
+    args = parser.parse_args()
+    runs = [json.loads(path.read_text()) for path in args.files]
+    if args.pool or args.max_busy is not None:
+        pooled(runs, args.max_busy if args.max_busy is not None else 1.0)
+    else:
+        for run in runs:
+            report(run)
