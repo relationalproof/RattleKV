@@ -8,16 +8,21 @@ libs=(../deps/hiredis/libhiredis.a ../deps/hdr_histogram/libhdrhistogram.a
       ../deps/jemalloc/lib/libjemalloc.a -lpthread -lm -ldl -lrt)
 link=(gcc -O3 -flto -rdynamic)
 stamps=(-Wall -Wextra -Werror -Wl,--wrap=send,--wrap=recv ../../../experiments/get/stamps.c)
-"${link[@]}" -o ../../get-stamps "${stamps[@]}" "${objects[@]}" "${libs[@]}"
-if [[ ${1:-} == --immediate ]]; then
+case "$*" in
+    ""|--immediate) "${link[@]}" -o ../../get-stamps "${stamps[@]}" "${objects[@]}" "${libs[@]}" ;;
+    --reuse) ;;
+    *) echo "Usage: $0 [--immediate|--reuse]" >&2; exit 2 ;;
+esac
+if [[ $# -gt 0 ]]; then
+    mode=${1#--}
     work=$(mktemp -d ../../get_client_XXXXXXXX)
     trap 'rm -rf -- "$work"' EXIT
     cp redis-benchmark.c "$work/"
-    patch -s -d "$work" -p1 < ../../../experiments/get/immediate.patch
+    patch -s -d "$work" -p1 < ../../../experiments/get/"$mode.patch"
     read -ra flags <<<"$(sed -n 's/^PREV_FINAL_CFLAGS=//p' .make-settings)"
     test "${#flags[@]}" -gt 0
-    gcc -iquote . "${flags[@]}" -c "$work/redis-benchmark.c" -o "$work/immediate.o"
-    objects=("${objects[@]/redis-benchmark.o/$work\/immediate.o}")
-    "${link[@]}" -o ../../get-immediate "${objects[@]}" "${libs[@]}"
-    "${link[@]}" -o ../../get-immediate-stamps "${stamps[@]}" "${objects[@]}" "${libs[@]}"
+    gcc -iquote . "${flags[@]}" -c "$work/redis-benchmark.c" -o "$work/client.o"
+    objects=("${objects[@]/redis-benchmark.o/$work\/client.o}")
+    "${link[@]}" -o ../../get-"$mode" "${objects[@]}" "${libs[@]}"
+    "${link[@]}" -o ../../get-"$mode"-stamps "${stamps[@]}" "${objects[@]}" "${libs[@]}"
 fi

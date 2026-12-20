@@ -1,0 +1,34 @@
+--- a/redis-benchmark.c
++++ b/redis-benchmark.c
+@@ -465,7 +465,15 @@
+         return;
+     }
+     if (config.keepalive) {
+-        resetClient(c);
++        if (config.pipeline == 1 && config.num_threads == 0) {
++            /* The socket is still registered for reads. Keep that interest
++             * if the full P1 request can be written synchronously. */
++            c->written = 0;
++            c->pending = 1;
++            writeHandler(config.el, c->context->fd, c, AE_NONE);
++        } else {
++            resetClient(c);
++        }
+     } else {
+         if (config.num_threads) pthread_mutex_lock(&(config.liveclients_mutex));
+         config.liveclients--;
+@@ -628,9 +636,14 @@
+                     return;
+                 } else if (nwritten > 0) {
+                     c->written += nwritten;
++                    if (mask == AE_NONE) {
++                        aeDeleteFileEvent(el,fd,AE_READABLE);
++                        aeCreateFileEvent(el,fd,AE_WRITABLE,writeHandler,c);
++                    }
+                     return;
+                 }
+             } else {
++                if (mask == AE_NONE) return;
+                 aeDeleteFileEvent(el,c->context->fd,AE_WRITABLE);
+                 aeCreateFileEvent(el,c->context->fd,AE_READABLE,readHandler,c);
+                 return;
