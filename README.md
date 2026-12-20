@@ -315,6 +315,12 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Small reply scheduling](results/ready-flush.md) tested two ways to
+defer writes across ready sockets with stock redis-benchmark. At
+pipeline depth 1, only 6.8–7.8% of GET events shared a write phase.
+The initial 9.3% GET gain became a 6.3% loss on repeat. The release
+keeps immediate delivery.
+
 [Eight P1 workloads with two clients](results/reuse-matrix.md) compared
 RattleKV and Redis 7.2.4 over 16 loopback connections. With stock
 redis-benchmark, SET, GET and SISMEMBER lagged on both CPU placements.
