@@ -1,0 +1,17 @@
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -651,13 +651,12 @@
+         }
+         // Each descriptor occurs at most once in this wait. Deferred
+         // clients stay registered and cannot move or close until delivery.
+-        for &index in pending.iter() {
++        while let Some(index) = pending.pop() {
+             let client = clients[index].as_mut().unwrap();
+             if !matches!(client.deliver(&poll, false), Ok(Action::Keep)) {
+                 db.closed(client.affinity);
+                 clients[index] = None;
+             }
+         }
+-        pending.clear();
+     }
+ }

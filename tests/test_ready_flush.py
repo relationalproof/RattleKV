@@ -52,6 +52,10 @@ class SimultaneousReplies(unittest.TestCase):
     def test_deferred(self):
         self.check_batch(CANDIDATE)
 
+    @unittest.skipUnless((ROOT / "build/reverse-flush").is_file(), "build the reverse-flush experiment")
+    def test_reverse(self):
+        self.check_batch(ROOT / "build/reverse-flush")
+
     @unittest.skipUnless((ROOT / "bazel-bin/rattlekv").is_file(), "build the release")
     def test_release(self):
         self.check_batch(ROOT / "bazel-bin/rattlekv")
