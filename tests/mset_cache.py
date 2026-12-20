@@ -30,7 +30,7 @@ def order(rounds, paired=False):
 
 def barrier(proc, marker):
     if not select.select([proc.stdout], [], [], 60)[0] or proc.stdout.readline() != marker:
-        raise RuntimeError("MSET probe did not reach the measurement barrier")
+        raise RuntimeError("probe did not reach the measurement barrier")
 
 
 def measure(binary, cpu, stage, keys, calls, *, ordered=False, events=CACHE_EVENTS, scheduler=False):
@@ -39,6 +39,10 @@ def measure(binary, cpu, stage, keys, calls, *, ordered=False, events=CACHE_EVEN
     if ordered:
         cmd.append("ordered")
         marker = b"ordered\n"
+    return measure_command(cmd, marker, events, scheduler)
+
+
+def measure_command(cmd, marker, events, scheduler=False):
     counts = {}
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         try:
@@ -54,7 +58,7 @@ def measure(binary, cpu, stage, keys, calls, *, ordered=False, events=CACHE_EVEN
             proc.stdin.write(b"+")
             proc.stdin.flush()
             if proc.wait(timeout=60):
-                raise RuntimeError("MSET probe failed final value checks")
+                raise RuntimeError("probe failed final checks")
         finally:
             if proc.poll() is None:
                 proc.kill()
