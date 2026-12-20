@@ -4,12 +4,14 @@ import hashlib
 import json
 import os
 import platform
+import random
 import selectors
 import subprocess
 import tempfile
+from collections import Counter
 from contextlib import ExitStack
 from pathlib import Path
-from time import monotonic_ns
+from time import monotonic_ns, sleep
 
 from bench import CLIENTS, KEYS, SIZE, client_command, client_results, host_ticks, preload, run_client
 from get_bench import switches
@@ -30,7 +32,24 @@ def stop(proc):
     proc.wait()
 
 
-def capture(pid, commands):
+def observe(poll, server, client):
+    # Separate single-generator diagnostic. Vary the interval and alternate
+    # read order since the snapshots of the two tasks cannot be simultaneous.
+    paths = [Path(f"/proc/{pid}/wchan") for pid in (server, client)]
+    counts = [Counter(), Counter()]
+    rng = random.Random(7919)
+    deadline = monotonic_ns() + 60_000_000_000
+    i = 0
+    while not poll.select(rng.uniform(0.0005, 0.0025)):
+        if monotonic_ns() >= deadline:
+            raise TimeoutError("GET generator did not exit")
+        for index in ((0, 1) if i % 2 == 0 else (1, 0)):
+            counts[index][paths[index].read_text().strip()] += 1
+        i += 1
+    return dict(server=dict(counts[0]), client=dict(counts[1]))
+
+
+def capture(pid, commands, sample_epoll=False):
     # pidfds signal exit without reaping. The final client schedstat remains
     # readable until wait(), even if both clients finish before we wake up.
     with ExitStack() as stack:
@@ -48,6 +67,9 @@ def capture(pid, commands):
             fd = os.pidfd_open(proc.pid)
             stack.callback(os.close, fd)
             poll.register(fd, selectors.EVENT_READ, i)
+        extra = {}
+        if sample_epoll:
+            extra["wchan"] = observe(poll, pid, procs[0].pid)
         while poll.get_map():
             ready = poll.select(60)
             if not ready:
@@ -65,14 +87,16 @@ def capture(pid, commands):
             log.seek(0)
             client["GET"] = client_results(log.read(), ["GET"])["GET"]
         return dict(wall_ns=end, server=server, clients=clients,
-                    host_busy_fraction=(busy_end - busy) / (ticks_end - ticks))
+                    host_busy_fraction=(busy_end - busy) / (ticks_end - ticks), **extra)
 
 
-def order(rounds):
+def order(rounds, sample_epoll=False):
     if rounds <= 0 or rounds % 4:
         raise ValueError("use complete four-round rotations")
     for i in range(rounds):
         for generators in ((1, 2) if (i // 2) % 2 == 0 else (2, 1)):
+            if sample_epoll and generators != 1:
+                continue
             for name in SERVERS if i % 2 == 0 else reversed(SERVERS):
                 yield i + 1, generators, name
 
@@ -84,7 +108,7 @@ def sample(args, generators, name):
         run_client(port, 1, args.requests // 5, cpus[0], CLIENTS, ["GET"])
         commands = [client_command(port, 1, args.requests // generators, cpu,
                                    CLIENTS // generators, ["GET"]) for cpu in cpus]
-        result = capture(pid, commands)
+        result = capture(pid, commands, args.sample_epoll)
         preload(port, check_only=True)
         return result
 
@@ -95,6 +119,8 @@ def main():
     parser.add_argument("--client-cpus", nargs=2, type=int, required=True)
     parser.add_argument("--rounds", type=int, default=8)
     parser.add_argument("--requests", type=int, default=400000)
+    parser.add_argument("--sample-epoll", action="store_true",
+                        help="sample both wait channels in a separate one-generator run")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     cpus = {args.server_cpu, *args.client_cpus}
@@ -104,6 +130,15 @@ def main():
         parser.error("choose a positive multiple of 80 requests")
     if "RATTLEKV_POLL_BUDGET" in os.environ:
         parser.error("unset RATTLEKV_POLL_BUDGET for the default server")
+    if args.sample_epoll:
+        # Confirm this kernel exposes symbolic epoll sleep locations.
+        with running_server("RattleKV", args.server_cpu) as (_, pid):
+            channel = Path(f"/proc/{pid}/wchan")
+            deadline = monotonic_ns() + 2_000_000_000
+            while channel.read_text().strip() != "ep_poll":
+                if monotonic_ns() >= deadline:
+                    parser.error("cannot read ep_poll for an idle RattleKV server")
+                sleep(0.01)
     samples = []
     data = dict(server_cpu=args.server_cpu, client_cpus=args.client_cpus, rounds=args.rounds,
                 requests=args.requests, connections=CLIENTS, keys=KEYS, value_bytes=SIZE,
@@ -111,7 +146,9 @@ def main():
                 redis=subprocess.check_output([SERVERS["Redis"], "--version"], text=True).strip(),
                 sha256={name: hashlib.sha256(path.read_bytes()).hexdigest()
                         for name, path in {**SERVERS, "client": REDIS / "redis-benchmark"}.items()})
-    for i, generators, name in order(args.rounds):
+    if args.sample_epoll:
+        data["sample_epoll"] = True
+    for i, generators, name in order(args.rounds, args.sample_epoll):
         row = sample(args, generators, name)
         samples.append(dict(round=i, generators=generators, name=name, **row))
         print(i, generators, name, round(args.requests * 1e9 / row["wall_ns"]), flush=True)
