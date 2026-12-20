@@ -16,6 +16,8 @@ from support import REDIS, ROOT, frame, running_server
 BUDGETS = {"Fixed": None, "Auto": "auto", "Burst": "burst", "Redis": None}
 PLANS = {
     "burst": BUDGETS,
+    "stage": {"Fixed": None, "Stage": "stage", "Burst": "burst", "Redis": None},
+    "stage-control": {"Rate64": "rate64", "Stage64": "stage64", "Stage": "stage", "Burst": "burst"},
     "rate": {"Fixed": None, "Rate": "rate", "Burst": "burst", "Redis": None},
     "rate64": {"Fixed": None, "Rate64": "rate64", "Burst": "burst", "Redis": None},
 }
@@ -31,7 +33,7 @@ def prepare(sock, label, count):
 
 def collect(server, client, blocks, idle_us, *, plan="burst"):
     budgets = PLANS[plan]
-    binary = ROOT / f"build/rattlekv-{plan}"
+    binary = ROOT / f"build/rattlekv-{plan.removesuffix('-control')}"
     paths = {m: REDIS / "redis-server" if m == "Redis" else binary for m in budgets}
     report = dict(server_cpu=server, client_cpu=client, blocks=blocks, block_size=BLOCK,
                   idle_us=idle_us, budgets=budgets, cases=[],
@@ -72,8 +74,10 @@ def validate(report):
         raise ValueError("invalid polling modes or CPU placement")
     hashes = report["sha256"]
     modes = tuple(budgets)
-    if set(hashes) != set(modes) or len(set(hashes.values())) != 2 or any(
-            hashes[m] != hashes["Fixed"] for m in modes if m != "Redis"):
+    if set(hashes) != set(modes):
+        raise ValueError("missing or extra binary hash")
+    binaries = {hashes[m] for m in modes if m != "Redis"}
+    if len(binaries) != 1 or hashes.get("Redis") in binaries:
         raise ValueError("all polling modes must use one RattleKV binary")
     for label, case in zip(COMMANDS, report["cases"], strict=True):
         if case["case"] != label or not 0 <= case["busy"] <= 1:
@@ -95,9 +99,11 @@ def main():
     parser.add_argument("--server-cpu", type=int, required=True)
     parser.add_argument("--client-cpu", type=int, required=True)
     policy = parser.add_mutually_exclusive_group()
-    for name in ("rate", "rate64"):
+    for name, modes in PLANS.items():
+        if name == "burst":
+            continue
         policy.add_argument(f"--{name}", dest="plan", action="store_const", const=name,
-                            help=f"compare {name} with Fixed, Burst and Redis")
+                            help="compare " + ", ".join(modes))
     parser.set_defaults(plan="burst")
     parser.add_argument("--blocks", type=int, default=32)
     parser.add_argument("--idle-us", type=int, default=0)

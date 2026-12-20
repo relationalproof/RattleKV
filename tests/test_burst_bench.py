@@ -28,18 +28,18 @@ class BurstTest(unittest.TestCase):
         self.assertEqual(prepare(None, LIMIT, 2048),
                          (frame(b"SINTERCARD", b"2", b"large", b"small", b"LIMIT", b"10"), b":10\r\n"))
 
-    def rate_report(self, plan):
+    def policy_report(self, plan):
         report = deepcopy(self.report)
         report["budgets"] = PLANS[plan].copy()
-        mode = next(m for m, value in report["budgets"].items() if value == plan)
-        report["sha256"][mode] = report["sha256"].pop("Auto")
+        report["sha256"] = {m: ("b" if m == "Redis" else "a") * 64 for m in report["budgets"]}
         for case in report["cases"]:
-            case["rows"][1]["server"] = mode
+            for row, mode in zip(case["rows"], report["budgets"], strict=True):
+                row["server"] = mode
         return report
 
-    def test_compare_rate_against_same_binary_controls(self):
-        for plan, mode in (("rate", "Rate"), ("rate64", "Rate64")):
-            report = self.rate_report(plan)
+    def test_compare_policies_against_same_binary_controls(self):
+        for plan, mode in (("rate", "Rate"), ("rate64", "Rate64"), ("stage", "Stage")):
+            report = self.policy_report(plan)
             for case in report["cases"]:
                 candidate = case["rows"][1]
                 candidate["cpu_ns"] //= 2
@@ -55,12 +55,37 @@ class BurstTest(unittest.TestCase):
                 validate(report)
 
     def test_reject_crossed_rate_labels_and_extra_hash(self):
-        report = self.rate_report("rate64")
+        report = self.policy_report("rate64")
         report["budgets"]["Rate64"] = "rate"
         with self.assertRaises(ValueError):
             validate(report)
-        report = self.rate_report("rate")
+        report = self.policy_report("rate")
         report["sha256"]["Auto"] = report["sha256"]["Fixed"]
+        with self.assertRaises(ValueError):
+            validate(report)
+
+    def test_stage_control_separates_sampling_from_follow_up(self):
+        report = self.policy_report("stage-control")
+        for case in report["cases"]:
+            case["rows"][1]["cpu_ns"] *= 2
+            case["rows"][2]["elapsed_ns"] *= 4
+        output = StringIO()
+        with redirect_stdout(output):
+            summarize(report)
+        self.assertIn("Stage64 vs Rate64 rps +0.00% cpu +100.00%", output.getvalue())
+        self.assertIn("Stage vs Stage64 rps -75.00% cpu -50.00%", output.getvalue())
+        self.assertIn("Stage vs Burst rps -75.00% cpu +0.00%", output.getvalue())
+
+    def test_stage_control_requires_one_binary(self):
+        for mode in PLANS["stage-control"]:
+            report = self.policy_report("stage-control")
+            report["sha256"][mode] = "b" * 64
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                validate(report)
+
+    def test_stage_control_rejects_substituted_policy(self):
+        report = self.policy_report("stage-control")
+        report["budgets"]["Stage64"] = "rate64"
         with self.assertRaises(ValueError):
             validate(report)
 

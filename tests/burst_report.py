@@ -1,4 +1,4 @@
-"""Validate the depth-one polling trials and compare each policy with Fixed and Redis."""
+"""Validate depth-one polling trials and compare policies within each trial."""
 import argparse
 import json
 from pathlib import Path
@@ -35,10 +35,12 @@ def summarize(report):
     totals = {mode: metrics(rows, count) for mode, rows in groups.items()}
     for mode, values in totals.items():
         print(mode, *(round(v, 3) for v in values.values()))
-    candidate = next((m for m in budgets if m in ("Rate", "Rate64")), "Burst")
-    for name in groups:
-        if name == candidate:
-            continue
+    candidate = next(m for m in ("Stage", "Rate", "Rate64", "Burst") if m in budgets)
+    comparisons = [(candidate, name) for name in groups if name != candidate]
+    if "Stage64" in groups:
+        # Isolate the initial window while keeping the 64–80 follow-up budget.
+        comparisons.append(("Stage64", "Rate64"))
+    for candidate, name in comparisons:
         paired = list(zip(groups[candidate], groups[name], strict=True))
         wins = {key: sum(a["latency_ns"][key] < b["latency_ns"][key] for a, b in paired)
                 for key in ("p50", "p99", "p999")}
