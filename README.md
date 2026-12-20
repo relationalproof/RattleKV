@@ -315,6 +315,11 @@ python3 tests/proofs.py
 
 ## Performance
 
+[Shortening the polling window](results/poll-rate.md) saved 17–22% of
+CPU per command versus Burst under continuous load. Three of four
+trials lost throughput. Only 15–18% of initial sampling windows found
+work within 64 checks, compared with 82–88% within 96.
+
 [Experimental burst polling](results/burst.md) improved throughput
 by 6.2–14.6% over the default for a single client issuing continuous
 requests. It cost 21–30% more server CPU per request and improved
