@@ -16,6 +16,8 @@ from support import REDIS, ROOT, frame, running_server
 BUDGETS = {"Fixed": None, "Auto": "auto", "Burst": "burst", "Redis": None}
 PLANS = {
     "burst": BUDGETS,
+    "gap": {"Fixed": None, "Gap": "gap", "Burst": "burst", "Redis": None},
+    "gap-control": {"Short": "short", "Gap": "gap", "Burst": "burst", "Redis": None},
     "stage": {"Fixed": None, "Stage": "stage", "Burst": "burst", "Redis": None},
     "stage-control": {"Rate64": "rate64", "Stage64": "stage64", "Stage": "stage", "Burst": "burst"},
     "rate": {"Fixed": None, "Rate": "rate", "Burst": "burst", "Redis": None},

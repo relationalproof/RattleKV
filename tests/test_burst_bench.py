@@ -38,7 +38,7 @@ class BurstTest(unittest.TestCase):
         return report
 
     def test_compare_policies_against_same_binary_controls(self):
-        for plan, mode in (("rate", "Rate"), ("rate64", "Rate64"), ("stage", "Stage")):
+        for plan, mode in (("rate", "Rate"), ("rate64", "Rate64"), ("stage", "Stage"), ("gap", "Gap")):
             report = self.policy_report(plan)
             for case in report["cases"]:
                 candidate = case["rows"][1]
@@ -61,6 +61,18 @@ class BurstTest(unittest.TestCase):
             validate(report)
         report = self.policy_report("rate")
         report["sha256"]["Auto"] = report["sha256"]["Fixed"]
+        with self.assertRaises(ValueError):
+            validate(report)
+
+    def test_gap_control_compares_equal_probe_counts(self):
+        report = self.policy_report("gap-control")
+        for case in report["cases"]:
+            case["rows"][0]["elapsed_ns"] *= 2
+        output = StringIO()
+        with redirect_stdout(output):
+            summarize(report)
+        self.assertIn("Gap vs Short rps +100.00% cpu +0.00%", output.getvalue())
+        report["budgets"]["Short"] = "gap"
         with self.assertRaises(ValueError):
             validate(report)
 

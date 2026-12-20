@@ -35,7 +35,7 @@ def summarize(report):
     totals = {mode: metrics(rows, count) for mode, rows in groups.items()}
     for mode, values in totals.items():
         print(mode, *(round(v, 3) for v in values.values()))
-    candidate = next(m for m in ("Stage", "Rate", "Rate64", "Burst") if m in budgets)
+    candidate = next(m for m in ("Gap", "Stage", "Rate", "Rate64", "Burst") if m in budgets)
     comparisons = [(candidate, name) for name in groups if name != candidate]
     if "Stage64" in groups:
         # Isolate the initial window while keeping the 64–80 follow-up budget.
