@@ -6,14 +6,17 @@ case "$*" in
     "") name=rattlekv-burst ;;
     --rate) name=rattlekv-rate ;;
     --rate64) name=rattlekv-rate64 ;;
-    *) echo "Usage: $0 [--rate|--rate64]" >&2; exit 2 ;;
+    --probes) name=rattlekv-probes ;;
+    *) echo "Usage: $0 [--rate|--rate64|--probes]" >&2; exit 2 ;;
 esac
 mkdir -p build
 pkg=$(mktemp -d build/polling_XXXXXXXX)
 trap 'rm -rf -- "$pkg"' EXIT
 cp -R BUILD.bazel src proofs "$pkg/"
 git apply --directory "$pkg" experiments/polling/burst.patch
-if [[ $name != rattlekv-burst ]]; then
+if [[ $name == rattlekv-probes ]]; then
+    git apply --directory "$pkg" experiments/polling/probes.patch
+elif [[ $name != rattlekv-burst ]]; then
     git apply --directory "$pkg" experiments/polling/rate.patch
 fi
 if [[ $name == rattlekv-rate64 ]]; then

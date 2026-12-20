@@ -1,0 +1,59 @@
+--- a/src/epoll.rt
++++ b/src/epoll.rt
+@@ -23,6 +23,9 @@
+     poll_budget: Budget,
+     window: usize,
+     misses: usize,
++    sample: bool,
++    observed: usize,
++    bins: [usize; 12],
+     events: [u8; EVENT_SIZE * BATCH],
+ }
+
+@@ -44,7 +47,8 @@
+         // The successful epoll_create1 call gives us sole ownership.
+         let owned = unsafe { OwnedFd::from_raw_fd(fd as i32) };
+         let window = match poll_budget { Budget::Fixed(0) => 0, _ => 1 };
+-        Ok(Poll { fd: Arc::new(owned), poll_budget, window, misses: 0, events: [0; EVENT_SIZE * BATCH] })
++        Ok(Poll { fd: Arc::new(owned), poll_budget, window, misses: 0,
++            sample: false, observed: 0, bins: [0; 12], events: [0; EVENT_SIZE * BATCH] })
+     }
+
+     pub fn add(&self, fd: u32) -> io::Result<()> {
+@@ -77,6 +81,27 @@
+         Ok(())
+     }
+
++    // The successful check consumes one probe. Remaining includes
++    // that check. Zero means all 96 nonblocking checks missed.
++    fn observe(&mut self, remaining: usize) {
++        if self.window == 96 {
++            let bucket = if remaining == 0 { 5 } else if remaining >= 57 { 0 }
++                else if remaining >= 33 { 1 } else if remaining >= 25 { 2 }
++                else if remaining >= 17 { 3 } else { 4 };
++            let base = if self.sample { 0 } else { 6 };
++            self.bins[base + bucket] += 1;
++        }
++        self.observed += 1;
++        if self.observed == 16384 {
++            println!("sample {} {} {} {} {} {}", self.bins[0], self.bins[1], self.bins[2],
++                self.bins[3], self.bins[4], self.bins[5]);
++            println!("other {} {} {} {} {} {}", self.bins[6], self.bins[7], self.bins[8],
++                self.bins[9], self.bins[10], self.bins[11]);
++            self.observed = 0;
++            self.bins = [0; 12];
++        }
++    }
++
+     pub fn wait(&mut self, sleep_ms: u32) -> io::Result<usize> {
+         // A zero timeout means the collector still has work. Poll once
+         // and do not interpret timer-driven wakeups as socket bursts.
+@@ -95,6 +120,8 @@
+                     Budget::Fixed(max) => if remaining > 0 || count > 1 { max } else { max.min(1) },
+                     Budget::Burst => {
+                         let (next, misses) = crate::bounds::poll_burst(self.misses, remaining > 0, count);
++                        if count > 0 { self.observe(remaining); }
++                        self.sample = next == 96 && remaining == 0 && count == 1;
+                         self.misses = misses;
+                         next
+                     },
