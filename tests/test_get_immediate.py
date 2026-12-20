@@ -11,17 +11,19 @@ from itertools import pairwise, permutations
 from pathlib import Path
 
 from bench import client_command, preload
-from get_immediate import CASES, CLIENTS_BY_MODE, binaries, order
+from get_immediate import ALL_MODES, CASES, CLIENTS_BY_MODE, REUSE, binaries, control_order, order
 from get_immediate_report import groups, report
 from get_stamps import CLIENTS, KEYS, SIZE, SKIP, summarize
 from support import REDIS, running_server
 from test_get_stamps import trace
 
 
-def dataset():
+def dataset(reuse=False):
     task = dict(cpu_ns=200, queue_ns=50, voluntary_ctxt_switches=1, nonvoluntary_ctxt_switches=0)
     rows = []
-    for i, traced, name, mode in order(16):
+    rounds = 12 if reuse else 16
+    schedule = control_order if reuse else order
+    for i, traced, name, mode in schedule(rounds):
         wall = 800 if mode == "immediate" else 1000
         client = dict(task, start_ns=0, end_ns=wall, GET={"rps": 1000})
         row = dict(round=i, name=name, mode=mode, generators=1, wall_ns=wall, server=task,
@@ -30,7 +32,8 @@ def dataset():
             row["trace"] = dict(summarize(trace()), lane=i-1, generator=0)
         rows.append(row)
     return dict(server_cpu=1, client_cpu=2, connections=CLIENTS, keys=KEYS, value_bytes=SIZE,
-                requests=16000, skip=SKIP, rounds=16, sha256={k: k for k in binaries()}, samples=rows)
+                requests=16000, skip=SKIP, rounds=rounds, reuse=reuse,
+                sha256={k: k for k in binaries(reuse)}, samples=rows)
 
 
 class Rotations(unittest.TestCase):
@@ -44,6 +47,22 @@ class Rotations(unittest.TestCase):
                 self.assertCountEqual(position, CASES)
         with self.assertRaises(ValueError):
             list(order(8))
+
+    def test_control_has_all_pairs_and_no_probes(self):
+        data = dataset(True)
+        rows = data["samples"]
+        self.assertTrue(all("trace" not in row for row in rows))
+        self.assertEqual(len(groups(data)), 6)
+        blocks = [[(r["name"], r["mode"]) for r in rows if r["round"] == i] for i in range(1, 7)]
+        self.assertEqual(Counter(pair for block in blocks for pair in pairwise(block)),
+                         Counter(permutations(blocks[0], 2)))
+        with redirect_stdout(StringIO()) as output:
+            report(data)
+        self.assertIn("RattleKV reuse vs immediate -20.0% (0/12)", output.getvalue())
+        with self.assertRaises(ValueError):
+            list(control_order(16))
+        with self.assertRaises(ValueError):
+            groups(dict(data, samples=rows[:-1]))
 
     def test_keep_clients_and_probes_separate(self):
         data = dataset()
@@ -66,6 +85,13 @@ class Rotations(unittest.TestCase):
                      "build Redis, RattleKV and experiments/get --immediate for request counts")
 class RequestCounts(unittest.TestCase):
     def test_non_divisible_final_batch(self):
+        self.check_clients(CLIENTS_BY_MODE)
+
+    @unittest.skipUnless(all(p.is_file() for p in REUSE), "build experiments/get --reuse")
+    def test_reuse_final_batch(self):
+        self.check_clients({"reuse": ALL_MODES["reuse"]})
+
+    def check_clients(self, modes):
         with running_server("Redis") as (port, _), tempfile.TemporaryDirectory() as tmp:
             preload(port)
 
@@ -73,7 +99,7 @@ class RequestCounts(unittest.TestCase):
                 stats = subprocess.check_output([REDIS / "redis-cli", "-p", str(port), "INFO", "commandstats"])
                 return int(re.search(rb"cmdstat_get:calls=(\d+)", stats)[1])
 
-            for mode, paths in CLIENTS_BY_MODE.items():
+            for mode, paths in modes.items():
                 for probe, path in enumerate(paths):
                     # Leave a partial last group of 16. No client may send
                     # an extra request after the global quota is exhausted.
