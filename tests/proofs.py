@@ -76,6 +76,13 @@ STAGE_MUTATIONS = [
 ]
 
 
+GAP_MUTATIONS = [
+    ("bounds", "poll_gap", "if probes == 1", "if probes == 0"),
+    ("bounds", "poll_gap", "(48, next)", "(49, next)"),
+    ("bounds", "poll_gap", "(1, next)", "(1, 0)"),
+]
+
+
 BLOCK_MUTATIONS = [
     ("lib", "from_full", "middle.push_back(items);", "middle.push_back(Block::new());"),
     ("lib", "promote", "Blocks::from_full(items)", "Blocks::new()"),
@@ -100,11 +107,12 @@ def main():
     mode.add_argument("--rate", action="store_true", help="check hit-rate scoring and the short window")
     mode.add_argument("--rate64", action="store_true", help="check the longer hit-rate window")
     mode.add_argument("--stage", action="store_true", help="check sampling, batch and both follow-up budgets")
+    mode.add_argument("--gap", action="store_true", help="check cold, long and sample counter transitions")
     mode.add_argument("--blocks", action="store_true", help="test the verified block list library")
     mode.add_argument("--short-values", action="store_true", help="apply the packed-value prototype and test its three write cases")
     parser.add_argument("--put-only", action="store_true", help="only check mutations of kv.put in the selected layout")
     args = parser.parse_args()
-    if (args.blocks or args.burst or args.rate or args.rate64 or args.stage) and args.put_only:
+    if (args.blocks or args.burst or args.rate or args.rate64 or args.stage or args.gap) and args.put_only:
         parser.error("--put-only expects a kv layout")
     rattle = (ROOT / os.environ.get("RATTLE_DIR", "../../rattle/rattle")).resolve()
     bazel = Path(os.environ.get("BAZEL", rattle / "build/bazel"))
@@ -120,7 +128,7 @@ def main():
             if (source / name).is_dir():
                 shutil.copytree(source / name, work / name)
         patches = ["tests/short-values.patch"] if args.short_values else []
-        polling = ("burst", "rate", "rate64", "stage")
+        polling = ("burst", "gap") if args.gap else ("burst", "rate", "rate64", "stage")
         for i, policy in enumerate(polling):
             if getattr(args, policy):
                 patches.extend(f"experiments/polling/{name}.patch" for name in polling[:i + 1])
@@ -145,6 +153,8 @@ def main():
             mutations = RATE64_MUTATIONS
         elif args.stage:
             mutations = STAGE_MUTATIONS
+        elif args.gap:
+            mutations = GAP_MUTATIONS
         if args.put_only:
             mutations = [m for m in mutations if m[:2] == ("kv", "put")]
             if not mutations:
