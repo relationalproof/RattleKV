@@ -12,6 +12,7 @@ from pathlib import Path
 
 from bench import host_ticks
 from block_bench import READS, load_list
+from get_bench import switches
 from list_bench import KEY, VALUE
 from list_tail import BUILDS, distribution, topology
 from lpush_bench import exchange, fill, rotation
@@ -95,9 +96,12 @@ def setup(sock, label, n):
     return frame(label.encode(), KEY, *READS[label]), reply
 
 
-def run_case(servers, label, blocks, idle_us, control):
-    rows = {m: dict(case=label, server=m, elapsed_ns=0, cpu_ns=0, batches=[], slow=[]) for m in MODES}
-    samples = {m: [] for m in MODES}
+def run_case(servers, label, blocks, idle_us, control, *, prepare=setup, track_switches=False):
+    modes = tuple(servers)
+    if len(modes) != 4:
+        raise ValueError("balanced rotation requires four servers")
+    rows = {m: dict(case=label, server=m, elapsed_ns=0, cpu_ns=0, batches=[], slow=[]) for m in modes}
+    samples = {m: [] for m in modes}
     pause = idle_us / 1e6
     with ExitStack() as stack:
         client = stack.enter_context(open("/proc/thread-self/schedstat", "rb", buffering=0)).fileno()
@@ -105,7 +109,7 @@ def run_case(servers, label, blocks, idle_us, control):
         for m, (port, pid) in servers.items():
             sock = stack.enter_context(connect(port))
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            wire, reply = setup(sock, label, blocks * BLOCK + WARM)
+            wire, reply = prepare(sock, label, blocks * BLOCK + WARM)
             for _ in range(WARM):
                 exchange(sock, wire, reply)
             # Use kernel timeouts so MSG_WAITALL is effective on a blocking socket.
@@ -118,10 +122,13 @@ def run_case(servers, label, blocks, idle_us, control):
             connections[m] = sock, wire, reply, fd
 
         before = host_ticks()
-        for i, mode in rotation(blocks, MODES):
+        for i, mode in rotation(blocks, modes):
             sock, wire, reply, fd = connections[mode]
             row = rows[mode]
             pos = (i - 1) * BLOCK
+            if track_switches:
+                pid = servers[mode][1]
+                previous = switches(pid)
             cpu = int(os.pread(fd, 128, 0).split()[0])
             start = time.perf_counter_ns()
             for j in range(pos, pos + BLOCK):
@@ -144,6 +151,9 @@ def run_case(servers, label, blocks, idle_us, control):
                 samples[mode].append(elapsed)
             row["elapsed_ns"] += time.perf_counter_ns() - start
             row["cpu_ns"] += int(os.pread(fd, 128, 0).split()[0]) - cpu
+            if track_switches:
+                for key, value in switches(pid).items():
+                    row[key] = row.get(key, 0) + value - previous[key]
             row["batches"].append(sum(t >= SLOW for t in samples[mode][pos:]))
         after = host_ticks()
         for m, (sock, _, _, _) in connections.items():
