@@ -1,0 +1,4503 @@
+{
+  "server_cpu": 14,
+  "client_cpu": 13,
+  "rounds": 4,
+  "connections": 16,
+  "requests": 80000,
+  "keys": 10000,
+  "size": 64,
+  "pipeline": 1,
+  "limit_rank": 21,
+  "mset_pairs": 4,
+  "kernel": "7.2.15-1-omarchy",
+  "samples": [
+    {
+      "round": 5,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "SINTERCARD",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 422155712,
+      "server": {
+        "cpu_ns": 257808908,
+        "queue_ns": 10205131,
+        "voluntary_ctxt_switches": 16254,
+        "nonvoluntary_ctxt_switches": 25
+      },
+      "clients": [
+        {
+          "start_ns": 1863,
+          "end_ns": 422155712,
+          "cpu_ns": 283159218,
+          "queue_ns": 4815128,
+          "voluntary_ctxt_switches": 264,
+          "nonvoluntary_ctxt_switches": 7,
+          "SINTERCARD": {
+            "rps": 191846.53,
+            "avg_latency_ms": 0.051,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.287,
+            "max_latency_ms": 1.639
+          }
+        }
+      ],
+      "host_busy_fraction": 0.6958762886597938
+    },
+    {
+      "round": 5,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "SINTERCARD",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 307083721,
+      "server": {
+        "cpu_ns": 216047935,
+        "queue_ns": 264876,
+        "voluntary_ctxt_switches": 46,
+        "nonvoluntary_ctxt_switches": 4
+      },
+      "clients": [
+        {
+          "start_ns": 2535,
+          "end_ns": 307083721,
+          "cpu_ns": 147960338,
+          "queue_ns": 9692845,
+          "voluntary_ctxt_switches": 5689,
+          "nonvoluntary_ctxt_switches": 18,
+          "SINTERCARD": {
+            "rps": 264026.41,
+            "avg_latency_ms": 0.061,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.063,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.127,
+            "max_latency_ms": 2.127
+          }
+        }
+      ],
+      "host_busy_fraction": 0.6797979797979798
+    },
+    {
+      "round": 5,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "SINTERCARD",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 233206784,
+      "server": {
+        "cpu_ns": 140024494,
+        "queue_ns": 3476953,
+        "voluntary_ctxt_switches": 6785,
+        "nonvoluntary_ctxt_switches": 10
+      },
+      "clients": [
+        {
+          "start_ns": 1693,
+          "end_ns": 233206784,
+          "cpu_ns": 139021090,
+          "queue_ns": 1829283,
+          "voluntary_ctxt_switches": 6190,
+          "nonvoluntary_ctxt_switches": 11,
+          "SINTERCARD": {
+            "rps": 347826.09,
+            "avg_latency_ms": 0.046,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.103,
+            "max_latency_ms": 1.535
+          }
+        }
+      ],
+      "host_busy_fraction": 0.699468085106383
+    },
+    {
+      "round": 5,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "SINTERCARD",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 358586559,
+      "server": {
+        "cpu_ns": 182574597,
+        "queue_ns": 6142514,
+        "voluntary_ctxt_switches": 25657,
+        "nonvoluntary_ctxt_switches": 22
+      },
+      "clients": [
+        {
+          "start_ns": 1493,
+          "end_ns": 358586559,
+          "cpu_ns": 243458508,
+          "queue_ns": 2266864,
+          "voluntary_ctxt_switches": 27,
+          "nonvoluntary_ctxt_switches": 15,
+          "SINTERCARD": {
+            "rps": 225352.12,
+            "avg_latency_ms": 0.041,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.039,
+            "p95_latency_ms": 0.055,
+            "p99_latency_ms": 0.095,
+            "max_latency_ms": 1.367
+          }
+        }
+      ],
+      "host_busy_fraction": 0.7177489177489178
+    },
+    {
+      "round": 5,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "SET",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 418196329,
+      "server": {
+        "cpu_ns": 245699504,
+        "queue_ns": 16382718,
+        "voluntary_ctxt_switches": 14547,
+        "nonvoluntary_ctxt_switches": 14
+      },
+      "clients": [
+        {
+          "start_ns": 1784,
+          "end_ns": 418196329,
+          "cpu_ns": 274188495,
+          "queue_ns": 12532379,
+          "voluntary_ctxt_switches": 407,
+          "nonvoluntary_ctxt_switches": 8,
+          "SET": {
+            "rps": 193236.72,
+            "avg_latency_ms": 0.051,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.359,
+            "max_latency_ms": 2.183
+          }
+        }
+      ],
+      "host_busy_fraction": 0.7058823529411765
+    },
+    {
+      "round": 5,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "GET",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 407853910,
+      "server": {
+        "cpu_ns": 240050953,
+        "queue_ns": 22766049,
+        "voluntary_ctxt_switches": 10598,
+        "nonvoluntary_ctxt_switches": 23
+      },
+      "clients": [
+        {
+          "start_ns": 1282,
+          "end_ns": 407853910,
+          "cpu_ns": 261838775,
+          "queue_ns": 13081714,
+          "voluntary_ctxt_switches": 1352,
+          "nonvoluntary_ctxt_switches": 26,
+          "GET": {
+            "rps": 198019.8,
+            "avg_latency_ms": 0.055,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.071,
+            "p99_latency_ms": 0.391,
+            "max_latency_ms": 2.327
+          }
+        }
+      ],
+      "host_busy_fraction": 0.7429657794676806
+    },
+    {
+      "round": 5,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "SET",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 394772028,
+      "server": {
+        "cpu_ns": 243868509,
+        "queue_ns": 24198504,
+        "voluntary_ctxt_switches": 69,
+        "nonvoluntary_ctxt_switches": 54
+      },
+      "clients": [
+        {
+          "start_ns": 1483,
+          "end_ns": 394772028,
+          "cpu_ns": 184381489,
+          "queue_ns": 27448934,
+          "voluntary_ctxt_switches": 6839,
+          "nonvoluntary_ctxt_switches": 39,
+          "SET": {
+            "rps": 205128.22,
+            "avg_latency_ms": 0.078,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.063,
+            "p95_latency_ms": 0.103,
+            "p99_latency_ms": 0.247,
+            "max_latency_ms": 2.407
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9272727272727272
+    },
+    {
+      "round": 5,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "GET",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 341707127,
+      "server": {
+        "cpu_ns": 219090618,
+        "queue_ns": 14230998,
+        "voluntary_ctxt_switches": 97,
+        "nonvoluntary_ctxt_switches": 35
+      },
+      "clients": [
+        {
+          "start_ns": 1503,
+          "end_ns": 341707127,
+          "cpu_ns": 172052153,
+          "queue_ns": 20250335,
+          "voluntary_ctxt_switches": 5410,
+          "nonvoluntary_ctxt_switches": 54,
+          "GET": {
+            "rps": 236686.39,
+            "avg_latency_ms": 0.068,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.063,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.167,
+            "max_latency_ms": 2.391
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9351598173515981
+    },
+    {
+      "round": 5,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "SET",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 271118555,
+      "server": {
+        "cpu_ns": 153896211,
+        "queue_ns": 12531806,
+        "voluntary_ctxt_switches": 5661,
+        "nonvoluntary_ctxt_switches": 36
+      },
+      "clients": [
+        {
+          "start_ns": 1273,
+          "end_ns": 271118555,
+          "cpu_ns": 149931743,
+          "queue_ns": 13119739,
+          "voluntary_ctxt_switches": 3400,
+          "nonvoluntary_ctxt_switches": 23,
+          "SET": {
+            "rps": 299625.47,
+            "avg_latency_ms": 0.053,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.111,
+            "max_latency_ms": 2.455
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9311926605504587
+    },
+    {
+      "round": 5,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "GET",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 276171551,
+      "server": {
+        "cpu_ns": 154245273,
+        "queue_ns": 10390213,
+        "voluntary_ctxt_switches": 407,
+        "nonvoluntary_ctxt_switches": 64
+      },
+      "clients": [
+        {
+          "start_ns": 1322,
+          "end_ns": 276171551,
+          "cpu_ns": 155515344,
+          "queue_ns": 18635687,
+          "voluntary_ctxt_switches": 3711,
+          "nonvoluntary_ctxt_switches": 96,
+          "GET": {
+            "rps": 296296.28,
+            "avg_latency_ms": 0.054,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.191,
+            "max_latency_ms": 1.551
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9513574660633484
+    },
+    {
+      "round": 5,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "SET",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 515336683,
+      "server": {
+        "cpu_ns": 252845557,
+        "queue_ns": 41332597,
+        "voluntary_ctxt_switches": 35451,
+        "nonvoluntary_ctxt_switches": 46
+      },
+      "clients": [
+        {
+          "start_ns": 1543,
+          "end_ns": 515336683,
+          "cpu_ns": 298924308,
+          "queue_ns": 43877035,
+          "voluntary_ctxt_switches": 100,
+          "nonvoluntary_ctxt_switches": 89,
+          "SET": {
+            "rps": 156555.78,
+            "avg_latency_ms": 0.06,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.639,
+            "max_latency_ms": 2.655
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9449152542372882
+    },
+    {
+      "round": 5,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "GET",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 480451975,
+      "server": {
+        "cpu_ns": 248778532,
+        "queue_ns": 20442072,
+        "voluntary_ctxt_switches": 35702,
+        "nonvoluntary_ctxt_switches": 7
+      },
+      "clients": [
+        {
+          "start_ns": 1302,
+          "end_ns": 480451975,
+          "cpu_ns": 292333018,
+          "queue_ns": 33677800,
+          "voluntary_ctxt_switches": 63,
+          "nonvoluntary_ctxt_switches": 84,
+          "GET": {
+            "rps": 168421.06,
+            "avg_latency_ms": 0.054,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.399,
+            "max_latency_ms": 2.343
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9214285714285714
+    },
+    {
+      "round": 5,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "HSET",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 317967645,
+      "server": {
+        "cpu_ns": 205127437,
+        "queue_ns": 12744746,
+        "voluntary_ctxt_switches": 66,
+        "nonvoluntary_ctxt_switches": 40
+      },
+      "clients": [
+        {
+          "start_ns": 1372,
+          "end_ns": 317967645,
+          "cpu_ns": 169084134,
+          "queue_ns": 13518573,
+          "voluntary_ctxt_switches": 4903,
+          "nonvoluntary_ctxt_switches": 29,
+          "HSET": {
+            "rps": 254777.06,
+            "avg_latency_ms": 0.063,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.063,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.143,
+            "max_latency_ms": 1.855
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9344422700587084
+    },
+    {
+      "round": 5,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "HGET",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 341061344,
+      "server": {
+        "cpu_ns": 218898949,
+        "queue_ns": 13422556,
+        "voluntary_ctxt_switches": 58,
+        "nonvoluntary_ctxt_switches": 103
+      },
+      "clients": [
+        {
+          "start_ns": 1653,
+          "end_ns": 341061344,
+          "cpu_ns": 167289459,
+          "queue_ns": 13347463,
+          "voluntary_ctxt_switches": 6618,
+          "nonvoluntary_ctxt_switches": 6,
+          "HGET": {
+            "rps": 237388.72,
+            "avg_latency_ms": 0.068,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.063,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.127,
+            "max_latency_ms": 1.655
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9124886052871468
+    },
+    {
+      "round": 5,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "HSET",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 413383802,
+      "server": {
+        "cpu_ns": 225247145,
+        "queue_ns": 12318748,
+        "voluntary_ctxt_switches": 21985,
+        "nonvoluntary_ctxt_switches": 11
+      },
+      "clients": [
+        {
+          "start_ns": 1423,
+          "end_ns": 413383802,
+          "cpu_ns": 261461296,
+          "queue_ns": 19915669,
+          "voluntary_ctxt_switches": 27,
+          "nonvoluntary_ctxt_switches": 53,
+          "HSET": {
+            "rps": 195121.95,
+            "avg_latency_ms": 0.047,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.055,
+            "p99_latency_ms": 0.151,
+            "max_latency_ms": 2.335
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9196093163035312
+    },
+    {
+      "round": 5,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "HGET",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 475714420,
+      "server": {
+        "cpu_ns": 242829978,
+        "queue_ns": 37895448,
+        "voluntary_ctxt_switches": 24935,
+        "nonvoluntary_ctxt_switches": 682
+      },
+      "clients": [
+        {
+          "start_ns": 1493,
+          "end_ns": 475714420,
+          "cpu_ns": 283320493,
+          "queue_ns": 34412595,
+          "voluntary_ctxt_switches": 146,
+          "nonvoluntary_ctxt_switches": 89,
+          "HGET": {
+            "rps": 170940.17,
+            "avg_latency_ms": 0.056,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.391,
+            "max_latency_ms": 8.135
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9390962671905697
+    },
+    {
+      "round": 5,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "HSET",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 473086776,
+      "server": {
+        "cpu_ns": 267894291,
+        "queue_ns": 34397588,
+        "voluntary_ctxt_switches": 9640,
+        "nonvoluntary_ctxt_switches": 30
+      },
+      "clients": [
+        {
+          "start_ns": 1823,
+          "end_ns": 473086776,
+          "cpu_ns": 288928305,
+          "queue_ns": 40429373,
+          "voluntary_ctxt_switches": 496,
+          "nonvoluntary_ctxt_switches": 116,
+          "HSET": {
+            "rps": 170940.17,
+            "avg_latency_ms": 0.059,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.071,
+            "p99_latency_ms": 0.607,
+            "max_latency_ms": 2.103
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9359313077939234
+    },
+    {
+      "round": 5,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "HGET",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 454607440,
+      "server": {
+        "cpu_ns": 268175157,
+        "queue_ns": 21121425,
+        "voluntary_ctxt_switches": 9309,
+        "nonvoluntary_ctxt_switches": 43
+      },
+      "clients": [
+        {
+          "start_ns": 1693,
+          "end_ns": 454607440,
+          "cpu_ns": 285816933,
+          "queue_ns": 37040245,
+          "voluntary_ctxt_switches": 470,
+          "nonvoluntary_ctxt_switches": 77,
+          "HGET": {
+            "rps": 177777.78,
+            "avg_latency_ms": 0.056,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.071,
+            "p99_latency_ms": 0.455,
+            "max_latency_ms": 2.231
+          }
+        }
+      ],
+      "host_busy_fraction": 0.939601921757035
+    },
+    {
+      "round": 5,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "HSET",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 275753517,
+      "server": {
+        "cpu_ns": 151663310,
+        "queue_ns": 17344409,
+        "voluntary_ctxt_switches": 3797,
+        "nonvoluntary_ctxt_switches": 50
+      },
+      "clients": [
+        {
+          "start_ns": 1213,
+          "end_ns": 275753517,
+          "cpu_ns": 152721054,
+          "queue_ns": 16715310,
+          "voluntary_ctxt_switches": 3567,
+          "nonvoluntary_ctxt_switches": 98,
+          "HSET": {
+            "rps": 294117.62,
+            "avg_latency_ms": 0.055,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.191,
+            "max_latency_ms": 1.599
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9411098527746319
+    },
+    {
+      "round": 5,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "HGET",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 273037457,
+      "server": {
+        "cpu_ns": 153515339,
+        "queue_ns": 13865751,
+        "voluntary_ctxt_switches": 6474,
+        "nonvoluntary_ctxt_switches": 28
+      },
+      "clients": [
+        {
+          "start_ns": 1282,
+          "end_ns": 273037457,
+          "cpu_ns": 145665529,
+          "queue_ns": 19561956,
+          "voluntary_ctxt_switches": 3630,
+          "nonvoluntary_ctxt_switches": 48,
+          "HGET": {
+            "rps": 297397.78,
+            "avg_latency_ms": 0.054,
+            "min_latency_ms": 0.0,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.143,
+            "max_latency_ms": 2.207
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9289805269186713
+    },
+    {
+      "round": 5,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "SADD",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 480335566,
+      "server": {
+        "cpu_ns": 236433857,
+        "queue_ns": 34269290,
+        "voluntary_ctxt_switches": 29913,
+        "nonvoluntary_ctxt_switches": 16
+      },
+      "clients": [
+        {
+          "start_ns": 1362,
+          "end_ns": 480335566,
+          "cpu_ns": 280859769,
+          "queue_ns": 36653226,
+          "voluntary_ctxt_switches": 62,
+          "nonvoluntary_ctxt_switches": 89,
+          "SADD": {
+            "rps": 169133.2,
+            "avg_latency_ms": 0.056,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.495,
+            "max_latency_ms": 2.727
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9435431537962362
+    },
+    {
+      "round": 5,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "SISMEMBER",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 448667569,
+      "server": {
+        "cpu_ns": 237913395,
+        "queue_ns": 16472950,
+        "voluntary_ctxt_switches": 31883,
+        "nonvoluntary_ctxt_switches": 27
+      },
+      "clients": [
+        {
+          "start_ns": 1443,
+          "end_ns": 448667569,
+          "cpu_ns": 276216836,
+          "queue_ns": 27209184,
+          "voluntary_ctxt_switches": 36,
+          "nonvoluntary_ctxt_switches": 71,
+          "SISMEMBER": {
+            "rps": 179775.28,
+            "avg_latency_ms": 0.051,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.367,
+            "max_latency_ms": 1.999
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9291174426685198
+    },
+    {
+      "round": 5,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "SADD",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 246003280,
+      "server": {
+        "cpu_ns": 147669200,
+        "queue_ns": 3294468,
+        "voluntary_ctxt_switches": 1897,
+        "nonvoluntary_ctxt_switches": 3
+      },
+      "clients": [
+        {
+          "start_ns": 1383,
+          "end_ns": 246003280,
+          "cpu_ns": 146890074,
+          "queue_ns": 3042182,
+          "voluntary_ctxt_switches": 7283,
+          "nonvoluntary_ctxt_switches": 22,
+          "SADD": {
+            "rps": 331950.22,
+            "avg_latency_ms": 0.049,
+            "min_latency_ms": 0.0,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.079,
+            "p99_latency_ms": 0.095,
+            "max_latency_ms": 1.375
+          }
+        }
+      ],
+      "host_busy_fraction": 0.7886792452830189
+    },
+    {
+      "round": 5,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "SISMEMBER",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 251423295,
+      "server": {
+        "cpu_ns": 146829226,
+        "queue_ns": 6351491,
+        "voluntary_ctxt_switches": 3198,
+        "nonvoluntary_ctxt_switches": 15
+      },
+      "clients": [
+        {
+          "start_ns": 1232,
+          "end_ns": 251423295,
+          "cpu_ns": 148453776,
+          "queue_ns": 6884599,
+          "voluntary_ctxt_switches": 3207,
+          "nonvoluntary_ctxt_switches": 20,
+          "SISMEMBER": {
+            "rps": 322580.66,
+            "avg_latency_ms": 0.05,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.095,
+            "max_latency_ms": 2.047
+          }
+        }
+      ],
+      "host_busy_fraction": 0.8502475247524752
+    },
+    {
+      "round": 5,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "SADD",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 302615250,
+      "server": {
+        "cpu_ns": 191767824,
+        "queue_ns": 10307011,
+        "voluntary_ctxt_switches": 168,
+        "nonvoluntary_ctxt_switches": 22
+      },
+      "clients": [
+        {
+          "start_ns": 2395,
+          "end_ns": 302615250,
+          "cpu_ns": 164491009,
+          "queue_ns": 12788094,
+          "voluntary_ctxt_switches": 5183,
+          "nonvoluntary_ctxt_switches": 23,
+          "SADD": {
+            "rps": 268456.38,
+            "avg_latency_ms": 0.06,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.055,
+            "p95_latency_ms": 0.079,
+            "p99_latency_ms": 0.103,
+            "max_latency_ms": 2.375
+          }
+        }
+      ],
+      "host_busy_fraction": 0.8586065573770492
+    },
+    {
+      "round": 5,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "SISMEMBER",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 332853203,
+      "server": {
+        "cpu_ns": 198762105,
+        "queue_ns": 19473224,
+        "voluntary_ctxt_switches": 46,
+        "nonvoluntary_ctxt_switches": 56
+      },
+      "clients": [
+        {
+          "start_ns": 1172,
+          "end_ns": 332853203,
+          "cpu_ns": 162530797,
+          "queue_ns": 18627601,
+          "voluntary_ctxt_switches": 6431,
+          "nonvoluntary_ctxt_switches": 10,
+          "SISMEMBER": {
+            "rps": 243902.44,
+            "avg_latency_ms": 0.066,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.055,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.191,
+            "max_latency_ms": 2.367
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9318394024276377
+    },
+    {
+      "round": 5,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "SADD",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 431595775,
+      "server": {
+        "cpu_ns": 248797384,
+        "queue_ns": 19769315,
+        "voluntary_ctxt_switches": 7395,
+        "nonvoluntary_ctxt_switches": 27
+      },
+      "clients": [
+        {
+          "start_ns": 1583,
+          "end_ns": 431595775,
+          "cpu_ns": 273053840,
+          "queue_ns": 33452674,
+          "voluntary_ctxt_switches": 448,
+          "nonvoluntary_ctxt_switches": 73,
+          "SADD": {
+            "rps": 187353.64,
+            "avg_latency_ms": 0.056,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.071,
+            "p99_latency_ms": 0.463,
+            "max_latency_ms": 2.175
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9219653179190751
+    },
+    {
+      "round": 5,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "SISMEMBER",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 446953881,
+      "server": {
+        "cpu_ns": 253210726,
+        "queue_ns": 28801694,
+        "voluntary_ctxt_switches": 4940,
+        "nonvoluntary_ctxt_switches": 43
+      },
+      "clients": [
+        {
+          "start_ns": 1523,
+          "end_ns": 446953881,
+          "cpu_ns": 279959853,
+          "queue_ns": 33850284,
+          "voluntary_ctxt_switches": 439,
+          "nonvoluntary_ctxt_switches": 100,
+          "SISMEMBER": {
+            "rps": 180586.91,
+            "avg_latency_ms": 0.057,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.071,
+            "p99_latency_ms": 0.383,
+            "max_latency_ms": 2.711
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9643356643356643
+    },
+    {
+      "round": 5,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "MSET",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 276897354,
+      "server": {
+        "cpu_ns": 172692870,
+        "queue_ns": 3107878,
+        "voluntary_ctxt_switches": 26,
+        "nonvoluntary_ctxt_switches": 21
+      },
+      "clients": [
+        {
+          "start_ns": 2014,
+          "end_ns": 276897354,
+          "cpu_ns": 168612236,
+          "queue_ns": 3310243,
+          "voluntary_ctxt_switches": 13116,
+          "nonvoluntary_ctxt_switches": 11,
+          "MSET": {
+            "rps": 293040.28,
+            "avg_latency_ms": 0.054,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.055,
+            "p95_latency_ms": 0.095,
+            "p99_latency_ms": 0.111,
+            "max_latency_ms": 1.351
+          }
+        }
+      ],
+      "host_busy_fraction": 0.8325892857142857
+    },
+    {
+      "round": 5,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "MSET",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 501885797,
+      "server": {
+        "cpu_ns": 344281648,
+        "queue_ns": 13063139,
+        "voluntary_ctxt_switches": 761,
+        "nonvoluntary_ctxt_switches": 26
+      },
+      "clients": [
+        {
+          "start_ns": 2094,
+          "end_ns": 501885797,
+          "cpu_ns": 287867050,
+          "queue_ns": 36071025,
+          "voluntary_ctxt_switches": 5130,
+          "nonvoluntary_ctxt_switches": 51,
+          "MSET": {
+            "rps": 160965.8,
+            "avg_latency_ms": 0.086,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.079,
+            "p95_latency_ms": 0.119,
+            "p99_latency_ms": 0.471,
+            "max_latency_ms": 2.255
+          }
+        }
+      ],
+      "host_busy_fraction": 0.7674706246134818
+    },
+    {
+      "round": 5,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "MSET",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 457315905,
+      "server": {
+        "cpu_ns": 254503760,
+        "queue_ns": 18635282,
+        "voluntary_ctxt_switches": 24566,
+        "nonvoluntary_ctxt_switches": 19
+      },
+      "clients": [
+        {
+          "start_ns": 1793,
+          "end_ns": 457315905,
+          "cpu_ns": 286811169,
+          "queue_ns": 30278038,
+          "voluntary_ctxt_switches": 72,
+          "nonvoluntary_ctxt_switches": 57,
+          "MSET": {
+            "rps": 176211.45,
+            "avg_latency_ms": 0.055,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.311,
+            "max_latency_ms": 2.143
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9366916269571137
+    },
+    {
+      "round": 5,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "MSET",
+      "generators": 1,
+      "seed": 180,
+      "wall_ns": 484018961,
+      "server": {
+        "cpu_ns": 355388484,
+        "queue_ns": 19971572,
+        "voluntary_ctxt_switches": 59,
+        "nonvoluntary_ctxt_switches": 58
+      },
+      "clients": [
+        {
+          "start_ns": 1593,
+          "end_ns": 484018961,
+          "cpu_ns": 180458859,
+          "queue_ns": 20468314,
+          "voluntary_ctxt_switches": 7474,
+          "nonvoluntary_ctxt_switches": 31,
+          "MSET": {
+            "rps": 166666.67,
+            "avg_latency_ms": 0.096,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.087,
+            "p95_latency_ms": 0.135,
+            "p99_latency_ms": 0.239,
+            "max_latency_ms": 2.367
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9028314028314028
+    },
+    {
+      "round": 6,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "SET",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 369322986,
+      "server": {
+        "cpu_ns": 239043739,
+        "queue_ns": 19662552,
+        "voluntary_ctxt_switches": 92,
+        "nonvoluntary_ctxt_switches": 68
+      },
+      "clients": [
+        {
+          "start_ns": 1513,
+          "end_ns": 369322986,
+          "cpu_ns": 175751522,
+          "queue_ns": 16537974,
+          "voluntary_ctxt_switches": 6536,
+          "nonvoluntary_ctxt_switches": 61,
+          "SET": {
+            "rps": 219178.08,
+            "avg_latency_ms": 0.073,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.063,
+            "p95_latency_ms": 0.095,
+            "p99_latency_ms": 0.191,
+            "max_latency_ms": 2.231
+          }
+        }
+      ],
+      "host_busy_fraction": 0.8929173693086003
+    },
+    {
+      "round": 6,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "GET",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 252468428,
+      "server": {
+        "cpu_ns": 172454223,
+        "queue_ns": 473410,
+        "voluntary_ctxt_switches": 60,
+        "nonvoluntary_ctxt_switches": 1
+      },
+      "clients": [
+        {
+          "start_ns": 1283,
+          "end_ns": 252468428,
+          "cpu_ns": 136347779,
+          "queue_ns": 3575751,
+          "voluntary_ctxt_switches": 4758,
+          "nonvoluntary_ctxt_switches": 7,
+          "GET": {
+            "rps": 320000.0,
+            "avg_latency_ms": 0.05,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.055,
+            "p95_latency_ms": 0.079,
+            "p99_latency_ms": 0.095,
+            "max_latency_ms": 1.415
+          }
+        }
+      ],
+      "host_busy_fraction": 0.5843520782396088
+    },
+    {
+      "round": 6,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "SET",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 439635580,
+      "server": {
+        "cpu_ns": 224232064,
+        "queue_ns": 19969021,
+        "voluntary_ctxt_switches": 35910,
+        "nonvoluntary_ctxt_switches": 20
+      },
+      "clients": [
+        {
+          "start_ns": 1453,
+          "end_ns": 439635580,
+          "cpu_ns": 264084495,
+          "queue_ns": 27808150,
+          "voluntary_ctxt_switches": 55,
+          "nonvoluntary_ctxt_switches": 85,
+          "SET": {
+            "rps": 183908.05,
+            "avg_latency_ms": 0.05,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.367,
+            "max_latency_ms": 1.855
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9016277423920736
+    },
+    {
+      "round": 6,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "GET",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 462086342,
+      "server": {
+        "cpu_ns": 239923529,
+        "queue_ns": 24944710,
+        "voluntary_ctxt_switches": 33647,
+        "nonvoluntary_ctxt_switches": 22
+      },
+      "clients": [
+        {
+          "start_ns": 1903,
+          "end_ns": 462086342,
+          "cpu_ns": 281120490,
+          "queue_ns": 31926685,
+          "voluntary_ctxt_switches": 65,
+          "nonvoluntary_ctxt_switches": 80,
+          "GET": {
+            "rps": 174672.48,
+            "avg_latency_ms": 0.052,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.383,
+            "max_latency_ms": 2.647
+          }
+        }
+      ],
+      "host_busy_fraction": 0.888663967611336
+    },
+    {
+      "round": 6,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "SET",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 425978909,
+      "server": {
+        "cpu_ns": 254901060,
+        "queue_ns": 23220774,
+        "voluntary_ctxt_switches": 6591,
+        "nonvoluntary_ctxt_switches": 38
+      },
+      "clients": [
+        {
+          "start_ns": 1372,
+          "end_ns": 425978909,
+          "cpu_ns": 266939186,
+          "queue_ns": 30181088,
+          "voluntary_ctxt_switches": 1569,
+          "nonvoluntary_ctxt_switches": 61,
+          "SET": {
+            "rps": 190023.75,
+            "avg_latency_ms": 0.059,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.079,
+            "p99_latency_ms": 0.423,
+            "max_latency_ms": 2.847
+          }
+        }
+      ],
+      "host_busy_fraction": 0.8730853391684902
+    },
+    {
+      "round": 6,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "GET",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 360444185,
+      "server": {
+        "cpu_ns": 216665477,
+        "queue_ns": 11022969,
+        "voluntary_ctxt_switches": 12638,
+        "nonvoluntary_ctxt_switches": 12
+      },
+      "clients": [
+        {
+          "start_ns": 1473,
+          "end_ns": 360444185,
+          "cpu_ns": 241217405,
+          "queue_ns": 2419921,
+          "voluntary_ctxt_switches": 872,
+          "nonvoluntary_ctxt_switches": 10,
+          "GET": {
+            "rps": 224089.64,
+            "avg_latency_ms": 0.046,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.039,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.207,
+            "max_latency_ms": 1.447
+          }
+        }
+      ],
+      "host_busy_fraction": 0.5993121238177128
+    },
+    {
+      "round": 6,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "SET",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 262514479,
+      "server": {
+        "cpu_ns": 149654118,
+        "queue_ns": 8427199,
+        "voluntary_ctxt_switches": 8878,
+        "nonvoluntary_ctxt_switches": 17
+      },
+      "clients": [
+        {
+          "start_ns": 2114,
+          "end_ns": 262514479,
+          "cpu_ns": 155182423,
+          "queue_ns": 5697214,
+          "voluntary_ctxt_switches": 4534,
+          "nonvoluntary_ctxt_switches": 14,
+          "SET": {
+            "rps": 308880.31,
+            "avg_latency_ms": 0.052,
+            "min_latency_ms": 0.0,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.079,
+            "p99_latency_ms": 0.103,
+            "max_latency_ms": 2.639
+          }
+        }
+      ],
+      "host_busy_fraction": 0.8051948051948052
+    },
+    {
+      "round": 6,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "GET",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 261882583,
+      "server": {
+        "cpu_ns": 141675553,
+        "queue_ns": 17940032,
+        "voluntary_ctxt_switches": 3308,
+        "nonvoluntary_ctxt_switches": 67
+      },
+      "clients": [
+        {
+          "start_ns": 1203,
+          "end_ns": 261882583,
+          "cpu_ns": 141915327,
+          "queue_ns": 17206971,
+          "voluntary_ctxt_switches": 5229,
+          "nonvoluntary_ctxt_switches": 47,
+          "GET": {
+            "rps": 310077.53,
+            "avg_latency_ms": 0.052,
+            "min_latency_ms": 0.0,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.175,
+            "max_latency_ms": 1.815
+          }
+        }
+      ],
+      "host_busy_fraction": 0.8657957244655582
+    },
+    {
+      "round": 6,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "HSET",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 410882855,
+      "server": {
+        "cpu_ns": 213936063,
+        "queue_ns": 21793338,
+        "voluntary_ctxt_switches": 25419,
+        "nonvoluntary_ctxt_switches": 20
+      },
+      "clients": [
+        {
+          "start_ns": 1282,
+          "end_ns": 410882855,
+          "cpu_ns": 251658028,
+          "queue_ns": 26653573,
+          "voluntary_ctxt_switches": 70,
+          "nonvoluntary_ctxt_switches": 96,
+          "HSET": {
+            "rps": 196560.19,
+            "avg_latency_ms": 0.048,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.039,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.399,
+            "max_latency_ms": 1.807
+          }
+        }
+      ],
+      "host_busy_fraction": 0.8920152091254753
+    },
+    {
+      "round": 6,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "HGET",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 469612252,
+      "server": {
+        "cpu_ns": 241111268,
+        "queue_ns": 29025034,
+        "voluntary_ctxt_switches": 35494,
+        "nonvoluntary_ctxt_switches": 17
+      },
+      "clients": [
+        {
+          "start_ns": 1222,
+          "end_ns": 469612252,
+          "cpu_ns": 280503236,
+          "queue_ns": 28633341,
+          "voluntary_ctxt_switches": 84,
+          "nonvoluntary_ctxt_switches": 69,
+          "HGET": {
+            "rps": 172413.8,
+            "avg_latency_ms": 0.054,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.471,
+            "max_latency_ms": 2.135
+          }
+        }
+      ],
+      "host_busy_fraction": 0.882703777335984
+    },
+    {
+      "round": 6,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "HSET",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 270910993,
+      "server": {
+        "cpu_ns": 154889498,
+        "queue_ns": 12641515,
+        "voluntary_ctxt_switches": 4238,
+        "nonvoluntary_ctxt_switches": 32
+      },
+      "clients": [
+        {
+          "start_ns": 1542,
+          "end_ns": 270910993,
+          "cpu_ns": 153396913,
+          "queue_ns": 11241455,
+          "voluntary_ctxt_switches": 4626,
+          "nonvoluntary_ctxt_switches": 33,
+          "HSET": {
+            "rps": 300751.88,
+            "avg_latency_ms": 0.053,
+            "min_latency_ms": 0.0,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.119,
+            "max_latency_ms": 1.567
+          }
+        }
+      ],
+      "host_busy_fraction": 0.8471264367816091
+    },
+    {
+      "round": 6,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "HGET",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 223919616,
+      "server": {
+        "cpu_ns": 136079186,
+        "queue_ns": 979358,
+        "voluntary_ctxt_switches": 5726,
+        "nonvoluntary_ctxt_switches": 6
+      },
+      "clients": [
+        {
+          "start_ns": 1333,
+          "end_ns": 223919616,
+          "cpu_ns": 134675833,
+          "queue_ns": 2394182,
+          "voluntary_ctxt_switches": 7923,
+          "nonvoluntary_ctxt_switches": 13,
+          "HGET": {
+            "rps": 361990.94,
+            "avg_latency_ms": 0.044,
+            "min_latency_ms": 0.0,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.079,
+            "p99_latency_ms": 0.095,
+            "max_latency_ms": 1.831
+          }
+        }
+      ],
+      "host_busy_fraction": 0.643646408839779
+    },
+    {
+      "round": 6,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "HSET",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 330358589,
+      "server": {
+        "cpu_ns": 206879342,
+        "queue_ns": 9677779,
+        "voluntary_ctxt_switches": 76,
+        "nonvoluntary_ctxt_switches": 49
+      },
+      "clients": [
+        {
+          "start_ns": 2435,
+          "end_ns": 330358589,
+          "cpu_ns": 157118218,
+          "queue_ns": 22140543,
+          "voluntary_ctxt_switches": 6441,
+          "nonvoluntary_ctxt_switches": 35,
+          "HSET": {
+            "rps": 246913.58,
+            "avg_latency_ms": 0.065,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.063,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.183,
+            "max_latency_ms": 2.687
+          }
+        }
+      ],
+      "host_busy_fraction": 0.7941729323308271
+    },
+    {
+      "round": 6,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "HGET",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 333503653,
+      "server": {
+        "cpu_ns": 210640675,
+        "queue_ns": 12439979,
+        "voluntary_ctxt_switches": 70,
+        "nonvoluntary_ctxt_switches": 72
+      },
+      "clients": [
+        {
+          "start_ns": 1583,
+          "end_ns": 333503653,
+          "cpu_ns": 162115127,
+          "queue_ns": 21114342,
+          "voluntary_ctxt_switches": 5546,
+          "nonvoluntary_ctxt_switches": 21,
+          "HGET": {
+            "rps": 242424.23,
+            "avg_latency_ms": 0.066,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.063,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.175,
+            "max_latency_ms": 1.999
+          }
+        }
+      ],
+      "host_busy_fraction": 0.8955223880597015
+    },
+    {
+      "round": 6,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "HSET",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 473383382,
+      "server": {
+        "cpu_ns": 254959197,
+        "queue_ns": 44248508,
+        "voluntary_ctxt_switches": 10344,
+        "nonvoluntary_ctxt_switches": 48
+      },
+      "clients": [
+        {
+          "start_ns": 1102,
+          "end_ns": 473383382,
+          "cpu_ns": 275770318,
+          "queue_ns": 40144586,
+          "voluntary_ctxt_switches": 830,
+          "nonvoluntary_ctxt_switches": 97,
+          "HSET": {
+            "rps": 170575.69,
+            "avg_latency_ms": 0.063,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.079,
+            "p99_latency_ms": 0.655,
+            "max_latency_ms": 4.831
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9137590520079
+    },
+    {
+      "round": 6,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "HGET",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 476102587,
+      "server": {
+        "cpu_ns": 263746838,
+        "queue_ns": 42093319,
+        "voluntary_ctxt_switches": 8410,
+        "nonvoluntary_ctxt_switches": 52
+      },
+      "clients": [
+        {
+          "start_ns": 1322,
+          "end_ns": 476102587,
+          "cpu_ns": 286478667,
+          "queue_ns": 35347753,
+          "voluntary_ctxt_switches": 323,
+          "nonvoluntary_ctxt_switches": 127,
+          "HGET": {
+            "rps": 170940.17,
+            "avg_latency_ms": 0.059,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.079,
+            "p99_latency_ms": 0.583,
+            "max_latency_ms": 2.095
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9104575163398693
+    },
+    {
+      "round": 6,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "SADD",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 262780348,
+      "server": {
+        "cpu_ns": 146527638,
+        "queue_ns": 15835601,
+        "voluntary_ctxt_switches": 3499,
+        "nonvoluntary_ctxt_switches": 27
+      },
+      "clients": [
+        {
+          "start_ns": 1423,
+          "end_ns": 262780348,
+          "cpu_ns": 146692315,
+          "queue_ns": 12762136,
+          "voluntary_ctxt_switches": 3215,
+          "nonvoluntary_ctxt_switches": 35,
+          "SADD": {
+            "rps": 308880.31,
+            "avg_latency_ms": 0.052,
+            "min_latency_ms": 0.0,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.079,
+            "p99_latency_ms": 0.143,
+            "max_latency_ms": 2.223
+          }
+        }
+      ],
+      "host_busy_fraction": 0.8957345971563981
+    },
+    {
+      "round": 6,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "SISMEMBER",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 289513170,
+      "server": {
+        "cpu_ns": 153158235,
+        "queue_ns": 16039149,
+        "voluntary_ctxt_switches": 1060,
+        "nonvoluntary_ctxt_switches": 25
+      },
+      "clients": [
+        {
+          "start_ns": 1353,
+          "end_ns": 289513170,
+          "cpu_ns": 156834914,
+          "queue_ns": 27399249,
+          "voluntary_ctxt_switches": 949,
+          "nonvoluntary_ctxt_switches": 37,
+          "SISMEMBER": {
+            "rps": 285714.28,
+            "avg_latency_ms": 0.056,
+            "min_latency_ms": 0.0,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.079,
+            "p99_latency_ms": 0.175,
+            "max_latency_ms": 3.663
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9226638023630505
+    },
+    {
+      "round": 6,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "SADD",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 493659881,
+      "server": {
+        "cpu_ns": 268673992,
+        "queue_ns": 44790752,
+        "voluntary_ctxt_switches": 9189,
+        "nonvoluntary_ctxt_switches": 39
+      },
+      "clients": [
+        {
+          "start_ns": 1532,
+          "end_ns": 493659881,
+          "cpu_ns": 292417194,
+          "queue_ns": 43293528,
+          "voluntary_ctxt_switches": 399,
+          "nonvoluntary_ctxt_switches": 78,
+          "SADD": {
+            "rps": 163599.19,
+            "avg_latency_ms": 0.063,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.071,
+            "p99_latency_ms": 0.623,
+            "max_latency_ms": 3.063
+          }
+        }
+      ],
+      "host_busy_fraction": 0.970886075949367
+    },
+    {
+      "round": 6,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "SISMEMBER",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 507755517,
+      "server": {
+        "cpu_ns": 273282265,
+        "queue_ns": 38939461,
+        "voluntary_ctxt_switches": 12216,
+        "nonvoluntary_ctxt_switches": 73
+      },
+      "clients": [
+        {
+          "start_ns": 1493,
+          "end_ns": 507755517,
+          "cpu_ns": 302236344,
+          "queue_ns": 47086713,
+          "voluntary_ctxt_switches": 188,
+          "nonvoluntary_ctxt_switches": 95,
+          "SISMEMBER": {
+            "rps": 160965.8,
+            "avg_latency_ms": 0.06,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.071,
+            "p99_latency_ms": 0.543,
+            "max_latency_ms": 2.479
+          }
+        }
+      ],
+      "host_busy_fraction": 0.948339483394834
+    },
+    {
+      "round": 6,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "SADD",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 552597699,
+      "server": {
+        "cpu_ns": 242024957,
+        "queue_ns": 83766837,
+        "voluntary_ctxt_switches": 26614,
+        "nonvoluntary_ctxt_switches": 99
+      },
+      "clients": [
+        {
+          "start_ns": 1583,
+          "end_ns": 552597699,
+          "cpu_ns": 293567901,
+          "queue_ns": 52790514,
+          "voluntary_ctxt_switches": 221,
+          "nonvoluntary_ctxt_switches": 97,
+          "SADD": {
+            "rps": 146520.14,
+            "avg_latency_ms": 0.069,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.103,
+            "p99_latency_ms": 0.823,
+            "max_latency_ms": 3.087
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9847715736040609
+    },
+    {
+      "round": 6,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "SISMEMBER",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 529363647,
+      "server": {
+        "cpu_ns": 251260655,
+        "queue_ns": 53502971,
+        "voluntary_ctxt_switches": 30394,
+        "nonvoluntary_ctxt_switches": 63
+      },
+      "clients": [
+        {
+          "start_ns": 1714,
+          "end_ns": 529363647,
+          "cpu_ns": 297688511,
+          "queue_ns": 48297368,
+          "voluntary_ctxt_switches": 116,
+          "nonvoluntary_ctxt_switches": 122,
+          "SISMEMBER": {
+            "rps": 152671.77,
+            "avg_latency_ms": 0.062,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.663,
+            "max_latency_ms": 2.407
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9893930465527401
+    },
+    {
+      "round": 6,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "SADD",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 350506808,
+      "server": {
+        "cpu_ns": 202633968,
+        "queue_ns": 16953111,
+        "voluntary_ctxt_switches": 192,
+        "nonvoluntary_ctxt_switches": 44
+      },
+      "clients": [
+        {
+          "start_ns": 1373,
+          "end_ns": 350506808,
+          "cpu_ns": 182134467,
+          "queue_ns": 33637316,
+          "voluntary_ctxt_switches": 5942,
+          "nonvoluntary_ctxt_switches": 39,
+          "SADD": {
+            "rps": 233236.16,
+            "avg_latency_ms": 0.069,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.055,
+            "p95_latency_ms": 0.095,
+            "p99_latency_ms": 0.367,
+            "max_latency_ms": 2.191
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9858030168589175
+    },
+    {
+      "round": 6,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "SISMEMBER",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 340163357,
+      "server": {
+        "cpu_ns": 192928067,
+        "queue_ns": 19757616,
+        "voluntary_ctxt_switches": 179,
+        "nonvoluntary_ctxt_switches": 68
+      },
+      "clients": [
+        {
+          "start_ns": 1452,
+          "end_ns": 340163357,
+          "cpu_ns": 169580472,
+          "queue_ns": 38738450,
+          "voluntary_ctxt_switches": 4806,
+          "nonvoluntary_ctxt_switches": 197,
+          "SISMEMBER": {
+            "rps": 239520.97,
+            "avg_latency_ms": 0.067,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.055,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.351,
+            "max_latency_ms": 2.287
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9412844036697248
+    },
+    {
+      "round": 6,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "MSET",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 689034804,
+      "server": {
+        "cpu_ns": 439225764,
+        "queue_ns": 74642889,
+        "voluntary_ctxt_switches": 328,
+        "nonvoluntary_ctxt_switches": 225
+      },
+      "clients": [
+        {
+          "start_ns": 942,
+          "end_ns": 689034804,
+          "cpu_ns": 338431128,
+          "queue_ns": 61912114,
+          "voluntary_ctxt_switches": 6667,
+          "nonvoluntary_ctxt_switches": 113,
+          "MSET": {
+            "rps": 117302.05,
+            "avg_latency_ms": 0.122,
+            "min_latency_ms": 0.024,
+            "p50_latency_ms": 0.095,
+            "p95_latency_ms": 0.175,
+            "p99_latency_ms": 1.095,
+            "max_latency_ms": 4.855
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9800634345265066
+    },
+    {
+      "round": 6,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "MSET",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 642488862,
+      "server": {
+        "cpu_ns": 467662936,
+        "queue_ns": 44034985,
+        "voluntary_ctxt_switches": 108,
+        "nonvoluntary_ctxt_switches": 114
+      },
+      "clients": [
+        {
+          "start_ns": 1873,
+          "end_ns": 642488862,
+          "cpu_ns": 197388379,
+          "queue_ns": 33918184,
+          "voluntary_ctxt_switches": 7260,
+          "nonvoluntary_ctxt_switches": 72,
+          "MSET": {
+            "rps": 125588.7,
+            "avg_latency_ms": 0.127,
+            "min_latency_ms": 0.024,
+            "p50_latency_ms": 0.103,
+            "p95_latency_ms": 0.167,
+            "p99_latency_ms": 0.671,
+            "max_latency_ms": 2.711
+          }
+        }
+      ],
+      "host_busy_fraction": 0.968431277319087
+    },
+    {
+      "round": 6,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "MSET",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 406446435,
+      "server": {
+        "cpu_ns": 193879164,
+        "queue_ns": 33301852,
+        "voluntary_ctxt_switches": 219,
+        "nonvoluntary_ctxt_switches": 127
+      },
+      "clients": [
+        {
+          "start_ns": 1943,
+          "end_ns": 406446435,
+          "cpu_ns": 192735705,
+          "queue_ns": 76761163,
+          "voluntary_ctxt_switches": 11963,
+          "nonvoluntary_ctxt_switches": 97,
+          "MSET": {
+            "rps": 200000.0,
+            "avg_latency_ms": 0.08,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.055,
+            "p95_latency_ms": 0.119,
+            "p99_latency_ms": 0.895,
+            "max_latency_ms": 3.063
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9485801995395242
+    },
+    {
+      "round": 6,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "MSET",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 504265954,
+      "server": {
+        "cpu_ns": 264767402,
+        "queue_ns": 40646234,
+        "voluntary_ctxt_switches": 21520,
+        "nonvoluntary_ctxt_switches": 18
+      },
+      "clients": [
+        {
+          "start_ns": 1162,
+          "end_ns": 504265954,
+          "cpu_ns": 294579425,
+          "queue_ns": 39488729,
+          "voluntary_ctxt_switches": 75,
+          "nonvoluntary_ctxt_switches": 112,
+          "MSET": {
+            "rps": 160000.0,
+            "avg_latency_ms": 0.06,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.559,
+            "max_latency_ms": 3.799
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9758513931888545
+    },
+    {
+      "round": 6,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "SINTERCARD",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 340805513,
+      "server": {
+        "cpu_ns": 226401970,
+        "queue_ns": 5551671,
+        "voluntary_ctxt_switches": 72,
+        "nonvoluntary_ctxt_switches": 12
+      },
+      "clients": [
+        {
+          "start_ns": 1744,
+          "end_ns": 340805513,
+          "cpu_ns": 160371027,
+          "queue_ns": 24682733,
+          "voluntary_ctxt_switches": 5649,
+          "nonvoluntary_ctxt_switches": 52,
+          "SINTERCARD": {
+            "rps": 237388.72,
+            "avg_latency_ms": 0.067,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.063,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.143,
+            "max_latency_ms": 2.847
+          }
+        }
+      ],
+      "host_busy_fraction": 0.8340929808568824
+    },
+    {
+      "round": 6,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "SINTERCARD",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 488185453,
+      "server": {
+        "cpu_ns": 238973174,
+        "queue_ns": 34186866,
+        "voluntary_ctxt_switches": 23242,
+        "nonvoluntary_ctxt_switches": 32
+      },
+      "clients": [
+        {
+          "start_ns": 1413,
+          "end_ns": 488185453,
+          "cpu_ns": 275723243,
+          "queue_ns": 54670979,
+          "voluntary_ctxt_switches": 78,
+          "nonvoluntary_ctxt_switches": 133,
+          "SINTERCARD": {
+            "rps": 165975.11,
+            "avg_latency_ms": 0.057,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.599,
+            "max_latency_ms": 2.527
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9821200510855683
+    },
+    {
+      "round": 6,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "SINTERCARD",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 500037646,
+      "server": {
+        "cpu_ns": 264785770,
+        "queue_ns": 54102672,
+        "voluntary_ctxt_switches": 4673,
+        "nonvoluntary_ctxt_switches": 234
+      },
+      "clients": [
+        {
+          "start_ns": 1242,
+          "end_ns": 500037646,
+          "cpu_ns": 275751815,
+          "queue_ns": 66095399,
+          "voluntary_ctxt_switches": 595,
+          "nonvoluntary_ctxt_switches": 151,
+          "SINTERCARD": {
+            "rps": 161943.33,
+            "avg_latency_ms": 0.067,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.751,
+            "max_latency_ms": 2.679
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9762796504369539
+    },
+    {
+      "round": 6,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "SINTERCARD",
+      "generators": 1,
+      "seed": 242,
+      "wall_ns": 324895131,
+      "server": {
+        "cpu_ns": 160174918,
+        "queue_ns": 24812727,
+        "voluntary_ctxt_switches": 1754,
+        "nonvoluntary_ctxt_switches": 175
+      },
+      "clients": [
+        {
+          "start_ns": 1333,
+          "end_ns": 324895131,
+          "cpu_ns": 157549283,
+          "queue_ns": 53508315,
+          "voluntary_ctxt_switches": 2263,
+          "nonvoluntary_ctxt_switches": 159,
+          "SINTERCARD": {
+            "rps": 250783.69,
+            "avg_latency_ms": 0.064,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.111,
+            "p99_latency_ms": 0.439,
+            "max_latency_ms": 2.855
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9644913627639156
+    },
+    {
+      "round": 7,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "HSET",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 298731267,
+      "server": {
+        "cpu_ns": 151799923,
+        "queue_ns": 26613549,
+        "voluntary_ctxt_switches": 1025,
+        "nonvoluntary_ctxt_switches": 121
+      },
+      "clients": [
+        {
+          "start_ns": 1834,
+          "end_ns": 298731267,
+          "cpu_ns": 162131413,
+          "queue_ns": 22315762,
+          "voluntary_ctxt_switches": 2029,
+          "nonvoluntary_ctxt_switches": 41,
+          "HSET": {
+            "rps": 273037.53,
+            "avg_latency_ms": 0.059,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.415,
+            "max_latency_ms": 2.231
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9697286012526096
+    },
+    {
+      "round": 7,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "HGET",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 278715266,
+      "server": {
+        "cpu_ns": 146521813,
+        "queue_ns": 16691483,
+        "voluntary_ctxt_switches": 457,
+        "nonvoluntary_ctxt_switches": 54
+      },
+      "clients": [
+        {
+          "start_ns": 1132,
+          "end_ns": 278715266,
+          "cpu_ns": 152553068,
+          "queue_ns": 23222266,
+          "voluntary_ctxt_switches": 5581,
+          "nonvoluntary_ctxt_switches": 33,
+          "HGET": {
+            "rps": 296296.28,
+            "avg_latency_ms": 0.054,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.279,
+            "max_latency_ms": 2.151
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9608501118568232
+    },
+    {
+      "round": 7,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "HSET",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 461535166,
+      "server": {
+        "cpu_ns": 254744476,
+        "queue_ns": 47228138,
+        "voluntary_ctxt_switches": 6265,
+        "nonvoluntary_ctxt_switches": 32
+      },
+      "clients": [
+        {
+          "start_ns": 1193,
+          "end_ns": 461535166,
+          "cpu_ns": 277615047,
+          "queue_ns": 28620349,
+          "voluntary_ctxt_switches": 262,
+          "nonvoluntary_ctxt_switches": 90,
+          "HSET": {
+            "rps": 175054.7,
+            "avg_latency_ms": 0.058,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.599,
+            "max_latency_ms": 2.423
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9445571331981069
+    },
+    {
+      "round": 7,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "HGET",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 441738517,
+      "server": {
+        "cpu_ns": 246583437,
+        "queue_ns": 34106946,
+        "voluntary_ctxt_switches": 5716,
+        "nonvoluntary_ctxt_switches": 47
+      },
+      "clients": [
+        {
+          "start_ns": 1904,
+          "end_ns": 441738517,
+          "cpu_ns": 266668529,
+          "queue_ns": 37271080,
+          "voluntary_ctxt_switches": 808,
+          "nonvoluntary_ctxt_switches": 77,
+          "HGET": {
+            "rps": 183066.36,
+            "avg_latency_ms": 0.059,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.071,
+            "p99_latency_ms": 0.551,
+            "max_latency_ms": 3.191
+          }
+        }
+      ],
+      "host_busy_fraction": 0.944954128440367
+    },
+    {
+      "round": 7,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "HSET",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 464694066,
+      "server": {
+        "cpu_ns": 233381145,
+        "queue_ns": 32787034,
+        "voluntary_ctxt_switches": 28199,
+        "nonvoluntary_ctxt_switches": 7
+      },
+      "clients": [
+        {
+          "start_ns": 1292,
+          "end_ns": 464694066,
+          "cpu_ns": 268148638,
+          "queue_ns": 39146430,
+          "voluntary_ctxt_switches": 51,
+          "nonvoluntary_ctxt_switches": 140,
+          "HSET": {
+            "rps": 173535.8,
+            "avg_latency_ms": 0.054,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.055,
+            "p99_latency_ms": 0.439,
+            "max_latency_ms": 2.239
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9906103286384976
+    },
+    {
+      "round": 7,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "HGET",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 493540006,
+      "server": {
+        "cpu_ns": 237337845,
+        "queue_ns": 49904555,
+        "voluntary_ctxt_switches": 29228,
+        "nonvoluntary_ctxt_switches": 24
+      },
+      "clients": [
+        {
+          "start_ns": 1513,
+          "end_ns": 493540006,
+          "cpu_ns": 272474726,
+          "queue_ns": 43808070,
+          "voluntary_ctxt_switches": 76,
+          "nonvoluntary_ctxt_switches": 137,
+          "HGET": {
+            "rps": 163599.19,
+            "avg_latency_ms": 0.059,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.775,
+            "max_latency_ms": 2.375
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9810366624525917
+    },
+    {
+      "round": 7,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "HSET",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 344156223,
+      "server": {
+        "cpu_ns": 206460284,
+        "queue_ns": 12887946,
+        "voluntary_ctxt_switches": 84,
+        "nonvoluntary_ctxt_switches": 31
+      },
+      "clients": [
+        {
+          "start_ns": 1573,
+          "end_ns": 344156223,
+          "cpu_ns": 172654161,
+          "queue_ns": 37218196,
+          "voluntary_ctxt_switches": 6150,
+          "nonvoluntary_ctxt_switches": 102,
+          "HSET": {
+            "rps": 238805.97,
+            "avg_latency_ms": 0.067,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.055,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.239,
+            "max_latency_ms": 1.983
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9737556561085973
+    },
+    {
+      "round": 7,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "HGET",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 364121589,
+      "server": {
+        "cpu_ns": 205229455,
+        "queue_ns": 27024508,
+        "voluntary_ctxt_switches": 86,
+        "nonvoluntary_ctxt_switches": 68
+      },
+      "clients": [
+        {
+          "start_ns": 1583,
+          "end_ns": 364121589,
+          "cpu_ns": 172917341,
+          "queue_ns": 44543805,
+          "voluntary_ctxt_switches": 6697,
+          "nonvoluntary_ctxt_switches": 34,
+          "HGET": {
+            "rps": 222841.23,
+            "avg_latency_ms": 0.071,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.055,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.671,
+            "max_latency_ms": 2.183
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9897260273972602
+    },
+    {
+      "round": 7,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "SADD",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 507253744,
+      "server": {
+        "cpu_ns": 261985643,
+        "queue_ns": 49819678,
+        "voluntary_ctxt_switches": 12536,
+        "nonvoluntary_ctxt_switches": 36
+      },
+      "clients": [
+        {
+          "start_ns": 1463,
+          "end_ns": 507253744,
+          "cpu_ns": 287978634,
+          "queue_ns": 57184633,
+          "voluntary_ctxt_switches": 196,
+          "nonvoluntary_ctxt_switches": 104,
+          "SADD": {
+            "rps": 159045.72,
+            "avg_latency_ms": 0.063,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.071,
+            "p99_latency_ms": 0.719,
+            "max_latency_ms": 3.455
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9791026429010449
+    },
+    {
+      "round": 7,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "SISMEMBER",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 461805042,
+      "server": {
+        "cpu_ns": 250706819,
+        "queue_ns": 47442741,
+        "voluntary_ctxt_switches": 3683,
+        "nonvoluntary_ctxt_switches": 50
+      },
+      "clients": [
+        {
+          "start_ns": 1552,
+          "end_ns": 461805042,
+          "cpu_ns": 275576044,
+          "queue_ns": 37334502,
+          "voluntary_ctxt_switches": 147,
+          "nonvoluntary_ctxt_switches": 128,
+          "SISMEMBER": {
+            "rps": 174291.94,
+            "avg_latency_ms": 0.058,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.671,
+            "max_latency_ms": 2.751
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9878542510121457
+    },
+    {
+      "round": 7,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "SADD",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 337834785,
+      "server": {
+        "cpu_ns": 198704043,
+        "queue_ns": 17835645,
+        "voluntary_ctxt_switches": 95,
+        "nonvoluntary_ctxt_switches": 68
+      },
+      "clients": [
+        {
+          "start_ns": 1152,
+          "end_ns": 337834785,
+          "cpu_ns": 168639813,
+          "queue_ns": 29938703,
+          "voluntary_ctxt_switches": 6335,
+          "nonvoluntary_ctxt_switches": 40,
+          "SADD": {
+            "rps": 240963.86,
+            "avg_latency_ms": 0.066,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.055,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.215,
+            "max_latency_ms": 2.159
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9778801843317972
+    },
+    {
+      "round": 7,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "SISMEMBER",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 355267775,
+      "server": {
+        "cpu_ns": 197242873,
+        "queue_ns": 23623047,
+        "voluntary_ctxt_switches": 165,
+        "nonvoluntary_ctxt_switches": 70
+      },
+      "clients": [
+        {
+          "start_ns": 1402,
+          "end_ns": 355267775,
+          "cpu_ns": 175348731,
+          "queue_ns": 43841965,
+          "voluntary_ctxt_switches": 5918,
+          "nonvoluntary_ctxt_switches": 67,
+          "SISMEMBER": {
+            "rps": 227920.22,
+            "avg_latency_ms": 0.07,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.055,
+            "p95_latency_ms": 0.095,
+            "p99_latency_ms": 0.423,
+            "max_latency_ms": 3.223
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9912280701754386
+    },
+    {
+      "round": 7,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "SADD",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 306604238,
+      "server": {
+        "cpu_ns": 154569875,
+        "queue_ns": 24814456,
+        "voluntary_ctxt_switches": 2084,
+        "nonvoluntary_ctxt_switches": 90
+      },
+      "clients": [
+        {
+          "start_ns": 1553,
+          "end_ns": 306604238,
+          "cpu_ns": 157130643,
+          "queue_ns": 32603600,
+          "voluntary_ctxt_switches": 1847,
+          "nonvoluntary_ctxt_switches": 79,
+          "SADD": {
+            "rps": 266666.66,
+            "avg_latency_ms": 0.06,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.367,
+            "max_latency_ms": 2.343
+          }
+        }
+      ],
+      "host_busy_fraction": 0.982706002034588
+    },
+    {
+      "round": 7,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "SISMEMBER",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 283478729,
+      "server": {
+        "cpu_ns": 152938213,
+        "queue_ns": 19582894,
+        "voluntary_ctxt_switches": 1652,
+        "nonvoluntary_ctxt_switches": 47
+      },
+      "clients": [
+        {
+          "start_ns": 1312,
+          "end_ns": 283478729,
+          "cpu_ns": 153904773,
+          "queue_ns": 21284689,
+          "voluntary_ctxt_switches": 770,
+          "nonvoluntary_ctxt_switches": 49,
+          "SISMEMBER": {
+            "rps": 285714.28,
+            "avg_latency_ms": 0.056,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.167,
+            "max_latency_ms": 2.655
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9867986798679867
+    },
+    {
+      "round": 7,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "SADD",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 507571721,
+      "server": {
+        "cpu_ns": 250336061,
+        "queue_ns": 35379629,
+        "voluntary_ctxt_switches": 33459,
+        "nonvoluntary_ctxt_switches": 7
+      },
+      "clients": [
+        {
+          "start_ns": 1042,
+          "end_ns": 507571721,
+          "cpu_ns": 289595087,
+          "queue_ns": 43931189,
+          "voluntary_ctxt_switches": 58,
+          "nonvoluntary_ctxt_switches": 149,
+          "SADD": {
+            "rps": 159045.72,
+            "avg_latency_ms": 0.058,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.575,
+            "max_latency_ms": 2.047
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9858635525507068
+    },
+    {
+      "round": 7,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "SISMEMBER",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 501656084,
+      "server": {
+        "cpu_ns": 238209697,
+        "queue_ns": 46002236,
+        "voluntary_ctxt_switches": 30964,
+        "nonvoluntary_ctxt_switches": 38
+      },
+      "clients": [
+        {
+          "start_ns": 1393,
+          "end_ns": 501656084,
+          "cpu_ns": 285253809,
+          "queue_ns": 45417184,
+          "voluntary_ctxt_switches": 73,
+          "nonvoluntary_ctxt_switches": 105,
+          "SISMEMBER": {
+            "rps": 161290.33,
+            "avg_latency_ms": 0.059,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.615,
+            "max_latency_ms": 2.431
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9856787048567871
+    },
+    {
+      "round": 7,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "MSET",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 524620299,
+      "server": {
+        "cpu_ns": 386001505,
+        "queue_ns": 16489453,
+        "voluntary_ctxt_switches": 84,
+        "nonvoluntary_ctxt_switches": 83
+      },
+      "clients": [
+        {
+          "start_ns": 1082,
+          "end_ns": 524620299,
+          "cpu_ns": 170134734,
+          "queue_ns": 32644497,
+          "voluntary_ctxt_switches": 6997,
+          "nonvoluntary_ctxt_switches": 16,
+          "MSET": {
+            "rps": 153550.86,
+            "avg_latency_ms": 0.104,
+            "min_latency_ms": 0.024,
+            "p50_latency_ms": 0.087,
+            "p95_latency_ms": 0.151,
+            "p99_latency_ms": 0.415,
+            "max_latency_ms": 1.999
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9672813801308745
+    },
+    {
+      "round": 7,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "MSET",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 454264004,
+      "server": {
+        "cpu_ns": 235661388,
+        "queue_ns": 35810856,
+        "voluntary_ctxt_switches": 22413,
+        "nonvoluntary_ctxt_switches": 142
+      },
+      "clients": [
+        {
+          "start_ns": 1433,
+          "end_ns": 454264004,
+          "cpu_ns": 275834382,
+          "queue_ns": 28185647,
+          "voluntary_ctxt_switches": 111,
+          "nonvoluntary_ctxt_switches": 108,
+          "MSET": {
+            "rps": 177777.78,
+            "avg_latency_ms": 0.054,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.463,
+            "max_latency_ms": 2.263
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9772883688919477
+    },
+    {
+      "round": 7,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "MSET",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 594762553,
+      "server": {
+        "cpu_ns": 395423463,
+        "queue_ns": 39051531,
+        "voluntary_ctxt_switches": 355,
+        "nonvoluntary_ctxt_switches": 155
+      },
+      "clients": [
+        {
+          "start_ns": 1943,
+          "end_ns": 594762553,
+          "cpu_ns": 322061103,
+          "queue_ns": 52358353,
+          "voluntary_ctxt_switches": 5882,
+          "nonvoluntary_ctxt_switches": 79,
+          "MSET": {
+            "rps": 135593.22,
+            "avg_latency_ms": 0.103,
+            "min_latency_ms": 0.024,
+            "p50_latency_ms": 0.087,
+            "p95_latency_ms": 0.175,
+            "p99_latency_ms": 0.711,
+            "max_latency_ms": 1.927
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9685699319015191
+    },
+    {
+      "round": 7,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "MSET",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 305466311,
+      "server": {
+        "cpu_ns": 174682257,
+        "queue_ns": 17576225,
+        "voluntary_ctxt_switches": 207,
+        "nonvoluntary_ctxt_switches": 55
+      },
+      "clients": [
+        {
+          "start_ns": 1352,
+          "end_ns": 305466311,
+          "cpu_ns": 173272363,
+          "queue_ns": 23946155,
+          "voluntary_ctxt_switches": 2868,
+          "nonvoluntary_ctxt_switches": 98,
+          "MSET": {
+            "rps": 265780.72,
+            "avg_latency_ms": 0.06,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.055,
+            "p95_latency_ms": 0.103,
+            "p99_latency_ms": 0.231,
+            "max_latency_ms": 1.655
+          }
+        }
+      ],
+      "host_busy_fraction": 0.982635342185904
+    },
+    {
+      "round": 7,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "SINTERCARD",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 514915699,
+      "server": {
+        "cpu_ns": 253614739,
+        "queue_ns": 40198010,
+        "voluntary_ctxt_switches": 31131,
+        "nonvoluntary_ctxt_switches": 28
+      },
+      "clients": [
+        {
+          "start_ns": 1433,
+          "end_ns": 514915699,
+          "cpu_ns": 291080718,
+          "queue_ns": 42846552,
+          "voluntary_ctxt_switches": 64,
+          "nonvoluntary_ctxt_switches": 114,
+          "SINTERCARD": {
+            "rps": 157790.92,
+            "avg_latency_ms": 0.059,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.559,
+            "max_latency_ms": 2.943
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9653916211293261
+    },
+    {
+      "round": 7,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "SINTERCARD",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 272503593,
+      "server": {
+        "cpu_ns": 159352447,
+        "queue_ns": 6833584,
+        "voluntary_ctxt_switches": 47,
+        "nonvoluntary_ctxt_switches": 133
+      },
+      "clients": [
+        {
+          "start_ns": 1553,
+          "end_ns": 272503593,
+          "cpu_ns": 164541908,
+          "queue_ns": 12187400,
+          "voluntary_ctxt_switches": 2384,
+          "nonvoluntary_ctxt_switches": 30,
+          "SINTERCARD": {
+            "rps": 297397.78,
+            "avg_latency_ms": 0.054,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.095,
+            "p99_latency_ms": 0.111,
+            "max_latency_ms": 1.711
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9691075514874142
+    },
+    {
+      "round": 7,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "SINTERCARD",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 333726431,
+      "server": {
+        "cpu_ns": 222708509,
+        "queue_ns": 3461522,
+        "voluntary_ctxt_switches": 90,
+        "nonvoluntary_ctxt_switches": 11
+      },
+      "clients": [
+        {
+          "start_ns": 1363,
+          "end_ns": 333726431,
+          "cpu_ns": 157695569,
+          "queue_ns": 25904069,
+          "voluntary_ctxt_switches": 6116,
+          "nonvoluntary_ctxt_switches": 47,
+          "SINTERCARD": {
+            "rps": 242424.23,
+            "avg_latency_ms": 0.066,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.063,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.151,
+            "max_latency_ms": 1.815
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9144186046511628
+    },
+    {
+      "round": 7,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "SINTERCARD",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 481305805,
+      "server": {
+        "cpu_ns": 277283592,
+        "queue_ns": 44223111,
+        "voluntary_ctxt_switches": 1798,
+        "nonvoluntary_ctxt_switches": 61
+      },
+      "clients": [
+        {
+          "start_ns": 1493,
+          "end_ns": 481305805,
+          "cpu_ns": 286692763,
+          "queue_ns": 44152129,
+          "voluntary_ctxt_switches": 818,
+          "nonvoluntary_ctxt_switches": 101,
+          "SINTERCARD": {
+            "rps": 168421.06,
+            "avg_latency_ms": 0.065,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.079,
+            "p99_latency_ms": 0.711,
+            "max_latency_ms": 2.015
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9792746113989638
+    },
+    {
+      "round": 7,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "SET",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 466026828,
+      "server": {
+        "cpu_ns": 230720380,
+        "queue_ns": 32729540,
+        "voluntary_ctxt_switches": 34648,
+        "nonvoluntary_ctxt_switches": 14
+      },
+      "clients": [
+        {
+          "start_ns": 1753,
+          "end_ns": 466026828,
+          "cpu_ns": 276199757,
+          "queue_ns": 29352950,
+          "voluntary_ctxt_switches": 55,
+          "nonvoluntary_ctxt_switches": 67,
+          "SET": {
+            "rps": 173160.17,
+            "avg_latency_ms": 0.054,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.055,
+            "p99_latency_ms": 0.455,
+            "max_latency_ms": 2.351
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9758713136729222
+    },
+    {
+      "round": 7,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "GET",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 480328209,
+      "server": {
+        "cpu_ns": 240511047,
+        "queue_ns": 32785757,
+        "voluntary_ctxt_switches": 31649,
+        "nonvoluntary_ctxt_switches": 17
+      },
+      "clients": [
+        {
+          "start_ns": 1302,
+          "end_ns": 480328209,
+          "cpu_ns": 281020853,
+          "queue_ns": 35702718,
+          "voluntary_ctxt_switches": 66,
+          "nonvoluntary_ctxt_switches": 104,
+          "GET": {
+            "rps": 168067.22,
+            "avg_latency_ms": 0.056,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.463,
+            "max_latency_ms": 2.287
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9857050032488629
+    },
+    {
+      "round": 7,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "SET",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 283826923,
+      "server": {
+        "cpu_ns": 153400204,
+        "queue_ns": 18602690,
+        "voluntary_ctxt_switches": 709,
+        "nonvoluntary_ctxt_switches": 33
+      },
+      "clients": [
+        {
+          "start_ns": 1442,
+          "end_ns": 283826923,
+          "cpu_ns": 153713300,
+          "queue_ns": 23742933,
+          "voluntary_ctxt_switches": 51,
+          "nonvoluntary_ctxt_switches": 233,
+          "SET": {
+            "rps": 286738.34,
+            "avg_latency_ms": 0.056,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.279,
+            "max_latency_ms": 2.359
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9911797133406836
+    },
+    {
+      "round": 7,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "GET",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 277425474,
+      "server": {
+        "cpu_ns": 152010948,
+        "queue_ns": 19216669,
+        "voluntary_ctxt_switches": 6091,
+        "nonvoluntary_ctxt_switches": 22
+      },
+      "clients": [
+        {
+          "start_ns": 1433,
+          "end_ns": 277425474,
+          "cpu_ns": 146354797,
+          "queue_ns": 19753997,
+          "voluntary_ctxt_switches": 1554,
+          "nonvoluntary_ctxt_switches": 64,
+          "GET": {
+            "rps": 291970.81,
+            "avg_latency_ms": 0.055,
+            "min_latency_ms": 0.0,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.143,
+            "max_latency_ms": 1.879
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9584269662921349
+    },
+    {
+      "round": 7,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "SET",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 328696437,
+      "server": {
+        "cpu_ns": 211800987,
+        "queue_ns": 14573741,
+        "voluntary_ctxt_switches": 85,
+        "nonvoluntary_ctxt_switches": 53
+      },
+      "clients": [
+        {
+          "start_ns": 1523,
+          "end_ns": 328696437,
+          "cpu_ns": 161863897,
+          "queue_ns": 20590392,
+          "voluntary_ctxt_switches": 4459,
+          "nonvoluntary_ctxt_switches": 39,
+          "SET": {
+            "rps": 246913.58,
+            "avg_latency_ms": 0.065,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.063,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.167,
+            "max_latency_ms": 2.703
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9478178368121443
+    },
+    {
+      "round": 7,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "GET",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 339433185,
+      "server": {
+        "cpu_ns": 212072128,
+        "queue_ns": 17869194,
+        "voluntary_ctxt_switches": 73,
+        "nonvoluntary_ctxt_switches": 39
+      },
+      "clients": [
+        {
+          "start_ns": 1412,
+          "end_ns": 339433185,
+          "cpu_ns": 167325300,
+          "queue_ns": 19297359,
+          "voluntary_ctxt_switches": 6211,
+          "nonvoluntary_ctxt_switches": 13,
+          "GET": {
+            "rps": 239520.97,
+            "avg_latency_ms": 0.067,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.063,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.127,
+            "max_latency_ms": 2.887
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9650735294117647
+    },
+    {
+      "round": 7,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "SET",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 471010816,
+      "server": {
+        "cpu_ns": 274099029,
+        "queue_ns": 30902829,
+        "voluntary_ctxt_switches": 2955,
+        "nonvoluntary_ctxt_switches": 22
+      },
+      "clients": [
+        {
+          "start_ns": 1483,
+          "end_ns": 471010816,
+          "cpu_ns": 291846515,
+          "queue_ns": 44255206,
+          "voluntary_ctxt_switches": 152,
+          "nonvoluntary_ctxt_switches": 118,
+          "SET": {
+            "rps": 171673.83,
+            "avg_latency_ms": 0.058,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.559,
+            "max_latency_ms": 2.511
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9735274652547982
+    },
+    {
+      "round": 7,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "GET",
+      "generators": 1,
+      "seed": 276,
+      "wall_ns": 459965318,
+      "server": {
+        "cpu_ns": 260358596,
+        "queue_ns": 35335723,
+        "voluntary_ctxt_switches": 2583,
+        "nonvoluntary_ctxt_switches": 20
+      },
+      "clients": [
+        {
+          "start_ns": 1313,
+          "end_ns": 459965318,
+          "cpu_ns": 275131895,
+          "queue_ns": 40017201,
+          "voluntary_ctxt_switches": 1502,
+          "nonvoluntary_ctxt_switches": 88,
+          "GET": {
+            "rps": 176600.44,
+            "avg_latency_ms": 0.063,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.079,
+            "p99_latency_ms": 0.607,
+            "max_latency_ms": 2.687
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9606779661016949
+    },
+    {
+      "round": 8,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "SADD",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 327015941,
+      "server": {
+        "cpu_ns": 195738602,
+        "queue_ns": 18870035,
+        "voluntary_ctxt_switches": 92,
+        "nonvoluntary_ctxt_switches": 47
+      },
+      "clients": [
+        {
+          "start_ns": 1242,
+          "end_ns": 327015941,
+          "cpu_ns": 158677584,
+          "queue_ns": 22681763,
+          "voluntary_ctxt_switches": 6185,
+          "nonvoluntary_ctxt_switches": 35,
+          "SADD": {
+            "rps": 247678.02,
+            "avg_latency_ms": 0.065,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.055,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.159,
+            "max_latency_ms": 2.983
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9533777354900095
+    },
+    {
+      "round": 8,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "SISMEMBER",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 311266691,
+      "server": {
+        "cpu_ns": 192510724,
+        "queue_ns": 9894682,
+        "voluntary_ctxt_switches": 91,
+        "nonvoluntary_ctxt_switches": 39
+      },
+      "clients": [
+        {
+          "start_ns": 1623,
+          "end_ns": 311266691,
+          "cpu_ns": 164536904,
+          "queue_ns": 19708594,
+          "voluntary_ctxt_switches": 5413,
+          "nonvoluntary_ctxt_switches": 24,
+          "SISMEMBER": {
+            "rps": 260586.31,
+            "avg_latency_ms": 0.061,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.055,
+            "p95_latency_ms": 0.079,
+            "p99_latency_ms": 0.151,
+            "max_latency_ms": 2.647
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9679037111334002
+    },
+    {
+      "round": 8,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "SADD",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 465422784,
+      "server": {
+        "cpu_ns": 227647599,
+        "queue_ns": 36904523,
+        "voluntary_ctxt_switches": 32716,
+        "nonvoluntary_ctxt_switches": 122
+      },
+      "clients": [
+        {
+          "start_ns": 1072,
+          "end_ns": 465422784,
+          "cpu_ns": 270319085,
+          "queue_ns": 33884508,
+          "voluntary_ctxt_switches": 77,
+          "nonvoluntary_ctxt_switches": 85,
+          "SADD": {
+            "rps": 173535.8,
+            "avg_latency_ms": 0.054,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.527,
+            "max_latency_ms": 2.839
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9483914209115282
+    },
+    {
+      "round": 8,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "SISMEMBER",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 441021590,
+      "server": {
+        "cpu_ns": 221662394,
+        "queue_ns": 28039161,
+        "voluntary_ctxt_switches": 28500,
+        "nonvoluntary_ctxt_switches": 10
+      },
+      "clients": [
+        {
+          "start_ns": 1242,
+          "end_ns": 441021590,
+          "cpu_ns": 261077163,
+          "queue_ns": 32522121,
+          "voluntary_ctxt_switches": 76,
+          "nonvoluntary_ctxt_switches": 69,
+          "SISMEMBER": {
+            "rps": 182648.41,
+            "avg_latency_ms": 0.051,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.487,
+            "max_latency_ms": 2.063
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9428772919605077
+    },
+    {
+      "round": 8,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "SADD",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 507586207,
+      "server": {
+        "cpu_ns": 275402689,
+        "queue_ns": 51279271,
+        "voluntary_ctxt_switches": 8622,
+        "nonvoluntary_ctxt_switches": 24
+      },
+      "clients": [
+        {
+          "start_ns": 1984,
+          "end_ns": 507586207,
+          "cpu_ns": 298065130,
+          "queue_ns": 41746462,
+          "voluntary_ctxt_switches": 107,
+          "nonvoluntary_ctxt_switches": 117,
+          "SADD": {
+            "rps": 160000.0,
+            "avg_latency_ms": 0.062,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.655,
+            "max_latency_ms": 2.711
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9729064039408867
+    },
+    {
+      "round": 8,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "SISMEMBER",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 454533118,
+      "server": {
+        "cpu_ns": 252167138,
+        "queue_ns": 33595733,
+        "voluntary_ctxt_switches": 11334,
+        "nonvoluntary_ctxt_switches": 65
+      },
+      "clients": [
+        {
+          "start_ns": 1293,
+          "end_ns": 454533118,
+          "cpu_ns": 275874221,
+          "queue_ns": 33781438,
+          "voluntary_ctxt_switches": 450,
+          "nonvoluntary_ctxt_switches": 74,
+          "SISMEMBER": {
+            "rps": 177777.78,
+            "avg_latency_ms": 0.057,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.071,
+            "p99_latency_ms": 0.511,
+            "max_latency_ms": 3.071
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9554183813443072
+    },
+    {
+      "round": 8,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "SADD",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 295370215,
+      "server": {
+        "cpu_ns": 151723703,
+        "queue_ns": 20851164,
+        "voluntary_ctxt_switches": 260,
+        "nonvoluntary_ctxt_switches": 80
+      },
+      "clients": [
+        {
+          "start_ns": 1252,
+          "end_ns": 295370215,
+          "cpu_ns": 156547068,
+          "queue_ns": 30603265,
+          "voluntary_ctxt_switches": 2473,
+          "nonvoluntary_ctxt_switches": 44,
+          "SADD": {
+            "rps": 274914.09,
+            "avg_latency_ms": 0.058,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.415,
+            "max_latency_ms": 2.183
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9736286919831224
+    },
+    {
+      "round": 8,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "SISMEMBER",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 300889588,
+      "server": {
+        "cpu_ns": 156495969,
+        "queue_ns": 30115628,
+        "voluntary_ctxt_switches": 3307,
+        "nonvoluntary_ctxt_switches": 75
+      },
+      "clients": [
+        {
+          "start_ns": 1863,
+          "end_ns": 300889588,
+          "cpu_ns": 154497596,
+          "queue_ns": 25570222,
+          "voluntary_ctxt_switches": 611,
+          "nonvoluntary_ctxt_switches": 76,
+          "SISMEMBER": {
+            "rps": 271186.44,
+            "avg_latency_ms": 0.059,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.295,
+            "max_latency_ms": 3.215
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9824198552223371
+    },
+    {
+      "round": 8,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "MSET",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 478426899,
+      "server": {
+        "cpu_ns": 247721423,
+        "queue_ns": 41151226,
+        "voluntary_ctxt_switches": 21734,
+        "nonvoluntary_ctxt_switches": 194
+      },
+      "clients": [
+        {
+          "start_ns": 1442,
+          "end_ns": 478426899,
+          "cpu_ns": 281880605,
+          "queue_ns": 35536455,
+          "voluntary_ctxt_switches": 86,
+          "nonvoluntary_ctxt_switches": 143,
+          "MSET": {
+            "rps": 169133.2,
+            "avg_latency_ms": 0.056,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.543,
+            "max_latency_ms": 1.831
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9706840390879479
+    },
+    {
+      "round": 8,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "MSET",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 331527992,
+      "server": {
+        "cpu_ns": 185245401,
+        "queue_ns": 21702263,
+        "voluntary_ctxt_switches": 501,
+        "nonvoluntary_ctxt_switches": 86
+      },
+      "clients": [
+        {
+          "start_ns": 1413,
+          "end_ns": 331527992,
+          "cpu_ns": 184611540,
+          "queue_ns": 24472718,
+          "voluntary_ctxt_switches": 7664,
+          "nonvoluntary_ctxt_switches": 114,
+          "MSET": {
+            "rps": 245398.77,
+            "avg_latency_ms": 0.065,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.055,
+            "p95_latency_ms": 0.111,
+            "p99_latency_ms": 0.295,
+            "max_latency_ms": 1.831
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9698965192850423
+    },
+    {
+      "round": 8,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "MSET",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 602214454,
+      "server": {
+        "cpu_ns": 437648075,
+        "queue_ns": 33879454,
+        "voluntary_ctxt_switches": 95,
+        "nonvoluntary_ctxt_switches": 91
+      },
+      "clients": [
+        {
+          "start_ns": 1393,
+          "end_ns": 602214454,
+          "cpu_ns": 186180742,
+          "queue_ns": 35620382,
+          "voluntary_ctxt_switches": 7226,
+          "nonvoluntary_ctxt_switches": 67,
+          "MSET": {
+            "rps": 134003.34,
+            "avg_latency_ms": 0.119,
+            "min_latency_ms": 0.024,
+            "p50_latency_ms": 0.103,
+            "p95_latency_ms": 0.159,
+            "p99_latency_ms": 0.567,
+            "max_latency_ms": 2.983
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9679089026915114
+    },
+    {
+      "round": 8,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "MSET",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 652173893,
+      "server": {
+        "cpu_ns": 441090789,
+        "queue_ns": 31300333,
+        "voluntary_ctxt_switches": 292,
+        "nonvoluntary_ctxt_switches": 273
+      },
+      "clients": [
+        {
+          "start_ns": 1783,
+          "end_ns": 652173893,
+          "cpu_ns": 323542879,
+          "queue_ns": 68188085,
+          "voluntary_ctxt_switches": 7333,
+          "nonvoluntary_ctxt_switches": 139,
+          "MSET": {
+            "rps": 123839.01,
+            "avg_latency_ms": 0.116,
+            "min_latency_ms": 0.024,
+            "p50_latency_ms": 0.095,
+            "p95_latency_ms": 0.159,
+            "p99_latency_ms": 0.887,
+            "max_latency_ms": 2.119
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9296987087517934
+    },
+    {
+      "round": 8,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "SINTERCARD",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 290750091,
+      "server": {
+        "cpu_ns": 162456913,
+        "queue_ns": 14589206,
+        "voluntary_ctxt_switches": 772,
+        "nonvoluntary_ctxt_switches": 43
+      },
+      "clients": [
+        {
+          "start_ns": 1342,
+          "end_ns": 290750091,
+          "cpu_ns": 163603955,
+          "queue_ns": 21097934,
+          "voluntary_ctxt_switches": 665,
+          "nonvoluntary_ctxt_switches": 55,
+          "SINTERCARD": {
+            "rps": 279720.28,
+            "avg_latency_ms": 0.057,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.095,
+            "p99_latency_ms": 0.159,
+            "max_latency_ms": 2.231
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9732334047109208
+    },
+    {
+      "round": 8,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "SINTERCARD",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 479825595,
+      "server": {
+        "cpu_ns": 280146487,
+        "queue_ns": 36376889,
+        "voluntary_ctxt_switches": 1741,
+        "nonvoluntary_ctxt_switches": 59
+      },
+      "clients": [
+        {
+          "start_ns": 1332,
+          "end_ns": 479825595,
+          "cpu_ns": 292501117,
+          "queue_ns": 43095255,
+          "voluntary_ctxt_switches": 743,
+          "nonvoluntary_ctxt_switches": 104,
+          "SINTERCARD": {
+            "rps": 168421.06,
+            "avg_latency_ms": 0.064,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.631,
+            "max_latency_ms": 1.975
+          }
+        }
+      ],
+      "host_busy_fraction": 0.973975276512687
+    },
+    {
+      "round": 8,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "SINTERCARD",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 469759616,
+      "server": {
+        "cpu_ns": 238103895,
+        "queue_ns": 31634283,
+        "voluntary_ctxt_switches": 26101,
+        "nonvoluntary_ctxt_switches": 6
+      },
+      "clients": [
+        {
+          "start_ns": 1423,
+          "end_ns": 469759616,
+          "cpu_ns": 275070302,
+          "queue_ns": 37052375,
+          "voluntary_ctxt_switches": 63,
+          "nonvoluntary_ctxt_switches": 81,
+          "SINTERCARD": {
+            "rps": 172413.8,
+            "avg_latency_ms": 0.055,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.479,
+            "max_latency_ms": 1.991
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9581673306772909
+    },
+    {
+      "round": 8,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "SINTERCARD",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 381303938,
+      "server": {
+        "cpu_ns": 225186968,
+        "queue_ns": 32116898,
+        "voluntary_ctxt_switches": 109,
+        "nonvoluntary_ctxt_switches": 110
+      },
+      "clients": [
+        {
+          "start_ns": 1162,
+          "end_ns": 381303938,
+          "cpu_ns": 169858223,
+          "queue_ns": 40447226,
+          "voluntary_ctxt_switches": 4726,
+          "nonvoluntary_ctxt_switches": 60,
+          "SINTERCARD": {
+            "rps": 212765.97,
+            "avg_latency_ms": 0.075,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.063,
+            "p95_latency_ms": 0.103,
+            "p99_latency_ms": 0.647,
+            "max_latency_ms": 4.863
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9664484451718495
+    },
+    {
+      "round": 8,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "SET",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 289288977,
+      "server": {
+        "cpu_ns": 154741436,
+        "queue_ns": 18706483,
+        "voluntary_ctxt_switches": 156,
+        "nonvoluntary_ctxt_switches": 45
+      },
+      "clients": [
+        {
+          "start_ns": 1312,
+          "end_ns": 289288977,
+          "cpu_ns": 158668563,
+          "queue_ns": 21806821,
+          "voluntary_ctxt_switches": 4429,
+          "nonvoluntary_ctxt_switches": 62,
+          "SET": {
+            "rps": 282685.53,
+            "avg_latency_ms": 0.057,
+            "min_latency_ms": 0.0,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.167,
+            "max_latency_ms": 2.519
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9654800431499461
+    },
+    {
+      "round": 8,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "GET",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 290020762,
+      "server": {
+        "cpu_ns": 151739426,
+        "queue_ns": 21718362,
+        "voluntary_ctxt_switches": 303,
+        "nonvoluntary_ctxt_switches": 55
+      },
+      "clients": [
+        {
+          "start_ns": 1643,
+          "end_ns": 290020762,
+          "cpu_ns": 157038115,
+          "queue_ns": 22631062,
+          "voluntary_ctxt_switches": 3392,
+          "nonvoluntary_ctxt_switches": 78,
+          "GET": {
+            "rps": 281690.12,
+            "avg_latency_ms": 0.057,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.231,
+            "max_latency_ms": 1.951
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9635193133047211
+    },
+    {
+      "round": 8,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "SET",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 475919552,
+      "server": {
+        "cpu_ns": 268899320,
+        "queue_ns": 37163971,
+        "voluntary_ctxt_switches": 3287,
+        "nonvoluntary_ctxt_switches": 67
+      },
+      "clients": [
+        {
+          "start_ns": 1784,
+          "end_ns": 475919552,
+          "cpu_ns": 282367117,
+          "queue_ns": 49042592,
+          "voluntary_ctxt_switches": 1157,
+          "nonvoluntary_ctxt_switches": 173,
+          "SET": {
+            "rps": 169851.39,
+            "avg_latency_ms": 0.066,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.095,
+            "p99_latency_ms": 0.655,
+            "max_latency_ms": 1.607
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9515389652914211
+    },
+    {
+      "round": 8,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "GET",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 484605239,
+      "server": {
+        "cpu_ns": 278009311,
+        "queue_ns": 44048543,
+        "voluntary_ctxt_switches": 2965,
+        "nonvoluntary_ctxt_switches": 112
+      },
+      "clients": [
+        {
+          "start_ns": 1332,
+          "end_ns": 484605239,
+          "cpu_ns": 291509433,
+          "queue_ns": 39339669,
+          "voluntary_ctxt_switches": 811,
+          "nonvoluntary_ctxt_switches": 82,
+          "GET": {
+            "rps": 167014.61,
+            "avg_latency_ms": 0.065,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.079,
+            "p99_latency_ms": 0.743,
+            "max_latency_ms": 1.991
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9357739242132306
+    },
+    {
+      "round": 8,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "SET",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 501496162,
+      "server": {
+        "cpu_ns": 228632201,
+        "queue_ns": 55117791,
+        "voluntary_ctxt_switches": 30083,
+        "nonvoluntary_ctxt_switches": 90
+      },
+      "clients": [
+        {
+          "start_ns": 1322,
+          "end_ns": 501496162,
+          "cpu_ns": 284998920,
+          "queue_ns": 45300199,
+          "voluntary_ctxt_switches": 130,
+          "nonvoluntary_ctxt_switches": 162,
+          "SET": {
+            "rps": 161616.16,
+            "avg_latency_ms": 0.06,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.703,
+            "max_latency_ms": 3.151
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9334577114427861
+    },
+    {
+      "round": 8,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "GET",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 510683100,
+      "server": {
+        "cpu_ns": 241487025,
+        "queue_ns": 47733559,
+        "voluntary_ctxt_switches": 31998,
+        "nonvoluntary_ctxt_switches": 35
+      },
+      "clients": [
+        {
+          "start_ns": 1723,
+          "end_ns": 510683100,
+          "cpu_ns": 285600179,
+          "queue_ns": 48237878,
+          "voluntary_ctxt_switches": 129,
+          "nonvoluntary_ctxt_switches": 147,
+          "GET": {
+            "rps": 158415.84,
+            "avg_latency_ms": 0.06,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.071,
+            "p99_latency_ms": 0.631,
+            "max_latency_ms": 2.783
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9329268292682927
+    },
+    {
+      "round": 8,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "SET",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 401089045,
+      "server": {
+        "cpu_ns": 220984942,
+        "queue_ns": 44689531,
+        "voluntary_ctxt_switches": 188,
+        "nonvoluntary_ctxt_switches": 219
+      },
+      "clients": [
+        {
+          "start_ns": 1142,
+          "end_ns": 401089045,
+          "cpu_ns": 169222037,
+          "queue_ns": 41830377,
+          "voluntary_ctxt_switches": 5985,
+          "nonvoluntary_ctxt_switches": 65,
+          "SET": {
+            "rps": 203562.34,
+            "avg_latency_ms": 0.078,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.063,
+            "p95_latency_ms": 0.111,
+            "p99_latency_ms": 0.623,
+            "max_latency_ms": 3.023
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9440993788819876
+    },
+    {
+      "round": 8,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "GET",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 365004275,
+      "server": {
+        "cpu_ns": 229291744,
+        "queue_ns": 16989792,
+        "voluntary_ctxt_switches": 121,
+        "nonvoluntary_ctxt_switches": 52
+      },
+      "clients": [
+        {
+          "start_ns": 1272,
+          "end_ns": 365004275,
+          "cpu_ns": 177714187,
+          "queue_ns": 27568673,
+          "voluntary_ctxt_switches": 6524,
+          "nonvoluntary_ctxt_switches": 83,
+          "GET": {
+            "rps": 221606.64,
+            "avg_latency_ms": 0.072,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.063,
+            "p95_latency_ms": 0.103,
+            "p99_latency_ms": 0.271,
+            "max_latency_ms": 1.991
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9700854700854701
+    },
+    {
+      "round": 8,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "HSET",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 514720380,
+      "server": {
+        "cpu_ns": 271950671,
+        "queue_ns": 58883948,
+        "voluntary_ctxt_switches": 10061,
+        "nonvoluntary_ctxt_switches": 57
+      },
+      "clients": [
+        {
+          "start_ns": 1773,
+          "end_ns": 514720380,
+          "cpu_ns": 293052575,
+          "queue_ns": 53387981,
+          "voluntary_ctxt_switches": 419,
+          "nonvoluntary_ctxt_switches": 119,
+          "HSET": {
+            "rps": 158102.77,
+            "avg_latency_ms": 0.066,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.079,
+            "p99_latency_ms": 0.879,
+            "max_latency_ms": 2.759
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9381443298969072
+    },
+    {
+      "round": 8,
+      "name": "Redis",
+      "mode": "stock",
+      "command": "HGET",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 478948628,
+      "server": {
+        "cpu_ns": 265765068,
+        "queue_ns": 46132896,
+        "voluntary_ctxt_switches": 8223,
+        "nonvoluntary_ctxt_switches": 79
+      },
+      "clients": [
+        {
+          "start_ns": 1272,
+          "end_ns": 478948628,
+          "cpu_ns": 289557019,
+          "queue_ns": 30791479,
+          "voluntary_ctxt_switches": 447,
+          "nonvoluntary_ctxt_switches": 104,
+          "HGET": {
+            "rps": 168776.38,
+            "avg_latency_ms": 0.061,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.079,
+            "p99_latency_ms": 0.599,
+            "max_latency_ms": 2.447
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9330734243014944
+    },
+    {
+      "round": 8,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "HSET",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 318138122,
+      "server": {
+        "cpu_ns": 204879527,
+        "queue_ns": 9443926,
+        "voluntary_ctxt_switches": 89,
+        "nonvoluntary_ctxt_switches": 52
+      },
+      "clients": [
+        {
+          "start_ns": 1643,
+          "end_ns": 318138122,
+          "cpu_ns": 164082873,
+          "queue_ns": 17417461,
+          "voluntary_ctxt_switches": 5117,
+          "nonvoluntary_ctxt_switches": 49,
+          "HSET": {
+            "rps": 254777.06,
+            "avg_latency_ms": 0.063,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.063,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.159,
+            "max_latency_ms": 1.575
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9246575342465754
+    },
+    {
+      "round": 8,
+      "name": "Redis",
+      "mode": "reuse",
+      "command": "HGET",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 342370299,
+      "server": {
+        "cpu_ns": 216100209,
+        "queue_ns": 15956468,
+        "voluntary_ctxt_switches": 107,
+        "nonvoluntary_ctxt_switches": 68
+      },
+      "clients": [
+        {
+          "start_ns": 1513,
+          "end_ns": 342370299,
+          "cpu_ns": 167001066,
+          "queue_ns": 19349476,
+          "voluntary_ctxt_switches": 5548,
+          "nonvoluntary_ctxt_switches": 59,
+          "HGET": {
+            "rps": 236686.39,
+            "avg_latency_ms": 0.068,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.063,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.183,
+            "max_latency_ms": 2.647
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9444949954504095
+    },
+    {
+      "round": 8,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "HSET",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 264996798,
+      "server": {
+        "cpu_ns": 154615431,
+        "queue_ns": 9602897,
+        "voluntary_ctxt_switches": 3336,
+        "nonvoluntary_ctxt_switches": 23
+      },
+      "clients": [
+        {
+          "start_ns": 1773,
+          "end_ns": 264996798,
+          "cpu_ns": 156884465,
+          "queue_ns": 5158225,
+          "voluntary_ctxt_switches": 4540,
+          "nonvoluntary_ctxt_switches": 24,
+          "HSET": {
+            "rps": 306513.41,
+            "avg_latency_ms": 0.052,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.103,
+            "max_latency_ms": 1.831
+          }
+        }
+      ],
+      "host_busy_fraction": 0.8185011709601874
+    },
+    {
+      "round": 8,
+      "name": "RattleKV",
+      "mode": "reuse",
+      "command": "HGET",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 264227885,
+      "server": {
+        "cpu_ns": 152266688,
+        "queue_ns": 7555417,
+        "voluntary_ctxt_switches": 4795,
+        "nonvoluntary_ctxt_switches": 14
+      },
+      "clients": [
+        {
+          "start_ns": 1833,
+          "end_ns": 264227885,
+          "cpu_ns": 152748452,
+          "queue_ns": 11202319,
+          "voluntary_ctxt_switches": 3239,
+          "nonvoluntary_ctxt_switches": 13,
+          "HGET": {
+            "rps": 306513.41,
+            "avg_latency_ms": 0.052,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.087,
+            "p99_latency_ms": 0.103,
+            "max_latency_ms": 2.911
+          }
+        }
+      ],
+      "host_busy_fraction": 0.8266509433962265
+    },
+    {
+      "round": 8,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "HSET",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 465111148,
+      "server": {
+        "cpu_ns": 232198452,
+        "queue_ns": 37177912,
+        "voluntary_ctxt_switches": 27076,
+        "nonvoluntary_ctxt_switches": 30
+      },
+      "clients": [
+        {
+          "start_ns": 1323,
+          "end_ns": 465111148,
+          "cpu_ns": 280484834,
+          "queue_ns": 18821940,
+          "voluntary_ctxt_switches": 82,
+          "nonvoluntary_ctxt_switches": 72,
+          "HSET": {
+            "rps": 173913.05,
+            "avg_latency_ms": 0.055,
+            "min_latency_ms": 0.008,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.471,
+            "max_latency_ms": 2.527
+          }
+        }
+      ],
+      "host_busy_fraction": 0.920911528150134
+    },
+    {
+      "round": 8,
+      "name": "RattleKV",
+      "mode": "stock",
+      "command": "HGET",
+      "generators": 1,
+      "seed": 302,
+      "wall_ns": 459739603,
+      "server": {
+        "cpu_ns": 231415277,
+        "queue_ns": 35455952,
+        "voluntary_ctxt_switches": 29524,
+        "nonvoluntary_ctxt_switches": 67
+      },
+      "clients": [
+        {
+          "start_ns": 1593,
+          "end_ns": 459739603,
+          "cpu_ns": 280206382,
+          "queue_ns": 20731714,
+          "voluntary_ctxt_switches": 85,
+          "nonvoluntary_ctxt_switches": 59,
+          "HGET": {
+            "rps": 176211.45,
+            "avg_latency_ms": 0.053,
+            "min_latency_ms": 0.016,
+            "p50_latency_ms": 0.047,
+            "p95_latency_ms": 0.063,
+            "p99_latency_ms": 0.463,
+            "max_latency_ms": 1.943
+          }
+        }
+      ],
+      "host_busy_fraction": 0.9286684782608695
+    }
+  ],
+  "redis": "Redis server v=7.2.4 sha=00000000:0 malloc=jemalloc-5.3.0 bits=64 build=c43bf5360d36289c",
+  "sha256": {
+    "Redis": "ac10e0f78be56c6eefdfb0b734915bc57a8b6b699e3d6e3e03b49aa8fb02b6b5",
+    "RattleKV": "68ff0b5ccf2ad3d9ce40b914b340c628542ea43dc18901f89d2007a359a64a72",
+    "stock": "a9fb818a3c809d2ff2899535bcbfbe67d7c7b3504fa17660719413e959791c40",
+    "reuse": "5711e55d70a7144e93223a5cd7956cc03cde81eec1fe4750981fb3ab8d76a022"
+  },
+  "first_round": 5
+}
