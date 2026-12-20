@@ -1,0 +1,89 @@
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -503,7 +503,86 @@
+     e.kind() == io::ErrorKind::WouldBlock || e.kind() == io::ErrorKind::Interrupted
+ }
+
++// Replay the same frames through successively longer portions of GET.
++struct GetStages {
++    db: Store,
++    stage: usize,
++}
++
++impl Database for GetStages {
++    fn timeout(&mut self) -> u32 { u32::MAX }
++
++    fn command(&mut self, args: &[&[u8]], out: &mut Vec<u8>) {
++        let args = std::hint::black_box(args);
++        assert!(args.len() == 2 && matches_three(args[0], b"get"));
++        if self.stage == 0 { return; }
++        self.db.refresh(args);
++        let value = std::hint::black_box(self.db.value(args[1]));
++        if self.stage == 2 { assert!(get(value, out)); }
++    }
++}
++
++fn get_barrier() {
++    io::stdout().write_all(b"ready\n").unwrap();
++    io::stdout().flush().unwrap();
++    let mut signal = [0u8; 1];
++    io::stdin().read_exact(&mut signal).unwrap();
++    assert!(signal[0] == b'+');
++}
++
++fn get_stages(stage: usize, count: usize, depth: usize, size: usize) {
++    use std::hint::black_box;
++    assert!(stage <= 3 && (depth == 1 || depth == 16) && size <= 256);
++    assert!(count > 0 && count % 10000 == 0);
++    let mut probe = GetStages { db: Store::new(), stage };
++    let mut inputs = Vec::new();
++    let mut out = Vec::new();
++    let header = format!("${}\r\n", size);
++    let expected = if stage < 2 { 0 } else { (header.len() + size + 2) * depth };
++    for i in 0..10000 / depth {
++        let mut input = Vec::new();
++        let mut replies = Vec::new();
++        for j in 0..depth {
++            let id = ((i * depth + j) * 7919) % 10000;
++            let key = format!("key:{:012}", id);
++            let mut value = [0u8; 256];
++            value[..16].copy_from_slice(key.as_bytes());
++            probe.db.put(key.as_bytes(), &value[..size]);
++            input.extend_from_slice(b"*2\r\n$3\r\nGET\r\n$16\r\n");
++            input.extend_from_slice(key.as_bytes());
++            input.extend_from_slice(b"\r\n");
++            replies.extend_from_slice(header.as_bytes());
++            replies.extend_from_slice(&value[..size]);
++            replies.extend_from_slice(b"\r\n");
++        }
++        out.clear();
++        assert!(Client::dispatch(&mut probe.db, &input, &mut out) == Ok(input.len()));
++        assert!(out == replies);
++        inputs.push(input);
++    }
++    assert!(probe.db.rows.len() == 10000);
++    let warmup = inputs.len();
++    for i in 0..warmup + count / depth {
++        if i == warmup { get_barrier(); }
++        let input = black_box(&inputs[i % warmup]);
++        out.clear();
++        let used = if stage == 3 {
++            Client::dispatch(&mut probe.db, input, &mut out)
++        } else {
++            Client::dispatch(&mut probe, input, &mut out)
++        };
++        assert!(used == Ok(input.len()) && out.len() == expected);
++        black_box(&out);
++    }
++    get_barrier();
++}
++
+ fn main() -> io::Result<()> {
++    if std::env::args().nth(1).unwrap() == "probe" {
++        let number = |i| std::env::args().nth(i).unwrap().parse::<usize>().unwrap();
++        get_stages(number(2), number(3), number(4), number(5));
++        return Ok(());
++    }
+     let port = std::env::args().nth(1).unwrap_or_else(|| "6380".to_string());
+     let listener = TcpListener::bind(("127.0.0.1", port.parse::<u16>().expect("invalid port")))?;
+     let poll_budget = match std::env::var("RATTLEKV_POLL_BUDGET") {
