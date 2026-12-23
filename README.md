@@ -686,5 +686,8 @@ python3 tests/bench.py --server-cpu 9 --client-cpu 14 --hash --compare-auto --ro
 
 ## License
 
-RattleKV is licensed under the [Apache License, Version 2.0](LICENSE).
-The patches to `redis-benchmark.c` modify Redis 7.2.4, which has its own BSD 3-Clause license.
+RattleKV is licensed under the [Apache License, Version 2.0](LICENSE), except for
+[immediate.patch](experiments/get/immediate.patch) and
+[reuse.patch](experiments/get/reuse.patch). These two patches are derived from
+`redis-benchmark.c` in Redis 7.2.4 and are covered by the
+[Redis BSD 3-Clause license](third_party/redis/COPYING).
